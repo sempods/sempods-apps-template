@@ -25,7 +25,7 @@ import { PROFILE_MODES, staleGenerated } from './lib/generate.mjs';
 import { PNG_ICONS } from './lib/icon.mjs';
 import { builtPageProblems } from './lib/page.mjs';
 import { ifPresent, readJson, writeJson } from './lib/json.mjs';
-import { renderNotFound, renderOverview } from './lib/overview.mjs';
+import { catalogIcon, renderNotFound, renderOverview } from './lib/overview.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { pnpm, scriptArgs } from './lib/pnpm.mjs';
 import {
@@ -243,6 +243,11 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
 
   writeJson(join(out, SITE_CATALOG), siteCatalog(origin, descriptions, catalog));
   writeFileSync(join(out, '_headers'), headersFile(apps));
+
+  const customIcon = join(root, 'favicon.svg');
+  const iconOut = join(out, 'favicon.svg');
+  if (existsSync(customIcon)) copyFileSync(customIcon, iconOut);
+  else writeFileSync(iconOut, catalogIcon(catalog?.theme));
 
   writeFileSync(join(out, 'index.html'), renderOverview(entries, catalog));
   // Hosts serve it for unknown paths; without it, Cloudflare Pages would serve
