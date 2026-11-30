@@ -9,7 +9,7 @@ import { micromark } from 'micromark';
 import { LANGUAGES } from './apps.mjs';
 import { escapeHtml as escape } from './html.mjs';
 import { SKELETON } from './paths.mjs';
-import { DEFAULT_THEME, themeCss } from './themes.mjs';
+import { DEFAULT_THEME, iconColours, themeCss } from './themes.mjs';
 
 // The overview's own words.
 const TEXT = {
@@ -178,7 +178,6 @@ const STYLE = `
          border-bottom: 1px solid var(--border); }
   .brand { display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none;
            font-size: 0.95rem; font-weight: 650; min-height: 2.75rem; }
-  .brand svg { color: var(--primary); }
   .intro { padding-block: 2rem 1.75rem; }
   .intro h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.125rem); line-height: 1.2;
               font-weight: 650; letter-spacing: -0.03em; overflow-wrap: anywhere; }
@@ -346,6 +345,7 @@ function page(languages, { title, heading, intro = '', body, head = '', launches
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
     <title>${escape(title)}</title>${head}${choose}
     <style>${themeCss(SKELETON, theme)}${STYLE}${languageRules(languages)}
     </style>
@@ -353,7 +353,7 @@ function page(languages, { title, heading, intro = '', body, head = '', launches
   <body>
     <div class="shell">
       <header class="bar">
-        <a class="brand" href="/">${BRAND_ICON}sempods</a>${nav}
+        <a class="brand" href="/"><img src="/favicon.svg" width="20" height="20" alt="" />sempods</a>${nav}
       </header>
       <main>
         <div class="intro">
@@ -445,8 +445,19 @@ export const renderMarkdown = (text) => micromark(text);
 
 const OPEN_ICON =
   '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M4 12 12 4M5 4h7v7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const BRAND_ICON =
-  '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor"><rect x="2" y="8" width="6" height="9" rx="1"/><rect x="11" y="2" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/></svg>';
+/** The catalog mark with explicit colours for light and dark browser tabs. */
+export function catalogIcon(theme = SITE_THEME) {
+  const { light, dark } = iconColours(themeCss(SKELETON, theme));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="none">
+  <style>
+    rect { stroke: ${light.background}; stroke-width: 1.75; }
+    @media (prefers-color-scheme: dark) { rect { stroke: ${dark.background}; } }
+  </style>
+  <rect x="2" y="8" width="6" height="9" rx="1"/>
+  <rect x="11" y="2" width="6" height="6" rx="1"/>
+  <rect x="11" y="11" width="6" height="6" rx="1"/>
+</svg>\n`;
+}
 
 const BACK_ICON =
   '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';

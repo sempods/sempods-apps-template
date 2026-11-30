@@ -4,6 +4,19 @@ Each release lists what changed and **upgrade notes** for the assistant that
 applies it. The notes cover what an update cannot decide alone: owner files,
 configuration choices and the SDK migration.
 
+## 0.11.1
+
+### Changes
+
+The site catalog and its not-found page use the sempods three-box mark in
+the browser tab and header. The SVG adapts to light and dark appearance (#216).
+
+### Upgrade notes
+
+Rebuild the site to publish the default icon. To keep an existing custom
+catalog icon, place it at `favicon.svg` beside `apps.json`. Remove any
+post-build favicon injection once the generated icon is in use.
+
 ## 0.11.0
 
 ### Changes

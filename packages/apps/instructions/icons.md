@@ -73,3 +73,10 @@ An iOS/iPadOS device check is still needed before claiming installed support.
 References: [maskable icon design](https://web.dev/articles/maskable-icon),
 [Chrome icon updates](https://developer.chrome.com/blog/improvements-to-web-app-updates),
 [Apple Web Clip icons](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariWebContent/ConfiguringWebApplications/ConfiguringWebApplications.html).
+
+## Site catalog icon
+
+The catalog header and browser tab use the same `/favicon.svg`. The build
+supplies the three-box sempods mark in the catalog theme's light and dark
+colours. To use your own mark, place a square `favicon.svg` beside `apps.json`
+and rebuild the site. Individual apps use their own icons under their app paths.

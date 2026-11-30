@@ -74,6 +74,21 @@ describe('build-site', () => {
     assert.equal(builds.length, 0);
   });
 
+  it('provides the catalog mark for the header and tab, with an owner override', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    buildSite(root, { build });
+    for (const path of ['index.html', '404.html']) {
+      assert.match(read(path), /<link rel="icon"[^>]+href="\/favicon\.svg"/);
+      assert.match(read(path), /<img src="\/favicon\.svg"[^>]+alt=""[^>]*>sempods/);
+    }
+    assert.match(read('favicon.svg'), /prefers-color-scheme: dark/);
+    assert.equal(read('favicon.svg').match(/<rect /g).length, 3);
+    const custom = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle r="7"/></svg>';
+    writeFileSync(join(root, 'favicon.svg'), custom);
+    buildSite(root, { build });
+    assert.equal(read('favicon.svg'), custom);
+  });
+
   it('builds each app with its site mode into its own path', () => {
     configureSite(root, {
       production: 'https://apps.example.org',
