@@ -210,7 +210,15 @@ describe('overview page', () => {
   });
 
   it('has an empty state and a not-found page that links home', () => {
-    assert.match(renderOverview([]), /No apps yet\./);
+    const none = renderOverview([]);
+    // Without a catalog, every overview language; English without script.
+    assert.match(none, /<html lang="en" data-languages="en de">/);
+    assert.match(none, /<div class="empty">\s*<svg aria-hidden="true"[^>]*>(\s*<rect [^>]*\/>){3}<\/svg>/);
+    assert.match(none, /<p data-l="en" lang="en">Apps will appear here soon\.<\/p><p data-l="de" lang="de">Hier erscheinen bald Apps\.<\/p>/);
+    assert.doesNotMatch(none, /<footer>/);
+    // A catalog keeps its own languages.
+    assert.match(renderOverview([], catalog), /<html lang="de" data-languages="de en">/);
+    assert.match(renderNotFound([]), /<html lang="en" data-languages="en de">/);
     const missing = renderNotFound([entry('a', 'A')], catalog);
     assert.match(missing, /<title>Seite nicht gefunden<\/title>/);
     assert.match(missing, /<a class="back" href="\/"><svg [^>]*>.*<\/svg><span data-l="de" lang="de">Alle Apps<\/span><span data-l="en" lang="en">All apps<\/span><\/a>/);
