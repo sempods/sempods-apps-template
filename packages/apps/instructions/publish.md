@@ -7,14 +7,16 @@ it in a new tab. "Details" opens `/#<id>` with its description, languages
 and installation help, in the catalog's languages. Read this guide before
 the first deployment, together with the
 installed SDK's `deployment.md` and `pwa.md`
-(`node_modules/@sempods/app-sdk/docs/`).
+(`node_modules/@sempods/app-sdk/docs/`). The site can go online before the
+first app: the overview then says that apps will appear soon.
 
 ## 1. Choose the addresses once
 
 Ask the owner for:
 
-- **the published origin** (production), for example `https://apps.example.org`
-  or `https://<site>.netlify.app`. It becomes part of every app's identity,
+- **the published origin** (production), for example
+  `https://<site>.netlify.app` or an address on the owner's own domain, such
+  as `https://apps.example.org`. It becomes part of every app's identity,
   `did:web:<host>:<id>`, with the callback `https://<host>/<id>/callback`.
   Changing it later changes every identity: every sign-in and Pod grant must be
   made again. Confirm that the owner controls this address;
@@ -51,9 +53,12 @@ the overview, the app store and other readers), `<id>/client.json` (its
 client metadata for sign-in servers, not used for sign-in yet),
 `<id>/build.json` (every published file of the app with its digest), the
 site's list `apps.jsonld` and `_headers`, which lets other sites read the
-descriptions. It stops when a text is missing in a language an app is shown
-in, as `pnpm run check` reports it, and when an app's names make
-`client.json` larger than 5,000 bytes, more than a sign-in server reads. The layout is the same for every host.
+descriptions. Without apps it writes the overview with its empty state,
+`404.html`, `_headers` and an `apps.jsonld` with no entries. It stops when a
+text is missing in a language an app is shown in, as `pnpm run check`
+reports it, and when an app's names make `client.json` larger than 5,000
+bytes, more than a sign-in server reads. The layout is the same for every
+host.
 `site-dist/` is build output; do not commit it. `apps/<id>/dist` is not
 touched, so `pnpm run build` and `pnpm run preview` in an app keep the local
 identity.
@@ -135,20 +140,26 @@ The owner sets up the project in Netlify; walk them through it in this
 order:
 
 1. Agree the project name: the published origin is
-   `https://<name>.netlify.app`. Check that the name is free (`curl` answers
-   `404` for that address), run `configure-site` with it and push
-   `netlify.toml` and the regenerated files to the branch Netlify will build.
+   `https://<name>.netlify.app`, unless the site gets an address on the
+   owner's own domain (see below). Check that the name is free (`curl`
+   answers `404` for that address), run `configure-site` with the published
+   origin and push `netlify.toml` and the regenerated files to the branch
+   Netlify will build. No app is needed yet.
 2. In Netlify: Add new project → Import an existing project → the Git
    provider and this repository, with that branch. Netlify detects the
    workspace and offers an app folder (`apps/<id>`) under "Project to
    deploy": choose "Other (configure manually)", so the base directory stays
    the repository root, then enter build command `pnpm run build-site` and
    publish directory `site-dist`. Functions directory and environment
-   variables stay empty.
+   variables stay empty. Connect the project right after `configure-site`
+   and keep its builds running: the first build publishes the overview with
+   its empty state, and each later push, the first app included, publishes
+   the site again.
 3. The new project takes the repository's name. If it differs from the
    agreed name, rename it under Project configuration → General → Project
    details before anyone signs in; another name is another origin, where the
-   SDK stops with a configuration error.
+   SDK stops with a configuration error. With the owner's own domain, the
+   name only sets the address its DNS record points to.
 4. Before anyone opens the site, turn off Project configuration → General →
    "Powered by Netlify" badge (on by default for newer free projects): it
    injects a script into every page, the callback included. Check that no
@@ -160,6 +171,35 @@ order:
 
 For a preview, enable branch deploys for the `preview` branch: its address is
 `https://preview--<name>.netlify.app`.
+
+#### An address on the owner's own domain
+
+For a published origin such as `https://apps.example.org`, whose DNS the
+owner manages at another provider than Netlify, walk the owner through this
+order. It has worked; Netlify does not document that the certificate waits
+for a published deploy, so keep the order rather than skipping a step.
+
+1. Set up the project as above, with `configure-site --production
+   https://apps.example.org`.
+2. At the DNS provider, add a CNAME record from the subdomain (`apps`) to
+   `<name>.netlify.app`. Check it with `dig +short CNAME apps.example.org`.
+3. Let the first build publish: the overview with its empty state is
+   enough. The project's deploys list shows it as published.
+4. Turn off the "Powered by Netlify" badge, as in step 4 above.
+5. Add the domain under Domain management → Add a domain, as a domain the
+   owner already has. Netlify checks the DNS record.
+6. Wait for the certificate under Domain management → HTTPS. If it stays at
+   "Waiting on DNS propagation" although the record resolves and a deploy is
+   published, request it once more and wait again. Do not request it in a
+   loop: Let's Encrypt limits failed authorizations per domain and then
+   refuses further requests for a while.
+7. Once the certificate is there, make sure HTTP redirects to HTTPS:
+   `curl -s -o /dev/null -D - http://apps.example.org/` answers with a
+   `Location` on `https://`. Through Netlify's API this is the project's
+   `force_ssl`, which Netlify refuses with `422` while the certificate is
+   missing.
+8. Only then does the owner open the site and sign in, as "Check the
+   deployment" describes.
 
 ### Cloudflare Pages (not tested by sempods apps)
 
@@ -221,4 +261,6 @@ SDK's `deployment.md`.
    Falling back to another identity is not a fix.
 
 Record the published addresses, identities, what was checked and what was not
-in each app's `NOTES.md`.
+in each app's `NOTES.md`. A site published before its first app has only the
+overview to check; record the address and the domain steps in the first
+app's notes when it is created.
