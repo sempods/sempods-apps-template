@@ -4,8 +4,9 @@
 // the host's routing files: 404.html, and _redirects for resource patterns.
 // Beside each app it publishes the app's descriptions (app.jsonld,
 // client.json, did.json) and the list of its files (build.json), and at the
-// root the site catalog (apps.jsonld) and _headers. apps/<id>/dist keeps the
-// app's local build.
+// root the site catalog (apps.jsonld) and _headers. Without apps it publishes
+// the overview with its empty state, so a host can serve the site before the
+// first app. apps/<id>/dist keeps the app's local build.
 // Usage: pnpm run build-site [--profile production|preview]
 //        (or SEMPODS_SITE_PROFILE=<profile> in the host's environment)
 import {
@@ -140,7 +141,6 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
     throw new Error(
       `apps.json has no site.${profile}; run pnpm run configure-site first.`,
     );
-  if (apps.length === 0) throw new Error('There are no apps to publish yet.');
   const out = join(root, SITE_DIR);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -275,6 +275,8 @@ function main() {
   for (const warning of warnings) console.warn(`build-site: ${warning}`);
   console.log(`\nBuilt ${SITE_DIR}/ for ${site[profile]} (${profile}):`);
   for (const app of apps) console.log(`  ${site[profile]}${app.path}`);
+  if (apps.length === 0)
+    console.log(`  ${site[profile]}/ shows that apps will appear soon; there are no apps yet.`);
   if (rewrites.length > 0)
     console.log(
       `\n${SITE_DIR}/_redirects serves the resource addresses; the host must read it (Netlify, Cloudflare Pages).`,

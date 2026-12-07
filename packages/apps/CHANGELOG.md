@@ -11,11 +11,26 @@ configuration choices and the SDK migration.
 The site catalog and its not-found page use the sempods three-box mark in
 the browser tab and header. The SVG adapts to light and dark appearance (#216).
 
+`build-site` publishes a site before the first app instead of stopping: the
+overview at `/` says that apps will appear soon, in English and German by the
+visitor's browser language unless the catalog names its languages, beside
+`404.html`, `_headers` and an `apps.jsonld` with no entries. A host can be
+connected right after `configure-site`, and its first build succeeds.
+
+The publish guide connects a Netlify project right after `configure-site`
+and adds the order for an address on the owner's own domain with DNS at
+another provider: CNAME, first published deploy, badge off, domain in
+Netlify, certificate, HTTPS redirect, then sign-in.
+
 ### Upgrade notes
 
 Rebuild the site to publish the default icon. To keep an existing custom
 catalog icon, place it at `favicon.svg` beside `apps.json`. Remove any
 post-build favicon injection once the generated icon is in use.
+
+A site whose host builds were paused, or replaced by a placeholder deploy,
+because `build-site` stopped without apps can build again: resume the
+builds and remove the placeholder.
 
 ## 0.11.0
 

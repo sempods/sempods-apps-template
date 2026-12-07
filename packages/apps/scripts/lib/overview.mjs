@@ -15,7 +15,7 @@ import { DEFAULT_THEME, iconColours, themeCss } from './themes.mjs';
 const TEXT = {
   en: {
     title: 'Apps',
-    empty: 'No apps yet.',
+    empty: 'Apps will appear here soon.',
     missing: 'Page not found',
     back: 'All apps',
     open: 'Open',
@@ -35,7 +35,7 @@ const TEXT = {
   },
   de: {
     title: 'Apps',
-    empty: 'Noch keine Apps.',
+    empty: 'Hier erscheinen bald Apps.',
     missing: 'Seite nicht gefunden',
     back: 'Alle Apps',
     open: 'Öffnen',
@@ -99,7 +99,8 @@ const STORAGE_KEY = 'sempods-overview-language';
 /**
  * The site's languages, the one shown without script first: the catalog's
  * languages, else the languages the apps are shown in, the apps' shared one
- * first, otherwise English. Only languages the overview has words for.
+ * first, otherwise English; without a catalog or apps, all of them, so the
+ * visitor's browser picks one. Only languages the overview has words for.
  */
 export function siteLanguages(catalog, entries) {
   const known = (languages) =>
@@ -110,11 +111,12 @@ export function siteLanguages(catalog, entries) {
       ...Object.keys(catalog.name_localized ?? {}),
       ...Object.keys(catalog.description_localized ?? {}),
     ]);
+  if (entries.length === 0) return known(LANGUAGES);
   const shown = entries.map((entry) => entry.languages);
   const shared = shown.every(
     (languages) => languages.length === 1 && languages[0] === shown[0][0],
   );
-  const first = shown.length > 0 && shared ? shown[0][0] : 'en';
+  const first = shared ? shown[0][0] : 'en';
   return known([first, ...LANGUAGES.filter((l) => shown.flat().includes(l))]);
 }
 
@@ -276,6 +278,11 @@ const STYLE = `
     .shell { padding-inline: 1rem; }
     .app-row { padding: 1rem; }
   }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: 0.85rem;
+           padding: 3.5rem 1.5rem; text-align: center; border: 1px dashed var(--border);
+           border-radius: 1rem; background: var(--card); color: var(--muted-foreground); }
+  .empty svg { color: var(--primary); }
+  .empty p { margin: 0; font-size: 1.05rem; font-weight: 550; overflow-wrap: anywhere; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden;
         clip-path: inset(50%); white-space: nowrap; }
 `;
@@ -445,6 +452,10 @@ export const renderMarkdown = (text) => micromark(text);
 
 const OPEN_ICON =
   '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M4 12 12 4M5 4h7v7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// The catalog mark's three boxes, for the favicon and the empty state.
+const MARK = `<rect x="2" y="8" width="6" height="9" rx="1"/>
+  <rect x="11" y="2" width="6" height="6" rx="1"/>
+  <rect x="11" y="11" width="6" height="6" rx="1"/>`;
 /** The catalog mark with explicit colours for light and dark browser tabs. */
 export function catalogIcon(theme = SITE_THEME) {
   const { light, dark } = iconColours(themeCss(SKELETON, theme));
@@ -453,11 +464,17 @@ export function catalogIcon(theme = SITE_THEME) {
     rect { stroke: ${light.background}; stroke-width: 1.75; }
     @media (prefers-color-scheme: dark) { rect { stroke: ${dark.background}; } }
   </style>
-  <rect x="2" y="8" width="6" height="9" rx="1"/>
-  <rect x="11" y="2" width="6" height="6" rx="1"/>
-  <rect x="11" y="11" width="6" height="6" rx="1"/>
+  ${MARK}
 </svg>\n`;
 }
+
+/** Where the apps will be listed once there are any: the mark and a note. */
+const empty = (languages) => `      <section class="apps">
+        <div class="empty">
+          <svg aria-hidden="true" width="48" height="48" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25">${MARK}</svg>
+          ${word(languages, 'empty', 'p')}
+        </div>
+      </section>`;
 
 const BACK_ICON =
   '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -529,7 +546,7 @@ export function renderOverview(entries, catalog) {
   const { heading, title, intro } = siteTexts(languages, catalog);
   const body = entries.length
     ? `      <section class="apps">\n${list(languages, entries)}\n      </section>\n${entries.map((entry) => detail(languages, entry, catalog?.publisher)).join('\n')}`
-    : `      ${word(languages, 'empty', 'p')}`;
+    : empty(languages);
   // Machines find the same list in the site catalog.
   const head = '\n    <link rel="alternate" type="application/ld+json" href="/apps.jsonld" />';
   return page(languages, {
