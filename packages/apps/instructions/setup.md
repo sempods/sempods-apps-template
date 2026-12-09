@@ -72,9 +72,9 @@ leaves setup in progress; diagnose it before proceeding.
 Continue with the [app workflow](app-workflow.md) for the first useful
 interaction. Once the app starts, ask once whether they have a test Pod for
 trying it with data, unless the setup record answers that. If so, let the user
-sign in in the browser and select their test contexts; otherwise record Pod
-testing as pending. Run `pnpm run check` in another terminal and report its
-result.
+sign in in the browser and share their test contexts on the Pod's consent
+page. Otherwise record Pod testing as pending. Run `pnpm run check` in
+another terminal and report its result.
 
 ## Choose repository preferences (optional)
 

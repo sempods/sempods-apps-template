@@ -115,42 +115,40 @@ signs in to the app and grants its contexts; never transfer connector tokens
 into the app. Read-only discovery on existing data does not replace a browser
 test with synthetic records in dedicated test contexts.
 
-### Settle how the app uses contexts
+### Choose where new entries go and whether areas are separate lists
 
-Before creating the app, settle which contexts it reads and writes: it
-decides the app's whole structure. Infer it when the request makes it clear;
-otherwise ask once, in everyday words, for example: "Does the app work with one
-list, with several lists to switch between, does it show everything and save
-in one place, or does it spread data over several places?" Then start from the
-SDK's path for that shape (`react-authoring.md`, "Choose the app shape"):
+Start with all readable contexts the person shared with the app on the active
+Pod. The skeleton opens this overview immediately after sign-in. Use the
+request and the app's notes to answer two questions. Ask in the person's
+words where the answer is unclear.
 
-- **One context** (most apps): the skeleton as it is; `AppAccess` asks for
-  the context once. A fixed context comes from `preset.contextIri` in the
-  runtime options.
-- **Several contexts, one at a time** (lists to switch between): the SDK UI
-  kit's `ContextSwitch` in place of the header's `<h1>`; the skeleton's
-  `src/examples/ContextSwitch.tsx` re-exports it. Keep it outside `TargetScreen`
-  and keep `AppAccess` for sign-in and management. It groups by Pod and owns
-  labels, the "Read only" mark, selection feedback and per-Pod recovery.
-  Supply domain words and the app icon; improve generic chooser UX in the
-  SDK, not a local copy.
-- **Read all, write in one** (an overview): `contextSelection="on-demand"` on
-  the provider, the SDK's Pod overview (`usePodList`) and `useCreation` for
-  the context it writes to.
-- **Read across contexts, edit where an item came from** (a combined task
-  or contact view): `usePodList` with `useContextUpdate` or `useContextEditor`.
-  Keep the row's context and subject; do not write it into the context chosen
-  for new records. An entity can have statements in more than one context,
-  so its subject IRI alone does not identify a unique write destination.
-- **Write into several contexts** (a shared item with a private note): one
-  `useCreation` per context with `context`, as the SDK's task-with-note recipe
-  does; each part reports its own outcome.
-- **Public data first** (a catalogue or collection people read before they
-  sign in, if ever): `signIn: 'optional'` beside `...runtimeOptions` in
-  `App.tsx`'s `createBrowserRuntime`, or `signIn: 'none'` with a fixed Pod
-  (`preset`) for an app that never signs in (`browser-runtime.md`, "Apps
-  without sign-in"). Without a session a Pod shows only its public contexts,
-  and nothing can be changed.
+- **Where should new entries go?** The skeleton saves in the sole writable
+  area automatically. With several, its new-entry dialog offers **Save in**
+  and remembers the last successful destination for this app and Pod. With
+  read-only access it offers no creation action. An app with an agreed
+  destination can bind `useCreation` to it explicitly.
+- **Is each area a list of its own for you?** Keep the overview unless the
+  person wants to work in one list at a time. For separate lists, put the
+  kit's `ContextSwitch` in place of the header's `<h1>` and the selected
+  list's screen inside `TargetScreen`. Keep the switch outside that boundary
+  and keep `AppAccess` for sign-in and management. The switch selects a
+  remembered or available list and lets the person change it in the header.
+  Supply the app icon and domain words such as “Shopping list”.
+
+The overview uses `contextSelection="on-demand"` and `usePodList`. It keeps
+each description's subject and source context together. `useContextEditor`
+opens that source, including when a different area is preferred for creation.
+When several contexts describe one subject, show one row and let the person
+open the description they mean. Confirm what deleting that description
+means for other apps that use it.
+
+For an app dedicated to a known context, set `preset.contextIri` with its
+Pod and use a context-bound screen. A public catalogue can use
+`signIn: 'optional'` or `signIn: 'none'` with a fixed Pod. Before sign-in it
+can read public data. See “Apps without sign-in” in `browser-runtime.md`.
+When one action really creates records in several contexts, follow the SDK's
+task-with-note recipe with one explicit `useCreation` per destination and
+an outcome for each.
 
 An app that reads from every connected Pod, such as an explorer or cards
 across Pods, reads each one with `usePodLoad(pod, …)`, bounds its reads with
@@ -162,14 +160,9 @@ vocabulary), `resource-cards.md` (cards and pictures across Pods) and
 `public-rdf.md` (public data about an address no Pod describes), in the same
 `docs` directory, show how.
 
-Ask separately where new records go and where existing records are edited:
-"Should a change update the list the entry came from, or create a separate
-copy? Where should a new entry go?" A combined view shows an entry's source
-where it matters for editing or access, with one source badge throughout
-(`src/examples/SourceBadge.tsx`, under
-[Build the screen](#build-the-screen)). It never silently falls back to a
-writable context. Explain that deleting a shared record affects other apps
-that use it; removing it from this view may need a different operation.
+When updating an existing app that asks for a context at startup, offer the
+overview if it fits the owner's work. Agree the change with the owner and
+keep the app's vocabulary and existing data.
 
 Record read scope, creation destination, existing-record write targets and
 delete meaning under Data in `NOTES.md`. An app that reads across contexts or
@@ -272,7 +265,7 @@ review the change.
 ### Build the screen
 
 Start from the skeleton's layout, so apps look and behave alike unless the
-owner asks otherwise: `AppAccess` beside `TargetScreen`, the SDK's components,
+owner asks otherwise. It has `AppAccess` beside the overview, the SDK components,
 and a header with the app's icon and name, the app's icon actions and a menu
 button (`HeaderMenu`) whose "Pods & sharing" opens `AppAccess` as a dialog
 (`open` with `onClose`, and the menu's `ref` as `focusTarget`, so the focus
@@ -289,42 +282,31 @@ than rebuilding those facilities. The layout and the UI kit are the shared
 identity the SDK's `ai-app-builder.md` asks to keep; the visual direction,
 name and icon it asks to choose per app come from the design conversation.
 
-Most apps show a list. Start one from `src/examples/ListScreen.tsx`: the
-SDK's quickstart screen built with the UI kit, with loading and failed reads
-(`LoadNotice`), an empty state, rows with the kit's `Checkbox` that tick at
-once and move to Done once the Pod confirms, the name as a link to the
-item's own address, which opens a `ResourceEditor` in a `ScreenDialog`,
-`RemoveButton`, open outcomes (`UpdateNotice`, `UnresolvedNotices`) and new
-items in a bar fixed at the bottom, which a list
-the person can only read does not show. Copy it next to `App.tsx`, change
-its import `../places.ts` to `./places.ts`, render
-`<ListScreen nav={nav} />` in place of `Start`, declare its item address in
-`apps.json` (`"resources": ["items/:id"]`, below) and rename the type, fields,
-collection, address and texts to the app's own. Keep `App.tsx`'s runtime from
-`sempods.generated.ts`, its provider and its frame: take behaviour from the
-SDK's quickstart and examples, never their runtime, provider, `TodoApp` or
-styles, which would add a second runtime, a wrong callback or clashing
-classes.
+Adapt the mounted `src/OverviewScreen.tsx` to the moment from the design
+conversation. It starts with the collection example's notes. For a different
+vocabulary, copy `src/examples/note.ts` and `src/examples/NoteEditor.tsx`
+into `src/`. Point the overview and `src/NewNote.tsx` at the copies and
+adapt the fields, editor and creation form. Keep the source badge when
+several contexts are shared, the read-only mark, the retry notice for each
+failed context and the grouping by subject. The `items/:id` address includes the
+source when one is known. A link without a source lets the person choose the
+description to open. Rename the resource pattern in `apps.json` and
+`src/places.ts` together if the app needs a different address.
 
-Two more screens start the same way, with the same copy steps and item
-address:
+Use the layouts in `src/examples/` where they fit. In an overview keep its
+read, creation and editing paths when adapting a layout. For **separate
+lists** these examples are ready to mount inside `TargetScreen` with the
+header switch described above and `<AccessNotice only="write" />` beside
+the screen. Pass `nav={nav}` to the example in place of `OverviewScreen`.
 
-- `src/examples/CollectionScreen.tsx` for things the person keeps and reads
-  again, such as notes, recipes or ideas: cards with a title and the start
-  of their text, a title field above them as the primary action, and the
-  whole text in the item's dialog.
-- `src/examples/LogScreen.tsx` for things that happened on a day, such as
-  workouts, readings or expenses: entries grouped by day, newest first, and
-  a new entry for today unless the person picks another day with
-  `DateChooser`.
+- `ListScreen.tsx` shows checkable rows, a Done group, Delete and a bottom
+  input bar. Its SDK notices keep pending writes and recovery on the row.
+- `CollectionScreen.tsx` shows notes as cards with a title and preview.
+- `LogScreen.tsx` groups entries by day and offers today in the date field.
 
-Each has an empty state with one line of help, and a collection or log the
-person can only read shows no input.
-
-Choose among them by the moment from the design conversation, not by the
-data's shape alone: waterings are a log, but in the morning the plants
-due today matter most. When no example fits
-that moment, keep their behaviour and arrange the screen for it.
+Keep the generated runtime, provider and frame when adapting a screen. Choose
+the layout for what the person wants to do first. For example, a watering
+log might open with the plants due today.
 
 An item with a title and longer notes, such as a task, a recipe or a
 journal entry, can keep its notes as Markdown with the UI kit's opt-in

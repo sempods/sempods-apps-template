@@ -15,7 +15,7 @@ export type Place =
   | { readonly kind: 'start' }
   | { readonly kind: 'view'; readonly route: Route }
   /**
-   * One item of src/examples/ListScreen.tsx, at `items/<id>`. `context` is
+   * One item of the overview, at `items/<id>`. `context` is
    * the source Context the address names; the item is edited there, never
    * in another one. Rename it with the list (for example `tasks/:id`).
    */

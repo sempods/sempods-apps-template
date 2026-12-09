@@ -8,6 +8,14 @@ configuration choices and the SDK migration.
 
 ### Changes
 
+New apps open on notes from all readable contexts of the active Pod. One
+row can have several sources. Opening a note edits the chosen source. The
+new-note dialog saves to the sole writable context or offers **Save in**
+with the last destination used on this Pod. The overview marks read-only
+sources and lets the person retry a failed context separately (#236).
+New apps declare `items/:id` for their detail links. `build-site` writes
+the corresponding rule in `_redirects` for the static host.
+
 The site catalog and its not-found page use the sempods three-box mark in
 the browser tab and header. The SVG adapts to light and dark appearance (#216).
 
@@ -23,6 +31,13 @@ another provider: CNAME, first published deploy, badge off, domain in
 Netlify, certificate, HTTPS redirect, then sign-in.
 
 ### Upgrade notes
+
+Existing apps keep their current screens and data. When next changing an
+app that opens with a context chooser, ask whether the owner wants all
+shared entries together. The installed tooling's `skeleton/app/src/`
+contains `OverviewScreen.tsx`, `NewNote.tsx` and `examples/NoteEditor.tsx`
+to adapt to the app's vocabulary and routes. Keep a header switch for areas
+the owner uses as separate lists, or a fixed context for a dedicated app.
 
 Rebuild the site to publish the default icon. To keep an existing custom
 catalog icon, place it at `favicon.svg` beside `apps.json`. Remove any

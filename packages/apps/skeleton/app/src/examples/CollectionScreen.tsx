@@ -1,47 +1,29 @@
-// An example, not mounted: a collection of notes as cards, built with the
-// SDK and the UI kit (@sempods/app-ui). For a collection app, copy it next to
-// App.tsx, change its import of '../places.ts' to './places.ts', render
-// <CollectionScreen nav={nav} /> in place of <Start />, declare the item
-// address in apps.json (`"resources": ["items/:id"]`) and run
-// pnpm run regenerate; then rename the type, fields, collection, address and
-// texts to the app's own. Keep App.tsx's runtime, provider and frame.
-import { useEffect, useRef } from 'react';
+// A single-context example for a collection of note cards. When each area is a separate
+// list, mount <CollectionScreen nav={nav} /> inside TargetScreen in place of
+// OverviewScreen, with ContextSwitch in the header. For an overview, adapt
+// this layout and keep OverviewScreen's reads and source-bound writes.
+import { useRef } from 'react';
 import {
   LoadNotice,
   RemoveButton,
-  ResourceEditor,
   UnresolvedNotices,
   UpdateNotice,
   useAppState,
-  useContextEditor,
   useCreation,
   useFieldUpdate,
   useList,
   useMessages,
-  useSdkLocale,
   useWorkflowAccess,
 } from '@sempods/app-sdk/react';
-import { fields, text } from '@sempods/client-sdk/edit';
 import {
   ActionButton,
   Input,
-  ScreenDialog,
-  Textarea,
   type Nav,
 } from '@sempods/app-ui';
 import { PlusIcon } from 'lucide-react';
 import type { Place } from '../places.ts';
-
-const schema = 'https://schema.org/';
-
-/** What one card is: a title and an optional text. */
-const note = fields(
-  {
-    name: text(`${schema}name`, { language: null, trim: true }),
-    text: text(`${schema}text`, { language: null, trim: true, optional: true }),
-  },
-  { type: `${schema}NoteDigitalDocument` },
-);
+import { note } from './note.ts';
+import { NoteDialog } from './NoteEditor.tsx';
 
 // In an app these belong in src/texts.ts.
 const en = {
@@ -60,7 +42,7 @@ const collectionTexts: { readonly en: typeof en; readonly de: typeof en } = {
     empty: 'Noch keine Notizen. Gib der ersten oben einen Titel.',
     emptyReadOnly: 'Keine Notizen in dieser Sammlung.',
     remove: (name) => `Löschen: ${name}`,
-    edit: 'Notiz bearbeiten',
+      edit: 'Notiz bearbeiten',
     name: 'Titel',
     text: 'Text',
     newNote: 'Titel einer neuen Notiz',
@@ -173,93 +155,14 @@ export function CollectionScreen({ nav }: { readonly nav: Nav<Place> }) {
       </ul>
       <UnresolvedNotices of={mutate} shown={items} />
       <NoteDialog
+        texts={t}
         subject={place.kind === 'item' ? place.subject : null}
         context={(place.kind === 'item' && place.context) || view.contextIri}
-        texts={t}
         leave={() => {
           nav.close({ kind: 'start' });
           void list.reload();
         }}
       />
     </div>
-  );
-}
-
-/**
- * The note's screen: a dialog that follows the address, with the SDK's
- * editor for the Context the address names. Escape, Close and a press beside
- * it ask before an unsaved edit is discarded; Back does too.
- */
-function NoteDialog({
-  subject,
-  context,
-  texts,
-  leave,
-}: {
-  readonly subject: string | null;
-  readonly context: string;
-  readonly texts: typeof en;
-  readonly leave: () => void;
-}) {
-  const { messages } = useSdkLocale();
-  const edit = useContextEditor(note);
-  const { open, close } = edit;
-  const { changing } = useAppState();
-  useEffect(() => {
-    if (changing) return;
-    if (subject) void open({ subject, context });
-    else void close();
-  }, [subject, context, changing, open, close]);
-  const editor =
-    subject &&
-    edit.target?.subject === subject &&
-    edit.target.context === context
-      ? edit.editor
-      : null;
-  const requestClose = async () => {
-    if (await edit.close()) leave();
-  };
-  return (
-    <ScreenDialog
-      title={texts.edit}
-      open={subject !== null}
-      onRequestClose={() => void requestClose()}
-    >
-      {edit.phase === 'unavailable' && edit.problem ? (
-        <p role="alert">{messages.contextProblems?.[edit.problem]}</p>
-      ) : (
-        <ResourceEditor
-          editor={editor}
-          quiet
-          onClose={() => void requestClose()}
-          labels={{ name: texts.name, text: texts.text }}
-        >
-          {(draft, change) => (
-            <div className="grid gap-4">
-              <label className="grid gap-1.5">
-                {texts.name}
-                <Input
-                  value={draft.name}
-                  onChange={(event) =>
-                    change({ ...draft, name: event.target.value })
-                  }
-                  required
-                />
-              </label>
-              <label className="grid gap-1.5">
-                {texts.text}
-                <Textarea
-                  className="min-h-40"
-                  value={draft.text ?? ''}
-                  onChange={(event) =>
-                    change({ ...draft, text: event.target.value || null })
-                  }
-                />
-              </label>
-            </div>
-          )}
-        </ResourceEditor>
-      )}
-    </ScreenDialog>
   );
 }

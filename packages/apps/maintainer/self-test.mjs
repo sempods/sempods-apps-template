@@ -41,6 +41,7 @@ import {
 } from '../scripts/lib/shared.mjs';
 import { checkLinks } from './lib/links.mjs';
 import { settingsCheck } from './lib/settings-check.mjs';
+import { sharedContextsCheck } from './lib/shared-contexts-check.mjs';
 
 // A source-pair check before the SDK is released. Overrides stay in the
 // temporary owner repository (also copied by its standalone check).
@@ -468,6 +469,7 @@ async function appThemeCheck(repo) {
     console.log(
       '✓ built app: startup splash, localized identity, static theme colours, system/explicit appearance and owner overrides',
     );
+    await sharedContextsCheck({ browser, site, fixture: FIXTURE });
   } finally {
     await browser.close();
   }
@@ -1316,10 +1318,11 @@ try {
   // version: the tooling's TypeScript 6 must not shadow the app's compiler.
   const app = join(repo, 'apps', FIXTURE);
   const appSource = join(app, 'src/App.tsx');
+  const overviewSource = readFileSync(appSource, 'utf8');
   writeFileSync(
     appSource,
     "import { ContextSwitch } from './examples/ContextSwitch.tsx';\n" +
-      readFileSync(appSource, 'utf8').replace(
+      overviewSource.replace(
         /<h1 className="flex items-center gap-2 text-2xl font-semibold">[\s\S]*?<\/h1>/,
         '<ContextSwitch title={app.title} icon={icon} label="List" />',
       ),
@@ -1345,6 +1348,7 @@ try {
   if (readFileSync(join(repo, 'apps.json'), 'utf8') !== before)
     throw new Error('a refused rerun changed apps.json');
   pnpmRun(repo, 'check', '--standalone', FIXTURE);
+  writeFileSync(appSource, overviewSource);
   themeCheck(repo);
   ownerIcon(repo);
   pnpmRun(repo, 'regenerate');
