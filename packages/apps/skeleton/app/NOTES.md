@@ -13,11 +13,11 @@ changes the owner asked for.
 
 ## Data
 
-Who uses their own data or shared data; who reads, writes and deletes, and
-which limits the Pod can enforce. The initial overview reads the active Pod's
-shared contexts, creates in a writable destination and edits the chosen
-source. Record the owner's destination and whether each area is a separate
-list. What deletion means for other apps using the same records.
+Who uses their own data or shared data? Who can read, write and delete,
+and which limits can the Pod enforce? Which contexts does the app read,
+and does it show them together or as separate lists? Where do new records
+go, and which context does an edit update? What does deletion mean for
+other apps using the same records?
 If existing data was inspected, the agreed Pod, contexts and read scope;
 otherwise, what remains unknown. No credentials or private sample values.
 

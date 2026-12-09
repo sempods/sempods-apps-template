@@ -9,9 +9,8 @@ import { Input, ScreenDialog, Textarea } from '@sempods/app-ui';
 import { note } from './note.ts';
 
 /**
- * The note's screen: a dialog that follows the address, with the SDK's
- * editor for the Context the address names. Escape, Close and a press beside
- * it ask before an unsaved edit is discarded; Back does too.
+ * The dialog opens the SDK editor for the subject and Context in the address.
+ * Escape, Close, Back and a press beside it ask before discarding an edit.
  */
 export function NoteDialog({
   subject,

@@ -11,8 +11,8 @@
 // waits for that chooser's selection. An app that works in a selected
 // context (TargetScreen, useCreation without `context`, or
 // contextSelection="required") therefore mounts ContextSwitch in its header
-// beside the badge (./ContextSwitch.tsx), which selects and switches. An app
-// whose reads and writes all name their context (usePodList, rows written
+// beside the badge (./examples/ContextSwitch.tsx), which selects and switches.
+// An app whose reads and writes all name their context (usePodList, rows written
 // where they came from, useCreation with `context`) or that has a fixed
 // preset.contextIri needs none.
 //

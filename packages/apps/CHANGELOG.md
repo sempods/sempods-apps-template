@@ -32,12 +32,30 @@ Netlify, certificate, HTTPS redirect, then sign-in.
 
 ### Upgrade notes
 
-Existing apps keep their current screens and data. When next changing an
-app that opens with a context chooser, ask whether the owner wants all
-shared entries together. The installed tooling's `skeleton/app/src/`
-contains `OverviewScreen.tsx`, `NewNote.tsx` and `examples/NoteEditor.tsx`
-to adapt to the app's vocabulary and routes. Keep a header switch for areas
-the owner uses as separate lists, or a fixed context for a dedicated app.
+When next changing an app that opens with a context chooser, ask whether the
+owner wants all shared entries together. Keep a header switch for separate
+lists or a fixed context for a dedicated app. If the owner chooses the
+overview, update the app in these steps.
+
+1. Use `node_modules/@sempods/apps/skeleton/app/src/` as the reference.
+   Bring `OverviewScreen.tsx`, `NewNote.tsx`, `note.ts`, `NoteEditor.tsx`
+   and `SourceBadge.tsx` into the app's `src/`. Adapt the fields, form and
+   editor to its existing vocabulary. Merge the overview's English and German
+   labels from `texts.ts` into the app's messages. If the app already uses
+   `src/examples/SourceBadge.tsx`, carry its customisations into the updated
+   badge, which accepts a context `choice`, and point callers at
+   `src/SourceBadge.tsx`.
+2. In `App.tsx`, set `contextSelection="on-demand"` on `SempodsProvider`
+   and `podView="selected"` on `AppAccess`. Read `activeId` and `pod` from
+   `useAppState()`. In the frame, replace the old screen's `TargetScreen`
+   and its sibling `AccessNotice` with
+   `{pod && <OverviewScreen key={activeId} nav={nav} />}`.
+3. Add `items/:id` to the app's `resources` in the root `apps.json`,
+   alongside its existing patterns. For a custom item address, use its
+   pattern in both `apps.json` and `src/places.ts` and preserve the source
+   context in the URL. Run `pnpm run regenerate` and `pnpm run check` from
+   the repository root. Open a detail link directly and verify that an edit
+   updates its source context.
 
 Rebuild the site to publish the default icon. To keep an existing custom
 catalog icon, place it at `favicon.svg` beside `apps.json`. Remove any

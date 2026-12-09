@@ -10,10 +10,10 @@ import {
   type PodListItem,
 } from '@sempods/app-sdk/react';
 import { ActionButton, ScreenDialog, type Nav } from '@sempods/app-ui';
-import { SourceBadge } from './examples/SourceBadge.tsx';
 import { NewNote } from './NewNote.tsx';
-import { note } from './examples/note.ts';
-import { NoteDialog } from './examples/NoteEditor.tsx';
+import { NoteDialog } from './NoteEditor.tsx';
+import { SourceBadge } from './SourceBadge.tsx';
+import { note } from './note.ts';
 import type { Place } from './places.ts';
 import { texts } from './texts.ts';
 
@@ -97,7 +97,7 @@ export function OverviewScreen({ nav }: { readonly nav: Nav<Place> }) {
           <NewNote pod={pod} />
         </div>
       )}
-      <ReadNotices list={list} choices={choices} />
+      {!chooseSource && <ReadNotices list={list} choices={choices} />}
       {pod?.status === 'ready' &&
         list.complete &&
         !groups.size &&

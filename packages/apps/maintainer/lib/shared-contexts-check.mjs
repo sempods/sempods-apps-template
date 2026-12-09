@@ -128,8 +128,14 @@ export async function sharedContextsCheck({ browser, site, fixture }) {
     await page.getByRole('listitem').filter({ hasText: 'Minutes' }).getByText('Read only').waitFor();
     const failed = page.getByRole('region', { name: 'offline' });
     await failed.getByRole('alert').waitFor();
+    await sharedRow.getByRole('link').click();
+    const failedInDialog = dialog.getByRole('region', { name: 'offline' });
+    await failedInDialog.getByRole('alert').waitFor();
+    assert.equal(await page.getByText('offline', { exact: true }).count(), 1);
     failing = false;
-    await failed.getByRole('button').click();
+    await failedInDialog.getByRole('button').click();
+    await failedInDialog.waitFor({ state: 'detached' });
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('link', { name: /Recovered/ }).waitFor();
 
     await add.click();

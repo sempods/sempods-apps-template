@@ -21,9 +21,9 @@ import {
   type Nav,
 } from '@sempods/app-ui';
 import { PlusIcon } from 'lucide-react';
+import { NoteDialog } from '../NoteEditor.tsx';
+import { note } from '../note.ts';
 import type { Place } from '../places.ts';
-import { note } from './note.ts';
-import { NoteDialog } from './NoteEditor.tsx';
 
 // In an app these belong in src/texts.ts.
 const en = {
@@ -42,7 +42,7 @@ const collectionTexts: { readonly en: typeof en; readonly de: typeof en } = {
     empty: 'Noch keine Notizen. Gib der ersten oben einen Titel.',
     emptyReadOnly: 'Keine Notizen in dieser Sammlung.',
     remove: (name) => `Löschen: ${name}`,
-      edit: 'Notiz bearbeiten',
+    edit: 'Notiz bearbeiten',
     name: 'Titel',
     text: 'Text',
     newNote: 'Titel einer neuen Notiz',

@@ -283,10 +283,10 @@ identity the SDK's `ai-app-builder.md` asks to keep; the visual direction,
 name and icon it asks to choose per app come from the design conversation.
 
 Adapt the mounted `src/OverviewScreen.tsx` to the moment from the design
-conversation. It starts with the collection example's notes. For a different
-vocabulary, copy `src/examples/note.ts` and `src/examples/NoteEditor.tsx`
-into `src/`. Point the overview and `src/NewNote.tsx` at the copies and
-adapt the fields, editor and creation form. Keep the source badge when
+conversation. For a different vocabulary, adapt the fields in `src/note.ts`,
+the overview, the editor in `src/NoteEditor.tsx` and the creation form in
+`src/NewNote.tsx`. If you keep the optional collection example, update its
+cards and form to use the same fields. Keep the source badge when
 several contexts are shared, the read-only mark, the retry notice for each
 failed context and the grouping by subject. The `items/:id` address includes the
 source when one is known. A link without a source lets the person choose the
@@ -403,7 +403,7 @@ describes, and style them with Tailwind classes on the theme's roles
   "context" ("Share lists …", "Loading lists …", "No readable lists
   shared."), in both languages from `src/texts.ts`. It only selects; see
   [sharing more](#let-the-person-share-more-or-change-access).
-- `src/examples/SourceBadge.tsx` for a view that combines contexts or Pods:
+- `src/SourceBadge.tsx` for a view that combines contexts or Pods:
   the kit's `Badge` naming where an entry comes from, with the labels of
   `usePodContexts`. Show the same badge under an entry's title, in its
   details, beside each area of a grouped confirmation and as the selected

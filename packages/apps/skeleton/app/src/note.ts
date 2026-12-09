@@ -2,7 +2,7 @@ import { fields, text } from '@sempods/client-sdk/edit';
 
 const schema = 'https://schema.org/';
 
-/** The overview and collection read the same notes. */
+/** The overview and the optional collection layout share these fields. */
 export const note = fields(
   {
     name: text(`${schema}name`, { language: null, trim: true }),

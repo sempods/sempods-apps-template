@@ -20,8 +20,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@sempods/app-ui';
-import { SourceBadge } from './examples/SourceBadge.tsx';
-import { note } from './examples/note.ts';
+import { SourceBadge } from './SourceBadge.tsx';
+import { note } from './note.ts';
 import { app } from './sempods.generated.ts';
 import { texts } from './texts.ts';
 
