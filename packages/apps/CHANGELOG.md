@@ -86,6 +86,10 @@ Without an imported theme file the plain colours still apply. `check` names
 these roles too, and a missing `--primary-foreground` while the app has no
 `icon.svg` of its own. The colour instructions list the four roles (#213).
 
+The publish guide's Cloudflare Pages section names the `allowBuilds` entries
+that let `pnpm install` pass with `wrangler` as a development dependency:
+`esbuild` and `workerd` set to `false` (#214).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.
