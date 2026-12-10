@@ -73,6 +73,10 @@ The PWA build no longer pulls the deprecated glob 11 and minimatch 10, and
 Dependabot no longer reports their advisories (GHSA-3g3m-2fjr-6pw4,
 GHSA-g3hv-75wg-m249). The service worker precaches the same files (#15).
 
+The app workflow shows how to write an app's listing: a summary, a detail
+paragraph and a screenshot's alt text for one app, in words its users know,
+with storage or privacy claims only as the app provides them (#227).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.

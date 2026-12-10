@@ -693,8 +693,26 @@ field names of a web app manifest:
   for the other language. Write plain Markdown: headings from `##`, links
   only to `https://` addresses, images only from below the app's path (for
   example `/konsum/screenshot.png` from its `public/` folder), no HTML. Ask
-  the owner what the app is for before writing it, keep it short, and do not
-  promise more than the app does.
+  the owner what the app is for before writing it and keep it short.
+
+Describe a useful moment in the app. A data explorer's texts could read:
+
+- `description`: "Find out who played at a concert.", in German
+  "Finde heraus, wer bei einem Konzert gespielt hat."
+- `details.md`, where an image's alt text labels the screenshot:
+
+  ```markdown
+  Pick a concert and see who was on stage. Open a connection to see where
+  that information comes from.
+
+  ![A concert, its line-up and the source of each entry](/concerts/screenshot.png)
+  ```
+
+Use the words the app's users use in each of its languages, and explain a
+technical term only where the reader needs it to act. Do not promise more
+than the app does: say where data is stored or who can see it only as the
+app actually provides it. Match the
+app's own tone: a shopping list can simply say "Your shopping list."
 
 `pnpm run check` reports a missing translation or a detail text outside these
 rules. Do not hand-edit `apps/<id>/src/sempods.generated.ts` or
