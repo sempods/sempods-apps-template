@@ -164,9 +164,13 @@ describe('build-site', () => {
 
   it('serves each callback from a file at its path, without rewrites', () => {
     configureSite(root, { production: 'https://apps.example.org' });
-    buildSite(root, { build });
+    const { rewrites } = buildSite(root, { build });
     assert.equal(read('konsum/callback.html'), read('konsum/index.html'));
-    assert.equal(exists('_redirects'), false);
+    // A fresh app needs a rewrite only for its overview's item links.
+    assert.deepEqual(rewrites, [
+      '/konsum/items/:id /konsum/index.html 200',
+      '/notes/items/:id /notes/index.html 200',
+    ]);
     assert.match(read('404.html'), /<h1><span data-l="en" lang="en">Page not found<\/span>/);
     // The only headers: the descriptions may be read from any origin.
     assert.equal(
@@ -394,6 +398,7 @@ describe('build-site', () => {
     const file = join(root, 'apps.json');
     const manifest = JSON.parse(readFileSync(file, 'utf8'));
     manifest.apps[0].routes = ['open', 'bought', 'tasks/add'];
+    for (const app of manifest.apps) delete app.resources;
     writeFileSync(file, JSON.stringify(manifest));
     regenerate(root);
     configureSite(root, { production: 'https://apps.example.org' });
