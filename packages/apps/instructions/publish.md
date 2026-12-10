@@ -53,7 +53,9 @@ the overview, the app store and other readers), `<id>/client.json` (its
 client metadata for sign-in servers, not used for sign-in yet),
 `<id>/build.json` (every published file of the app with its digest), the
 site's list `apps.jsonld` and `_headers`, which lets other sites read the
-descriptions. Without apps it writes the overview with its empty state,
+descriptions, keeps other sites from framing the pages and makes installed
+apps check their service worker and manifest on every visit. Without apps
+it writes the overview with its empty state,
 `404.html`, `_headers` and an `apps.jsonld` with no entries. It stops when a
 text is missing in a language an app is shown in, as `pnpm run check`
 reports it, and when an app's names make `client.json` larger than 5,000
@@ -94,6 +96,12 @@ Every host, whatever it is:
   file, and Netlify and Cloudflare Pages take it from the generated
   `_headers`. Serve the shapes and examples as `text/turtle` and the guide
   as `text/markdown`. On another host, configure those headers for the files;
+- keeps other sites from framing the pages with `X-Frame-Options: DENY` and
+  `Content-Security-Policy: frame-ancestors 'none'` on every response, and
+  serves each app's `sw.js` and `manifest.webmanifest` with
+  `Cache-Control: public, max-age=0, must-revalidate`, so an installed app
+  sees a new deploy. Netlify and Cloudflare Pages take them from the
+  generated `_headers`; on another host, configure them;
 - does not rewrite every path to an `index.html`, which would also replace
   scripts, `sw.js` and `did.json`. Unknown paths show the not-found page;
 - keeps the browser's default referrer policy or a stricter one, loads no
@@ -115,6 +123,12 @@ its own site; this layout replaces it with a file per route and a rewrite per
 resource pattern. Apps with routes only need no rewrite on any host; apps
 with resource patterns need a host that reads `_redirects`: Netlify or
 Cloudflare Pages.
+
+Headers of your own, such as a content security policy, go after the
+generated rules: append them to `site-dist/_headers` in the build command,
+after `pnpm run build-site`. Cloudflare Pages joins the values of a header
+that two matching rules set, so do not repeat a generated header. Keep the framing
+refusal: the SDK does not support sign-in inside a frame of another site.
 
 ### Netlify (tested)
 
@@ -207,27 +221,88 @@ for a published deploy, so keep the order rather than skipping a step.
 ### Cloudflare Pages (not tested by sempods apps)
 
 Pages serves `<id>/callback.html` at `/<id>/callback` and reads the generated
-`_redirects`. Without the top-level `404.html` it would serve the overview
-for every unknown path.
+`_redirects` and `_headers`. Without the top-level `404.html` it would serve
+the overview for every unknown path. It reads at most 100 rules from
+`_headers`; `build-site` writes two for the site and up to six per app.
 
-In the project's build settings: build command `pnpm run build-site`, build
-output directory `site-dist`. For the fixed preview address, set the variable
+When Pages builds the repository, set in the project's build settings: build
+command `pnpm run build-site`, build output directory `site-dist`. For the fixed preview address, set the variable
 `SEMPODS_SITE_PROFILE=preview` for the Preview environment. The branch alias
 `https://preview.<project>.pages.dev` then shows the `preview` branch. Commit
 addresses (`https://<hash>.<project>.pages.dev`) have no working sign-in.
 
-To deploy with `wrangler` from the repository instead (a direct-upload
-project, for example from GitHub Actions), add it as a development
-dependency of the root. `pnpm install` then stops, because its packages
-`esbuild` and `workerd` have install scripts and dependencies run none
-without a decision. Their scripts only verify binaries that arrive as
-optional packages, so turn them off in `pnpm-workspace.yaml`:
+#### Direct upload from GitHub Actions
 
-```yaml
-allowBuilds:
-  esbuild: false
-  workerd: false
-```
+Instead of letting Pages build the repository, GitHub Actions can build the
+site and upload `site-dist` with `wrangler`. Walk the owner through it in
+this order:
+
+1. Add `wrangler` as a development dependency of the root, so the lockfile
+   fixes its version. `pnpm install` then stops, because its packages
+   `esbuild` and `workerd` have install scripts and dependencies run none
+   without a decision. Their scripts only verify binaries that arrive as
+   optional packages, so turn them off in `pnpm-workspace.yaml`:
+
+   ```yaml
+   allowBuilds:
+     esbuild: false
+     workerd: false
+   ```
+
+2. The owner creates the Pages project once as a direct-upload project, in
+   the Cloudflare dashboard or with `pnpm exec wrangler login` and
+   `pnpm exec wrangler pages project create`, with `main` as its production
+   branch. Its address is `https://<project>.pages.dev`; Cloudflare appends
+   a few characters when the name is taken, so read the address from the
+   project before running `configure-site` with it. The fixed preview
+   address is `https://preview.<project>.pages.dev`.
+3. The owner creates an API token in the Cloudflare dashboard with the
+   account permission Cloudflare Pages: Edit and nothing else, and stores it
+   in the repository's GitHub Actions secrets as `CLOUDFLARE_API_TOKEN`,
+   with the account ID from the dashboard as `CLOUDFLARE_ACCOUNT_ID`.
+4. Write `.github/workflows/deploy.yml` with the project name. A push to
+   `main` publishes production and a push to `preview` the fixed preview
+   address; without a preview address, leave `preview` out of `branches`.
+   Pull requests deploy nothing: their builds would have no working sign-in.
+
+   ```yaml
+   name: Deploy
+   on:
+     push:
+       branches: [main, preview]
+   permissions:
+     contents: read
+   concurrency:
+     group: deploy-${{ github.ref_name }}
+   jobs:
+     deploy:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v7
+           with:
+             persist-credentials: false
+         # Installs the pnpm version that packageManager pins.
+         - uses: pnpm/action-setup@v6
+         - uses: actions/setup-node@v7
+           with:
+             node-version-file: .node-version
+             cache: pnpm
+         - run: pnpm install --frozen-lockfile
+         - run: pnpm run build-site
+           env:
+             SEMPODS_SITE_PROFILE: ${{ github.ref_name == 'preview' && 'preview' || 'production' }}
+         - uses: cloudflare/wrangler-action@v4
+           with:
+             apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+             accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+             packageManager: pnpm
+             command: pages deploy site-dist --project-name=<project> --branch=${{ github.ref_name }}
+   ```
+
+   The action uses the installed `wrangler`. Pin the actions to commit SHAs
+   if the repository does so for its other workflows.
+5. Push the workflow to `main`. The first run publishes the overview; check
+   it as "Check the deployment" describes before anyone signs in.
 
 ### Cloudflare Workers and other hosts
 
@@ -251,12 +326,16 @@ SDK's `deployment.md`.
 
 1. For each app and both addresses:
    - `curl -s -o /dev/null -D - 'https://<host>/<id>/callback?code=x&state=y'`
-     (a GET, as the browser sends it) returns `200` and no `Location`;
+     (a GET, as the browser sends it) returns `200` and no `Location`, with
+     `x-frame-options: DENY` and
+     `content-security-policy: frame-ancestors 'none'`;
    - `curl -s 'https://<host>/<id>/did.json'` returns the JSON with
      `"id": "did:web:<host>:<id>"`;
    - `curl -s -D - 'https://<host>/<id>/app.jsonld'` returns the JSON with
      `"@id": "https://<host>/<id>/"` and the header
      `access-control-allow-origin: *`;
+   - for an app with `"pwa": true`, `curl -s -o /dev/null -D - 'https://<host>/<id>/sw.js'`
+     returns `200` with `cache-control: public, max-age=0, must-revalidate`;
    - each route, `curl -s -o /dev/null -D - 'https://<host>/<id>/<route>'`,
      returns `200` and no `Location`;
    - for each resource pattern, one address with an identifier, for example
