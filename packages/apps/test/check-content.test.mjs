@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkContent } from '../scripts/check-content.mjs';
+import { checkContent, checkExamples } from '../scripts/check-content.mjs';
 
 const example = fileURLToPath(new URL('../instructions/examples/articles/', import.meta.url));
 const shapes = join(example, 'shapes.ttl');
@@ -36,6 +36,8 @@ it('validates the shipped Turtle examples and an expanded JSON-LD export locally
   assert.equal(await checkContent(shapes, { data: join(example, 'examples.ttl') }), 10);
   const dir = mkdtempSync(join(tmpdir(), 'sempods-content-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(example, join(dir, 'data'), { recursive: true });
+  assert.equal(await checkExamples(dir), 10);
   const data = join(dir, 'journal.jsonld');
   writeFileSync(data, JSON.stringify([article]));
   assert.equal(await checkContent(shapes, { data }), 5);

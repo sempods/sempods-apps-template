@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Check one context against the same shapes an assistant gets from app.jsonld.
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { anonymous, createPod } from '@sempods/client-sdk';
 import jsonld from 'jsonld';
 import { Parser, Store } from 'n3';
 import SHACLValidator from 'rdf-validate-shacl';
+import { EXAMPLES_FILE, readContract, SHAPES_FILE } from './lib/data-contract.mjs';
 import { scriptArgs } from './lib/pnpm.mjs';
 
 const USAGE = 'Usage: sempods-apps check-content <shapes.ttl or URL> (--pod <url> --context <iri> | --data <file.ttl or file.jsonld>)';
@@ -17,6 +18,16 @@ function turtle(text, baseIRI) {
   return new Store(new Parser({ format: 'text/turtle', baseIRI }).parse(text));
 }
 
+function shapesValidator(text, baseIRI) {
+  const shapes = turtle(text, baseIRI);
+  if (['sparql', 'select', 'ask', 'js'].some((term) => shapes.countQuads(null, SH + term, null, null)))
+    throw new Error(`${baseIRI} uses constraints outside SHACL Core.`);
+  const validator = new SHACLValidator(shapes);
+  if (!validator.shapesGraph.shapesWithTarget.some((shape) => !shape.deactivated))
+    throw new Error(`${baseIRI} has no active, targeted SHACL constraints.`);
+  return validator;
+}
+
 async function readShapes(source) {
   if (/^https?:\/\//i.test(source)) {
     const response = await fetch(source, {
@@ -24,9 +35,9 @@ async function readShapes(source) {
       credentials: 'omit',
     });
     if (!response.ok) throw new Error(`Reading ${source} returned HTTP ${response.status}.`);
-    return turtle(await response.text(), response.url);
+    return shapesValidator(await response.text(), response.url);
   }
-  return turtle(await readFile(source, 'utf8'), pathToFileURL(source).href);
+  return shapesValidator(await readFile(source, 'utf8'), pathToFileURL(source).href);
 }
 
 async function jsonLdGraph(document, base) {
@@ -67,18 +78,7 @@ async function fileGraph(path) {
   return /\.json(ld)?$/i.test(path) ? jsonLdGraph(JSON.parse(text), base) : turtle(text, base);
 }
 
-/** Returns the size of the checked graph, or throws with the failed constraints. */
-export async function checkContent(source, { data, pod, context }) {
-  const localFile = data && pod === undefined && context === undefined;
-  const publicContext = pod && context && data === undefined;
-  if (!source || (!localFile && !publicContext)) throw new Error(USAGE);
-  const shapes = await readShapes(source);
-  if (['sparql', 'select', 'ask', 'js'].some((term) => shapes.countQuads(null, SH + term, null, null)))
-    throw new Error(`${source} uses constraints outside SHACL Core.`);
-  const validator = new SHACLValidator(shapes);
-  if (!validator.shapesGraph.shapesWithTarget.some((shape) => !shape.deactivated))
-    throw new Error(`${source} has no active, targeted SHACL constraints.`);
-  const graph = data ? await fileGraph(data) : await publicGraph(pod, context);
+async function validateGraph(validator, graph) {
   const report = await validator.validate(graph);
   if (!report.conforms) {
     const problems = report.results.map(({ focusNode, path, message, sourceConstraintComponent }) => {
@@ -88,6 +88,25 @@ export async function checkContent(source, { data, pod, context }) {
     throw new Error(problems.join('\n'));
   }
   return graph.size;
+}
+
+/** The repository check only consumes the local, opted-in artifacts. */
+export function checkExamples(dir) {
+  const files = readContract(dir);
+  const base = (file) => pathToFileURL(join(dir, file)).href;
+  const validator = shapesValidator(files[SHAPES_FILE].toString('utf8'), base(SHAPES_FILE));
+  const examples = turtle(files[EXAMPLES_FILE].toString('utf8'), base(EXAMPLES_FILE));
+  return validateGraph(validator, examples);
+}
+
+/** Returns the size of the checked graph, or throws with the failed constraints. */
+export async function checkContent(source, { data, pod, context }) {
+  const localFile = data && pod === undefined && context === undefined;
+  const publicContext = pod && context && data === undefined;
+  if (!source || (!localFile && !publicContext)) throw new Error(USAGE);
+  const validator = await readShapes(source);
+  const graph = data ? await fileGraph(data) : await publicGraph(pod, context);
+  return validateGraph(validator, graph);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

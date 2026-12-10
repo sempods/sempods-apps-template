@@ -20,7 +20,6 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import semver from 'semver';
 import { readApps } from './lib/apps.mjs';
-import { requireContract } from './lib/data-contract.mjs';
 import { describedApp, readDescription } from './lib/describe.mjs';
 import { textCompleteness } from './lib/texts.mjs';
 import { staleGenerated } from './lib/generate.mjs';
@@ -263,9 +262,8 @@ async function main() {
     const dir = join(root, 'apps', app.id);
     if (hasDataContract(root, app.id)) {
       try {
-        requireContract(dir);
-        const { checkContent } = await import('./check-content.mjs');
-        await checkContent(join(dir, 'data/shapes.ttl'), { data: join(dir, 'data/examples.ttl') });
+        const { checkExamples } = await import('./check-content.mjs');
+        await checkExamples(dir);
         step(`apps/${app.id}: data contract and examples`, true);
       } catch (error) {
         console.error(error.message);
