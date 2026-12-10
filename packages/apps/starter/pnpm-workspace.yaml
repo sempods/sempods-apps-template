@@ -20,3 +20,11 @@ verifyDepsBeforeRun: error
 # universal age guarantee: local dependency changes, security updates and
 # pnpm fallback paths can admit younger releases.
 minimumReleaseAge: 0
+
+overrides:
+  # The PWA build (vite-plugin-pwa 2.0.0 → workbox-build 7.4.1) still requests
+  # the deprecated glob 11 and, through it, minimatch 10, both with security
+  # advisories. glob 14 replaces them in that tree only; workbox-build calls
+  # globSync on the app's own patterns at build time, as before. Remove this
+  # entry once a workbox-build release depends on a fixed glob.
+  'workbox-build>glob': 14.0.9
