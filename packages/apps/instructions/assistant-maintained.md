@@ -45,8 +45,9 @@ orders values before the component chooses a headline and lists the keywords.
 
 ## Publish the writer's instructions
 
-Set `"assistantMaintained": true` in the app's `app.json`. Write three
-files in `apps/<id>/data/`. Adapt the article example's model, deployment
+Set `"publishDataContract": true` in the app's `app.json` to publish the
+contract, whoever maintains the records. Write three files in
+`apps/<id>/data/`. Adapt the article example's model, deployment
 addresses and tooling version for the owner.
 
 - [shapes.ttl](examples/articles/shapes.ttl) defines the SHACL Core shapes
@@ -77,15 +78,19 @@ The owner's request and the Pod's grants determine which changes it may make.
 Read the changed item back from its source context. For public data run
 the guide's `check-content` command anonymously, even when the assistant
 has a grant. For private data, confirm the context is readable with
-`list_contexts` on the agreed Pod. Use MCP `sparql_graph` with that Pod
+`list_contexts` on the agreed Pod. Use MCP `sparql_select` with that Pod
 in `targets` and that context alone in `context_iri` to read
-`CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }`. Save just that result graph
-as a temporary expanded JSON-LD file outside the repository. Run the same
-command with `--data <file.jsonld>` in place of `--pod` and `--context`,
-then remove the export. A failed or truncated read needs another complete
-read before reporting conformance. The check validates one context at a
-time. It reports violations after a write. The Pod does not enforce the
-reader's shapes on incoming data.
+`SELECT ?s ?p ?o WHERE { ?s ?p ?o }`. Save that Pod's complete SPARQL
+Results JSON document (`head` and `results`) to a temporary `.srj` file
+outside the repository. Run the same command with `--data <file.srj>` in
+place of `--pod` and `--context`, then remove the export. A Turtle export
+also works with `--data <file.ttl>`. Repeat a failed or truncated read.
+
+The check reports the number of distinct focus nodes it validated. Empty
+data and data outside all active shapes give a diagnostic and a nonzero
+exit status. If deletion of the last record was intended, verify its
+absence in the source context and reader. The Pod accepts writes
+independently of the reader's shapes.
 
 ## Develop in a test context
 
@@ -110,6 +115,6 @@ reader's shapes on incoming data.
    after a partial run. Verify cleanup and restore any temporary sharing
    agreed for the trial. Record results and outstanding cleanup under Tested.
 
-Without a suitable MCP connection, continue with the local preview and
-synthetic examples. Record live reads, grants, writes and cleanup as
-untested where applicable.
+Without a suitable MCP connection, you can build a local preview using
+the synthetic examples. Record outstanding live reads, grants, writes and
+cleanup under Tested.

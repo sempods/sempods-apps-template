@@ -665,7 +665,7 @@ field names of a web app manifest:
   language as `description_localized`.
 - `categories` takes the web app manifest's known categories, such as
   `shopping`, `productivity` or `lifestyle`.
-- `assistantMaintained: true` publishes the reader's
+- `publishDataContract: true` publishes the app's
   [data contract](assistant-maintained.md#publish-the-writers-instructions).
 - The installed app's manifest takes these texts, their translations and the
   categories; a browser shows the translation for its language where it
@@ -736,9 +736,9 @@ people in a directory or thirty open cases with long subjects, and record
 that assumption under Tested. Four rows do not show what two thousand do to
 a phone screen.
 Never request credentials, export browser storage or put tokens in notes/logs.
-Without a Pod, use a local preview with synthetic data. This separate page
-in the app's development server stays out of the build and shows layout,
-search and Back at that size. Login,
+Without a Pod, an app that requires sign-in shows only its sign-in screen.
+You can add a separate development-only preview with synthetic data to
+check layout, search and Back at that size. Login,
 reads, writes and access need the test context, where a few records are
 enough. Neither result is a claim about the other.
 

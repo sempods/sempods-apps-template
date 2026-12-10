@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -274,7 +275,7 @@ describe('build-site', () => {
       cpSync(example, join(root, 'apps', id, 'data'), { recursive: true });
     const dir = join(root, 'apps/konsum');
     const app = JSON.parse(readFileSync(join(dir, 'app.json'), 'utf8'));
-    writeFileSync(join(dir, 'app.json'), JSON.stringify({ ...app, assistantMaintained: true }));
+    writeFileSync(join(dir, 'app.json'), JSON.stringify({ ...app, publishDataContract: true }));
     writeFileSync(join(dir, 'data/drafts.md'), 'Private draft');
 
     buildSite(root, { profile: 'preview', build });
@@ -302,7 +303,15 @@ describe('build-site', () => {
     assert.equal(exists('notes/data'), false);
     assert.equal('dct:conformsTo' in JSON.parse(read('notes/app.jsonld')), false);
 
+    mkdirSync(join(dir, 'public/data'));
+    writeFileSync(join(dir, 'public/data/shapes.ttl'), 'a duplicate public asset');
+    assert.throws(() => buildSite(root, { build }), /already builds data\/shapes\.ttl.*data contract/);
+    assert.equal(read('konsum/data/shapes.ttl'), 'a duplicate public asset');
+    rmSync(join(dir, 'public/data/shapes.ttl'));
+
     rmSync(join(dir, 'data/guidance.md'));
+    assert.throws(() => buildSite(root, { build }), /guidance\.md must be a non-empty regular file/);
+    symlinkSync(join(dir, 'data/drafts.md'), join(dir, 'data/guidance.md'));
     assert.throws(() => buildSite(root, { build }), /guidance\.md must be a non-empty regular file/);
   });
 

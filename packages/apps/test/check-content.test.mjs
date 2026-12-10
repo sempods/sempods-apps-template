@@ -11,13 +11,20 @@ const shapes = join(example, 'shapes.ttl');
 const pod = 'https://pod.example.org/ferries';
 const context = pod + '/_system/contexts/journal';
 const schema = 'https://schema.org/';
-const article = {
-  '@id': 'urn:uuid:66f920ff-41eb-4022-a5c6-b2bf647b80bf',
-  '@type': [schema + 'Article', schema + 'CreativeWork'],
-  [schema + 'headline']: [{ '@value': 'The night ferry', '@language': 'en' }],
-  [schema + 'creativeWorkStatus']: [{ '@value': 'published' }],
-  [schema + 'url']: [{ '@id': 'https://ferry.example.org/' }],
-};
+const article = 'urn:uuid:66f920ff-41eb-4022-a5c6-b2bf647b80bf';
+const uri = (value) => ({ type: 'uri', value });
+const rdfType = uri('http://www.w3.org/1999/02/22-rdf-syntax-ns#type');
+const literal = (value) => ({ type: 'literal', value });
+const bindings = [
+  { s: uri(article), p: rdfType, o: uri(schema + 'Article') },
+  { s: uri(article), p: rdfType, o: uri(schema + 'CreativeWork') },
+  { s: uri(article), p: uri(schema + 'headline'), o: { ...literal('The night ferry'), 'xml:lang': 'en' } },
+  { s: uri(article), p: uri(schema + 'creativeWorkStatus'), o: literal('published') },
+  { s: uri(article), p: uri(schema + 'about'), o: { type: 'bnode', value: 'route' } },
+  { s: { type: 'bnode', value: 'route' }, p: uri(schema + 'position'),
+    o: { ...literal('1'), datatype: 'http://www.w3.org/2001/XMLSchema#integer' } },
+];
+const select = (bindings) => ({ head: { vars: ['s', 'p', 'o'] }, results: { bindings } });
 
 function catalogue(iris) {
   const refs = iris.map((iri) => ({ '@id': iri }));
@@ -29,26 +36,32 @@ function catalogue(iris) {
     'https://schema.sempods.org/readableContext': refs,
   };
 }
-const json = (value) => Response.json(value, { headers: { 'Content-Type': 'application/ld+json' } });
+const json = (value, type = 'application/ld+json') => Response.json(value, { headers: { 'Content-Type': type } });
 
-it('validates the shipped Turtle examples and an expanded JSON-LD export locally', async (t) => {
+it('counts distinct focus nodes in the Turtle examples and an MCP SELECT export offline', async (t) => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('an offline check sent a request'));
-  assert.equal(await checkContent(shapes, { data: join(example, 'examples.ttl') }), 10);
+  assert.equal(await checkContent(shapes, { data: join(example, 'examples.ttl') }), 2);
   const dir = mkdtempSync(join(tmpdir(), 'sempods-content-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   cpSync(example, join(dir, 'data'), { recursive: true });
-  assert.equal(await checkExamples(dir), 10);
-  const data = join(dir, 'journal.jsonld');
-  writeFileSync(data, JSON.stringify([article]));
-  assert.equal(await checkContent(shapes, { data }), 5);
-  writeFileSync(data, JSON.stringify([{ ...article, [schema + 'headline']: [] }]));
+  assert.equal(await checkExamples(dir), 2);
+  const data = join(dir, 'journal.srj');
+  writeFileSync(data, JSON.stringify(select(bindings)));
+  assert.equal(await checkContent(shapes, { data }), 1);
+  const legacy = bindings.map((row) => row.p.value === schema + 'headline'
+    ? { ...row, o: literal('The night ferry') } : row);
+  writeFileSync(data, JSON.stringify(select(legacy)));
   await assert.rejects(checkContent(shapes, { data }), /urn:uuid:.*https:\/\/schema\.org\/headline/);
+  writeFileSync(data, JSON.stringify(select([...bindings, { ...bindings[0], o: { type: 'triple' } }])));
+  await assert.rejects(checkContent(shapes, { data }), /unsupported RDF term/);
+  writeFileSync(data, JSON.stringify({ head: { vars: ['article'] }, results: { bindings: [] } }));
+  await assert.rejects(checkContent(shapes, { data }), /SELECT \?s \?p \?o/);
 });
 
 it('reads published shapes and validates exactly the named context anonymously', async (t) => {
   const source = 'https://apps.example.org/journal/data/shapes.ttl';
   const requests = [];
-  let graph = [article];
+  let graph = bindings;
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = new URL(input);
     requests.push(url.pathname);
@@ -63,15 +76,18 @@ it('reads published shapes and validates exactly the named context anonymously',
     assert.equal(url.searchParams.get('default-graph-uri'), context);
     assert.equal(url.searchParams.get('named-graph-uri'), context);
     assert.equal(init.method, 'POST');
-    assert.match(init.body, /^CONSTRUCT /);
-    return json(graph);
+    assert.equal(init.body, 'SELECT ?s ?p ?o WHERE { ?s ?p ?o }');
+    return json(select(graph), 'application/sparql-results+json');
   });
-  assert.equal(await checkContent(source, { pod, context }), 5);
+  assert.equal(await checkContent(source, { pod, context }), 1);
   assert.deepEqual(requests, ['/journal/data/shapes.ttl', '/ferries/_system/contexts', '/ferries/_system/sparql/query']);
-  graph = [{ ...article, [schema + 'creativeWorkStatus']: [{ '@value': 'misspelled' }] }];
+  graph = bindings.map((row) => row.p.value === schema + 'creativeWorkStatus'
+    ? { ...row, o: literal('misspelled') } : row);
   await assert.rejects(checkContent(source, { pod, context }), /creativeWorkStatus/);
   graph = [];
-  assert.equal(await checkContent(source, { pod, context }), 0);
+  await assert.rejects(checkContent(source, { pod, context }), /empty.*No data was checked/);
+  graph = [{ s: uri(article), p: rdfType, o: uri(schema + 'Event') }];
+  await assert.rejects(checkContent(source, { pod, context }), /No data matched an active SHACL target/);
 });
 
 it('fails before querying when the context is absent from the public catalogue', async (t) => {
@@ -89,6 +105,8 @@ it('rejects ambiguous sources and a shape graph that would check nothing', async
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const oneRecord = join(dir, 'shapes.ttl');
   writeFileSync(oneRecord, `@prefix sh: <http://www.w3.org/ns/shacl#> .
-    [] a sh:NodeShape ; sh:targetNode <${article['@id']}> ; sh:nodeKind sh:IRI .`);
-  assert.equal(await checkContent(oneRecord, { data }), 10);
+    [] a sh:NodeShape ; sh:targetNode <${article}> ; sh:nodeKind sh:IRI .
+    [] a sh:NodeShape ; sh:targetNode <${article}> ; sh:nodeKind sh:IRI .
+    [] a sh:NodeShape ; sh:targetNode <urn:ignored> ; sh:deactivated true ; sh:nodeKind sh:IRI .`);
+  assert.equal(await checkContent(oneRecord, { data }), 1);
 });

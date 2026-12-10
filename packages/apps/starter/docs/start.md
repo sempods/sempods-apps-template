@@ -47,8 +47,9 @@ If the app edits those records, try a save. When several areas allow
 changes, choose where to save in the form. Ask your assistant to check a
 reload, and to tell you what it has not tested. Never paste passwords or tokens
 into chat. If you connect a dedicated test area to your assistant, it can
-add examples, check what the reader shows and clean them up. Without a test
-Pod it can show you a local preview with made-up records.
+add examples, check what the reader shows and clean them up. Without a Pod,
+an app that needs sign-in shows only its sign-in screen. Your assistant can
+build a separate local preview with made-up records so you can try the layout.
 
 Before your assistant hands over a screen, it shows you a screenshot from a
 phone-sized window and asks what you think. Say what you like and what feels

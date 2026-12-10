@@ -115,13 +115,13 @@ export function appDescription(root, app, origin, { icon, publisher } = {}) {
   );
   const details = detailTexts(root, app, languages);
   return {
-    '@context': about.assistantMaintained ? PROFILE_CONTEXT : CONTEXT,
+    '@context': about.publishDataContract ? PROFILE_CONTEXT : CONTEXT,
     '@id': iri,
     '@type': 'WebApplication',
     name,
     ...(Object.keys(description).length > 0 ? { description } : {}),
     ...(details.length > 0 ? { subjectOf: details } : {}),
-    ...(about.assistantMaintained ? { 'dct:conformsTo': dataProfile(iri) } : {}),
+    ...(about.publishDataContract ? { 'dct:conformsTo': dataProfile(iri) } : {}),
     ...(about.categories ? { applicationCategory: about.categories } : {}),
     inLanguage: languages,
     url: iri,
@@ -262,7 +262,7 @@ export function headersFile(apps) {
   const headers = [open(`/${SITE_CATALOG}`)];
   for (const app of apps) {
     headers.push(open(`${app.path}${APP_DESCRIPTION}`));
-    if (app.about?.assistantMaintained)
+    if (app.about?.publishDataContract)
       for (const { file, type } of CONTRACT_RESOURCES)
         headers.push(`${open(`${app.path}${file}`)}\n  Content-Type: ${type}; charset=utf-8`);
   }

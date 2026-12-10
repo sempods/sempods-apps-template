@@ -39,7 +39,7 @@ Netlify, certificate, HTTPS redirect, then sign-in.
 
 For an existing assistant-maintained reader, record its writer under Data in
 `NOTES.md`. Follow the [reader workflow](instructions/assistant-maintained.md)
-to add the three files in `data/` and set `"assistantMaintained": true` in
+to add the three files in `data/` and set `"publishDataContract": true` in
 `app.json`. Run `pnpm run check` and rebuild the site to publish the guide.
 
 When next changing an app that opens with a context chooser, ask whether the

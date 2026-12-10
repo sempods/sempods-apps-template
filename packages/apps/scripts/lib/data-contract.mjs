@@ -1,15 +1,12 @@
 import {
-  closeSync,
   constants,
-  fstatSync,
   lstatSync,
   mkdirSync,
-  openSync,
-  readSync,
+  readdirSync,
+  readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
-import { ifPresent } from './json.mjs';
+import { basename, join } from 'node:path';
 
 // The files published from apps/<id>/data/ when its owner opts in.
 export const SHAPES_FILE = 'data/shapes.ttl';
@@ -20,41 +17,23 @@ export const CONTRACT_RESOURCES = [
   { file: 'data/guidance.md', role: 'guidance', type: 'text/markdown' },
 ];
 
-function readArtifact(path) {
-  const reason = `${path} must be a non-empty regular file of the public data contract.`;
-  const flags = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
-  const fd = ifPresent(() => openSync(path, flags));
-  if (fd === undefined) throw new Error(reason);
-  try {
-    const opened = fstatSync(fd);
-    // Also check the directory entry on systems without O_NOFOLLOW.
-    const entry = lstatSync(path);
-    if (!entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino)
-      throw new Error(reason);
-    // Read the measured file through its descriptor. An in-place edit or
-    // truncation during the read must not publish a partial artifact.
-    const changed = `${path} changed while reading the public data contract. Try again.`;
-    const bytes = Buffer.alloc(opened.size);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const count = readSync(fd, bytes, offset, bytes.length - offset, offset);
-      if (count === 0) throw new Error(changed);
-      offset += count;
-    }
-    const after = fstatSync(fd);
-    if (opened.size !== after.size || opened.mtimeMs !== after.mtimeMs || opened.ctimeMs !== after.ctimeMs)
-      throw new Error(changed);
-    if (!bytes.toString('utf8').trim()) throw new Error(reason);
-    return bytes;
-  } finally {
-    closeSync(fd);
-  }
-}
-
 export function readContract(dir) {
-  if (!lstatSync(join(dir, 'data'), { throwIfNoEntry: false })?.isDirectory())
-    throw new Error(`${dir}/data must be a directory containing the public data contract.`);
-  return Object.fromEntries(CONTRACT_RESOURCES.map(({ file }) => [file, readArtifact(join(dir, file))]));
+  const data = join(dir, 'data');
+  if (!lstatSync(data, { throwIfNoEntry: false })?.isDirectory())
+    throw new Error(`${data} must be a directory containing the public data contract.`);
+  const entries = readdirSync(data, { withFileTypes: true });
+  const flag = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const files = {};
+  for (const { file } of CONTRACT_RESOURCES) {
+    const path = join(dir, file);
+    const invalid = `${path} must be a non-empty regular file of the public data contract.`;
+    if (!entries.some((entry) => entry.name === basename(file) && entry.isFile()))
+      throw new Error(invalid);
+    const bytes = readFileSync(path, { flag });
+    if (!bytes.toString('utf8').trim()) throw new Error(invalid);
+    files[file] = bytes;
+  }
+  return files;
 }
 
 export function publishContract(dir, out) {
@@ -63,8 +42,12 @@ export function publishContract(dir, out) {
   if (lstatSync(destination, { throwIfNoEntry: false })?.isSymbolicLink())
     throw new Error(`${destination} must be a directory in the built app.`);
   mkdirSync(destination, { recursive: true });
-  // Publish exactly the bytes read and checked. An existing public/ asset
-  // at the same path makes exclusive creation fail.
-  for (const [file, bytes] of Object.entries(files))
-    writeFileSync(join(out, file), bytes, { flag: 'wx' });
+  for (const [file, bytes] of Object.entries(files)) {
+    try {
+      writeFileSync(join(out, file), bytes, { flag: 'wx' });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      throw new Error(`The app already builds ${file}. Remove the duplicate from its public assets so the data contract can publish that file.`, { cause: error });
+    }
+  }
 }

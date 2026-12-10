@@ -33,9 +33,10 @@ reader. Take screenshots:
 
 The many items may come from a local preview with synthetic data instead of
 the test context: it shows layout, search and Back at that size, while
-sign-in, reads, writes and access need the test context. Without a Pod,
-check the size in the preview
-and say that the Pod states are unchecked. Without a browser tool, or
+sign-in, reads, writes and access need the test context. Without a Pod, a
+sign-in app shows only its sign-in screen. You can build a separate local
+preview to check the layout. Record which Pod states still need testing.
+Without a browser tool, or
 without a test context, say which states you could not see; do not describe
 them as checked.
 

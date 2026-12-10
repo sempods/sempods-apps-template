@@ -36,8 +36,9 @@ The owner's name, a GitHub review identity and the version PR choice are not
 needed to try an app. Do not ask for them before the first local interaction.
 If existing data matters, offer the workflow's
 [optional MCP inspection](app-workflow.md#optionally-inspect-existing-data-through-mcp)
-within the owner's agreed read scope. Without a suitable Pod, use the
-synthetic local preview and record Pod testing as pending. For app trials,
+within the owner's agreed read scope. Without a Pod, a sign-in app shows
+only its sign-in screen. You can build a separate local preview with
+synthetic records to try the layout. Record Pod testing as pending. For app trials,
 use the owner's full test Pod URL and dedicated contexts (one per context
 the app's shape uses), with synthetic data.
 
@@ -118,7 +119,8 @@ a token; never ask for one.
 Run `pnpm run check` again. Mark setup **done** only when the chosen app starts
 at its assigned URL, its first useful interaction is available, local checks
 pass and the owner has seen the screen and given a verdict (or, without a test
-Pod, the synthetic preview or sign-in screen, with Pod access recorded as pending). Deferred review
+Pod, the sign-in screen or a local preview you built, with Pod access
+recorded as pending). Deferred review
 identity or version PRs do not block completion; keep their status visible in
 the setup record. Record command results and
 remaining gaps separately: no Pod, incomplete login or untested installed-PWA

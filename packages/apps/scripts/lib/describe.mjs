@@ -62,7 +62,7 @@ const TEXT_FIELDS = {
 const KEYS = new Set([
   'lang',
   'categories',
-  'assistantMaintained',
+  'publishDataContract',
   ...Object.keys(TEXT_FIELDS).flatMap((field) => [field, `${field}_localized`]),
 ]);
 
@@ -79,10 +79,10 @@ export function validateDescription(description, where = DESCRIPTION_FILE) {
     if (!KEYS.has(key)) problems.push(`${where}: ${key} is not a known field`);
   problems.push(...textProblems(where, description, TEXT_FIELDS));
   if (
-    description.assistantMaintained !== undefined &&
-    typeof description.assistantMaintained !== 'boolean'
+    description.publishDataContract !== undefined &&
+    typeof description.publishDataContract !== 'boolean'
   )
-    problems.push(`${where}.assistantMaintained must be true or false`);
+    problems.push(`${where}.publishDataContract must be true or false`);
   const { categories } = description;
   if (categories !== undefined) {
     if (!Array.isArray(categories))
@@ -144,7 +144,7 @@ export function describedApp(root, app) {
     short_name: shortName.trim(),
     ...(description === undefined ? {} : { description: description.trim() }),
     ...(categories === undefined ? {} : { categories }),
-    ...(described.assistantMaintained ? { assistantMaintained: true } : {}),
+    ...(described.publishDataContract ? { publishDataContract: true } : {}),
   };
   const localized = {
     name_localized: described.name_localized,

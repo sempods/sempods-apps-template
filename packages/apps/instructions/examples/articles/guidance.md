@@ -26,8 +26,11 @@ The [examples](examples.ttl) show a bilingual article and a withdrawn one.
 
 The reader takes the headline in the displayed language, then English, then
 German. Within each language it prefers the exact tag, then the first
-regional variant by tag. For older articles it can fall back to untagged
-text. It omits missing keywords and sorts distinct keywords by their text.
+regional variant by tag. Each stored headline needs an English or German
+language tag to pass the check. If the reader displays an untagged legacy
+headline, confirm its language and correct the tag. The list sorts by the
+displayed headline in the reader's language, using the IRI to break ties.
+It omits missing keywords and sorts distinct keywords by their text.
 It reads articles with status `published` and ignores
 unrelated subjects and extra types on an article.
 

@@ -11,7 +11,7 @@ export async function articleReaderCheck({ repo, fixture, pnpmRun, chromium }) {
   cpSync(join(examples, 'articles'), join(app, 'data'), { recursive: true });
   cpSync(join(examples, 'ArticleReader.tsx'), join(app, 'src/ArticleReader.tsx'));
   const about = join(app, 'app.json');
-  writeJson(about, { ...readJson(about), assistantMaintained: true });
+  writeJson(about, { ...readJson(about), publishDataContract: true });
   const origin = 'https://apps.example.org';
   const pod = origin + '/test-pod';
   const catalogue = pod + '/_system/contexts';
@@ -35,14 +35,17 @@ createRoot(document.getElementById('root')!).render(
   pnpmRun(repo, 'build-site');
 
   const uri = (value) => ({ type: 'uri', value });
-  const binding = (field, value, lang) => ({
-    article: uri('urn:uuid:66f920ff-41eb-4022-a5c6-b2bf647b80bf'),
+  const nightFerry = 'urn:uuid:66f920ff-41eb-4022-a5c6-b2bf647b80bf';
+  const binding = (field, value, lang, id = nightFerry) => ({
+    article: uri(id),
     field: uri('https://schema.org/' + field),
     value: { type: 'literal', value, ...(lang ? { 'xml:lang': lang } : {}) },
   });
   let bindings = [
     binding('headline', 'Die Nachtfähre', 'de'), binding('headline', 'The night ferry', 'en'),
     binding('keywords', 'boats'), binding('keywords', 'travel'),
+    binding('headline', 'Älteste Fähre', 'de', 'urn:uuid:ff000000-0000-4000-8000-000000000001'),
+    binding('headline', 'Zweiter Hafen', undefined, 'urn:uuid:aa000000-0000-4000-8000-000000000002'),
   ];
   const browser = await chromium.launch();
   try {
@@ -75,7 +78,9 @@ createRoot(document.getElementById('root')!).render(
     });
     await page.goto(`${origin}/${fixture}/`);
     await page.getByText('Die Nachtfähre', { exact: true }).waitFor();
-    assert.match(await page.getByRole('listitem').innerText(), /boats, travel/);
+    assert.deepEqual(await page.getByRole('listitem').allTextContents(), [
+      'Älteste Fähre', 'Die Nachtfähre · boats, travel', 'Zweiter Hafen',
+    ]);
     assert.equal(await page.locator('form').count(), 0);
     const showTab = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     bindings = [binding('headline', 'A new crossing', 'en-GB')];

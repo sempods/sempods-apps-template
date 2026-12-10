@@ -58,21 +58,22 @@ export function ArticleReader() {
   }, [reload]);
 
   if (state.kind !== 'ready') return <LoadNotice state={state} reload={reload} />;
-  const items = articles(state.data);
-  if (!items.size) return <p>{language === 'de' ? 'Noch keine Artikel.' : 'No articles yet.'}</p>;
+  const items = Array.from(articles(state.data), ([iri, { titles, keywords }]) => {
+    const lang = headlineLanguage(titles, language);
+    const title = titles.get(lang ?? '') ?? (language === 'de' ? 'Ohne Überschrift' : 'Untitled');
+    return { iri, title, lang, keywords };
+  });
+  if (!items.length) return <p>{language === 'de' ? 'Noch keine Artikel.' : 'No articles yet.'}</p>;
+  const collator = new Intl.Collator(language);
+  items.sort((a, b) => collator.compare(a.title, b.title) || (a.iri < b.iri ? -1 : a.iri > b.iri ? 1 : 0));
   return (
     <ul>
-      {Array.from(items, ([iri, { titles, keywords }]) => {
-        const lang = headlineLanguage(titles, language);
-        return (
-          <li key={iri}>
-            {lang !== undefined
-              ? <span lang={lang} dir="auto">{titles.get(lang)}</span>
-              : (language === 'de' ? 'Ohne Überschrift' : 'Untitled')}
-            {keywords.size > 0 && <small> · {[...keywords].join(', ')}</small>}
-          </li>
-        );
-      })}
+      {items.map(({ iri, title, lang, keywords }) => (
+        <li key={iri}>
+          <span lang={lang} dir="auto">{title}</span>
+          {keywords.size > 0 && <small> · {[...keywords].join(', ')}</small>}
+        </li>
+      ))}
     </ul>
   );
 }

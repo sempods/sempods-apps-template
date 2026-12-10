@@ -5,14 +5,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { anonymous, createPod } from '@sempods/client-sdk';
-import jsonld from 'jsonld';
-import { Parser, Store } from 'n3';
+import { DataFactory, Parser, Store } from 'n3';
 import SHACLValidator from 'rdf-validate-shacl';
 import { EXAMPLES_FILE, readContract, SHAPES_FILE } from './lib/data-contract.mjs';
 import { scriptArgs } from './lib/pnpm.mjs';
 
-const USAGE = 'Usage: sempods-apps check-content <shapes.ttl or URL> (--pod <url> --context <iri> | --data <file.ttl or file.jsonld>)';
+const USAGE = 'Usage: sempods-apps check-content <shapes.ttl or URL> (--pod <url> --context <iri> | --data <file.ttl or file.srj>)';
 const SH = 'http://www.w3.org/ns/shacl#';
+const IRI = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s\u0000-\u0020<>"{}|^`\\]+$/u;
 
 function turtle(text, baseIRI) {
   return new Store(new Parser({ format: 'text/turtle', baseIRI }).parse(text));
@@ -40,19 +40,43 @@ async function readShapes(source) {
   return shapesValidator(await readFile(source, 'utf8'), pathToFileURL(source).href);
 }
 
-async function jsonLdGraph(document, base) {
-  if (!document || typeof document !== 'object')
-    throw new Error('Expected a JSON-LD document containing the context graph.');
-  const quads = await jsonld.toRDF(document, {
-    base,
-    safe: true,
-    documentLoader() {
-      throw new Error('Use the expanded JSON-LD graph from the context read.');
-    },
-  });
-  if (quads.some(({ graph }) => graph.termType !== 'DefaultGraph'))
-    throw new Error('Expected the graph of one context. Export its CONSTRUCT result.');
-  return new Store(quads);
+// The SDK names IRIs and blank nodes "iri" and "blank". An MCP export uses
+// the SPARQL Results JSON spellings "uri", "bnode" and "xml:lang".
+function rdfTerm(binding) {
+  const { type, value, datatype } = binding ?? {};
+  if (typeof value === 'string') {
+    const keys = Object.keys(binding);
+    if (keys.length === 2) {
+      if ((type === 'iri' || type === 'uri') && IRI.test(value)) return DataFactory.namedNode(value);
+      if ((type === 'blank' || type === 'bnode') && value) return DataFactory.blankNode(value);
+      if (type === 'literal') return DataFactory.literal(value);
+    }
+    if (type === 'literal' && keys.length === 3) {
+      const lang = binding.language ?? binding['xml:lang'];
+      if (typeof lang === 'string' && /^[a-z]{1,8}(-[a-z\d]{1,8})*$/i.test(lang))
+        return DataFactory.literal(value, lang);
+      if (typeof datatype === 'string' && IRI.test(datatype))
+        return DataFactory.literal(value, DataFactory.namedNode(datatype));
+    }
+  }
+  throw new Error('Invalid or unsupported RDF term in the context query result.');
+}
+
+function selectGraph(variables, rows) {
+  if (
+    !Array.isArray(variables) || variables.length !== 3 ||
+    !['s', 'p', 'o'].every((name) => variables.includes(name)) || !Array.isArray(rows)
+  )
+    throw new Error('Expected the complete SPARQL Results JSON for SELECT ?s ?p ?o.');
+  const graph = new Store();
+  for (const row of rows) {
+    const subject = rdfTerm(row?.s);
+    const predicate = rdfTerm(row?.p);
+    if (subject.termType === 'Literal' || predicate.termType !== 'NamedNode')
+      throw new Error('Invalid subject or predicate in the context query result.');
+    graph.addQuad(subject, predicate, rdfTerm(row.o));
+  }
+  return graph;
 }
 
 function okBody(result, operation) {
@@ -68,17 +92,24 @@ async function publicGraph(podUrl, contextIri) {
   const contexts = okBody(await pod.catalogue(), 'Reading the public context catalogue');
   if (!contexts.some(({ iri, readable }) => iri === contextIri && readable))
     throw new Error(`${contextIri} is not listed as anonymously readable on ${podUrl}.`);
-  const result = await view.sparql.construct('CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }');
-  return jsonLdGraph(okBody(result, 'Reading the public context'), contextIri);
+  const result = await view.sparql.select('SELECT ?s ?p ?o WHERE { ?s ?p ?o }');
+  const { variables, rows } = okBody(result, 'Reading the public context');
+  return selectGraph(variables, rows);
 }
 
 async function fileGraph(path) {
   const text = await readFile(path, 'utf8');
-  const base = pathToFileURL(path).href;
-  return /\.json(ld)?$/i.test(path) ? jsonLdGraph(JSON.parse(text), base) : turtle(text, base);
+  if (/\.ttl$/i.test(path)) return turtle(text, pathToFileURL(path).href);
+  if (/\.(srj|json)$/i.test(path)) {
+    const result = JSON.parse(text);
+    return selectGraph(result?.head?.vars, result?.results?.bindings);
+  }
+  throw new Error('Use a Turtle file (.ttl) or a SPARQL Results JSON export (.srj).');
 }
 
 async function validateGraph(validator, graph) {
+  if (graph.size === 0)
+    throw new Error('The context or export is empty. No data was checked.');
   const report = await validator.validate(graph);
   if (!report.conforms) {
     const problems = report.results.map(({ focusNode, path, message, sourceConstraintComponent }) => {
@@ -87,7 +118,14 @@ async function validateGraph(validator, graph) {
     });
     throw new Error(problems.join('\n'));
   }
-  return graph.size;
+  const focusNodes = validator.factory.termMap();
+  for (const shape of validator.shapesGraph.shapesWithTarget) {
+    if (shape.deactivated) continue;
+    for (const node of shape.getTargetNodes(validator.$data)) focusNodes.set(node, true);
+  }
+  if (focusNodes.size === 0)
+    throw new Error('No data matched an active SHACL target. Check the context and the record types.');
+  return focusNodes.size;
 }
 
 /** The repository check only consumes the local, opted-in artifacts. */
@@ -99,7 +137,7 @@ export function checkExamples(dir) {
   return validateGraph(validator, examples);
 }
 
-/** Returns the size of the checked graph, or throws with the failed constraints. */
+/** Returns the number of distinct focus nodes checked against active shapes. */
 export async function checkContent(source, { data, pod, context }) {
   const localFile = data && pod === undefined && context === undefined;
   const publicContext = pod && context && data === undefined;
@@ -118,7 +156,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     });
     if (positionals.length !== 1) throw new Error(USAGE);
     const count = await checkContent(positionals[0], values);
-    console.log(`Content conforms (${count} triples).`);
+    console.log(`Content conforms (${count} focus ${count === 1 ? 'node' : 'nodes'} checked).`);
   } catch (error) {
     console.error(`check-content: ${error.message}`);
     process.exitCode = 1;

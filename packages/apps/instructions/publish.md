@@ -58,7 +58,7 @@ descriptions. Without apps it writes the overview with its empty state,
 text is missing in a language an app is shown in, as `pnpm run check`
 reports it, and when an app's names make `client.json` larger than 5,000
 bytes, more than a sign-in server reads. The layout is the same for every
-host. An app marked `assistantMaintained` also publishes its
+host. An app with `"publishDataContract": true` also publishes its
 [writer's guide, shapes and examples](assistant-maintained.md#publish-the-writers-instructions).
 `site-dist/` is build output; do not commit it. `apps/<id>/dist` is not
 touched, so `pnpm run build` and `pnpm run preview` in an app keep the local
@@ -252,10 +252,12 @@ SDK's `deployment.md`.
      JSON;
    - the callback page, `curl -s 'https://<host>/<id>/callback?code=x&state=y'`,
      loads no script but the app's own (`/<id>/assets/…`).
-2. In a fresh browser profile, open a public reader anonymously, follow the
-   three contract links from its description and run its guide's check.
-   For a private app, sign in and grant only the intended context. Try a
-   save and reload for an editor using synthetic data in a test context.
+2. In a fresh browser profile on the published site, the owner signs in to
+   each editor, grants only the intended context, saves something and
+   reloads. For a reader, open it as its audience would: anonymously for a
+   public reader, or signed in with read access for a private reader.
+   Follow the contract links from its description and run its guide's check
+   if it publishes one. Never ask for credentials or tokens.
 3. On the preview address, verify the reader or editor with its own access
    against a test context.
 4. In the host's and any CDN's settings, turn off or redact query strings and

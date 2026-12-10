@@ -209,7 +209,7 @@ const run = (args, cwd) => pnpm(args, { cwd }).status === 0;
 
 function hasDataContract(root, id) {
   try {
-    return readDescription(root, id).assistantMaintained === true;
+    return readDescription(root, id).publishDataContract === true;
   } catch {
     // staticProblems already reports missing or invalid app descriptions.
     return false;

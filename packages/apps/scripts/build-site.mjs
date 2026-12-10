@@ -213,7 +213,7 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
     writeJson(join(appOut, CLIENT_DOCUMENT), client);
     descriptions.push(description);
     copyLicences([appDir, root], appOut, app.id);
-    if (app.about.assistantMaintained) publishContract(appDir, appOut);
+    if (app.about.publishDataContract) publishContract(appDir, appOut);
 
     // The callback must answer 200 at its exact path with its query intact.
     // Static hosts serve <path>.html for an extensionless path; Netlify does

@@ -58,7 +58,6 @@
     "postpack": "node maintainer/snapshot.mjs --clean"
   },
   "dependencies": {
-    "jsonld": "9.0.0",
     "mdast-util-from-markdown": "2.1.0",
     "micromark": "4.0.3",
     "n3": "2.13.12",
