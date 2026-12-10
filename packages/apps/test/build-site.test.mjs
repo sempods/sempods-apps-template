@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildSite } from '../scripts/build-site.mjs';
 import { configureSite } from '../scripts/configure-site.mjs';
 import { CLIENT_LIMIT, manifestAddresses } from '../scripts/lib/published.mjs';
@@ -261,6 +262,48 @@ describe('build-site', () => {
     );
     assert.equal('subjectOf' in catalog.itemListElement[0].item, false);
     assert.match(read('index.html'), /<link rel="alternate" type="application\/ld\+json" href="\/apps\.jsonld" \/>/);
+  });
+
+  it('publishes the three opted-in contract artifacts at their profile addresses', () => {
+    configureSite(root, {
+      production: 'https://apps.example.org',
+      preview: 'https://preview.example.org',
+    });
+    const example = fileURLToPath(new URL('../instructions/examples/articles/', import.meta.url));
+    for (const id of ['konsum', 'notes'])
+      cpSync(example, join(root, 'apps', id, 'data'), { recursive: true });
+    const dir = join(root, 'apps/konsum');
+    const app = JSON.parse(readFileSync(join(dir, 'app.json'), 'utf8'));
+    writeFileSync(join(dir, 'app.json'), JSON.stringify({ ...app, assistantMaintained: true }));
+    writeFileSync(join(dir, 'data/drafts.md'), 'Private draft');
+
+    buildSite(root, { profile: 'preview', build });
+    const profile = JSON.parse(read('konsum/app.jsonld'))['dct:conformsTo'];
+    assert.equal(profile['@type'], 'prof:Profile');
+    assert.equal(profile['@id'], 'https://preview.example.org/konsum/app.jsonld#data');
+    const files = JSON.parse(read('konsum/build.json')).files.map(({ path }) => path);
+    const expected = {
+      validation: ['shapes.ttl', 'text/turtle'],
+      example: ['examples.ttl', 'text/turtle'],
+      guidance: ['guidance.md', 'text/markdown'],
+    };
+    const resources = profile['prof:hasResource'];
+    assert.equal(resources.length, 3);
+    for (const [role, [file, type]] of Object.entries(expected)) {
+      const resource = resources.find((r) => r['prof:hasRole']['@id'] === 'role:' + role);
+      const path = '/konsum/data/' + file;
+      assert.equal(resource['prof:hasArtifact']['@id'], 'https://preview.example.org' + path);
+      assert.equal(resource['dct:format'], type);
+      assert.equal(read(path.slice(1)), readFileSync(join(example, file), 'utf8'));
+      assert.ok(read('_headers').includes(path + '\n  Access-Control-Allow-Origin: *\n  Content-Type: ' + type));
+      assert.ok(files.includes(path));
+    }
+    assert.equal(exists('konsum/data/drafts.md'), false);
+    assert.equal(exists('notes/data'), false);
+    assert.equal('dct:conformsTo' in JSON.parse(read('notes/app.jsonld')), false);
+
+    rmSync(join(dir, 'data/guidance.md'));
+    assert.throws(() => buildSite(root, { build }), /guidance\.md must be a non-empty regular file/);
   });
 
   it('lists every published file of an app with its digest', () => {

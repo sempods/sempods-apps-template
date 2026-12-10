@@ -13,6 +13,9 @@ changes the owner asked for.
 
 ## Data
 
+Does this app, an assistant through MCP or another app maintain the records?
+Will it just show existing data that nobody needs to change? For an assistant-maintained
+reader, where is the published maintenance guide?
 Who uses their own data or shared data? Who can read, write and delete,
 and which limits can the Pod enforce? Which contexts does the app read,
 and does it show them together or as separate lists? Where do new records
@@ -20,6 +23,7 @@ go, and which context does an edit update? What does deletion mean for
 other apps using the same records?
 If existing data was inspected, the agreed Pod, contexts and read scope;
 otherwise, what remains unknown. No credentials or private sample values.
+For a live trial, record the test Pod and dedicated development context.
 
 ## Vocabulary
 
@@ -36,3 +40,5 @@ Choices the owner made, with the date.
 ## Tested
 
 What was tried, against which Pod and contexts, and what is still untested.
+For an MCP trial, include the app's own access, content-check result, what
+changed on returning to the reader and whether the synthetic data was removed.

@@ -8,6 +8,11 @@ configuration choices and the SDK migration.
 
 ### Changes
 
+An assistant can maintain records through MCP while the app only reads.
+Readers can publish a maintenance guide, SHACL shapes and synthetic examples
+from their description. `check:content` checks a public Pod context
+anonymously or a local RDF graph against those shapes (#235).
+
 New apps open on notes from all readable contexts of the active Pod. One
 row can have several sources. Opening a note edits the chosen source. The
 new-note dialog saves to the sole writable context or offers **Save in**
@@ -31,6 +36,11 @@ another provider: CNAME, first published deploy, badge off, domain in
 Netlify, certificate, HTTPS redirect, then sign-in.
 
 ### Upgrade notes
+
+For an existing assistant-maintained reader, record its writer under Data in
+`NOTES.md`. Follow the [reader workflow](instructions/assistant-maintained.md)
+to add the three files in `data/` and set `"assistantMaintained": true` in
+`app.json`. Run `pnpm run check` and rebuild the site to publish the guide.
 
 When next changing an app that opens with a context chooser, ask whether the
 owner wants all shared entries together. Keep a header switch for separate

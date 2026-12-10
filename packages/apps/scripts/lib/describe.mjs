@@ -62,6 +62,7 @@ const TEXT_FIELDS = {
 const KEYS = new Set([
   'lang',
   'categories',
+  'assistantMaintained',
   ...Object.keys(TEXT_FIELDS).flatMap((field) => [field, `${field}_localized`]),
 ]);
 
@@ -77,6 +78,11 @@ export function validateDescription(description, where = DESCRIPTION_FILE) {
   for (const key of Object.keys(description))
     if (!KEYS.has(key)) problems.push(`${where}: ${key} is not a known field`);
   problems.push(...textProblems(where, description, TEXT_FIELDS));
+  if (
+    description.assistantMaintained !== undefined &&
+    typeof description.assistantMaintained !== 'boolean'
+  )
+    problems.push(`${where}.assistantMaintained must be true or false`);
   const { categories } = description;
   if (categories !== undefined) {
     if (!Array.isArray(categories))
@@ -138,6 +144,7 @@ export function describedApp(root, app) {
     short_name: shortName.trim(),
     ...(description === undefined ? {} : { description: description.trim() }),
     ...(categories === undefined ? {} : { categories }),
+    ...(described.assistantMaintained ? { assistantMaintained: true } : {}),
   };
   const localized = {
     name_localized: described.name_localized,

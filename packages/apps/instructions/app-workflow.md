@@ -75,6 +75,13 @@ with their own data, and people working on the same shared data. Ask, for
 example: "Does everyone keep their own list, or do you all change the same
 list? Who should only read, and who may change or delete entries?"
 
+Settle who maintains the records before choosing a screen. When the request
+leaves this open, ask “Will you add entries here, tell your assistant to add
+them, use another app, or just show what's already there?” Record the answer
+under Data in `NOTES.md`. When the assistant maintains them through MCP,
+follow [Build the reader](assistant-maintained.md#build-the-reader) and
+[publish its maintenance guide](assistant-maintained.md#publish-the-writers-instructions).
+
 For shared data, explain the consequence before building: "Someone with write
 access to this shared area can also change its data through another app.
 Rules in this screen do not restrict what those other apps can write."
@@ -110,10 +117,10 @@ If MCP is unavailable or the owner declines, use a sanitized example they
 choose to provide, or an established vocabulary, and record compatibility with
 existing data as unverified. Do not require an MCP connection to continue.
 
-The assistant's MCP access is separate from the app's access. The user still
-signs in to the app and grants its contexts; never transfer connector tokens
-into the app. Read-only discovery on existing data does not replace a browser
-test with synthetic records in dedicated test contexts.
+The assistant's MCP access is separate from the app's access. A public
+reader uses anonymous access. A private app needs its own sign-in and
+context grants. For a live trial with synthetic records, follow
+[Develop in a test context](assistant-maintained.md#develop-in-a-test-context).
 
 ### Choose where new entries go and whether areas are separate lists
 
@@ -126,7 +133,8 @@ words where the answer is unclear.
   area automatically. With several, its new-entry dialog offers **Save in**
   and remembers the last successful destination for this app and Pod. With
   read-only access it offers no creation action. An app with an agreed
-  destination can bind `useCreation` to it explicitly.
+  destination can bind `useCreation` to it explicitly. A reader omits
+  creation even when the person's grant would allow it.
 - **Is each area a list of its own for you?** Keep the overview unless the
   person wants to work in one list at a time. For separate lists, put the
   kit's `ContextSwitch` in place of the header's `<h1>` and the selected
@@ -223,7 +231,8 @@ unknown properties and language variants, and verify that an edit through
 another compatible view is visible without a copy or export.
 
 An app that only reads, such as a data explorer, takes its vocabulary from how
-the data is already stored; there is nothing to choose for writing. Record
+the data is already stored. For an assistant-maintained reader, agree the
+writer's vocabulary, stable identifiers and languages in its contract. Record
 under Decisions in `NOTES.md` that it only reads. Request read-only context
 access where the Pod supports it. Also omit write hooks and operations. These
 are separate protections: an app without write controls does not reduce a
@@ -282,7 +291,9 @@ than rebuilding those facilities. The layout and the UI kit are the shared
 identity the SDK's `ai-app-builder.md` asks to keep; the visual direction,
 name and icon it asks to choose per app come from the design conversation.
 
-Adapt the mounted `src/OverviewScreen.tsx` to the moment from the design
+For an assistant-maintained app, replace the mounted note screens with
+the [reader](assistant-maintained.md#build-the-reader). For an editor,
+adapt the mounted `src/OverviewScreen.tsx` to the moment from the design
 conversation. For a different vocabulary, adapt the fields in `src/note.ts`,
 the overview, the editor in `src/NoteEditor.tsx` and the creation form in
 `src/NewNote.tsx`. If you keep the optional collection example, update its
@@ -654,6 +665,8 @@ field names of a web app manifest:
   language as `description_localized`.
 - `categories` takes the web app manifest's known categories, such as
   `shopping`, `productivity` or `lifestyle`.
+- `assistantMaintained: true` publishes the reader's
+  [data contract](assistant-maintained.md#publish-the-writers-instructions).
 - The installed app's manifest takes these texts, their translations and the
   categories; a browser shows the translation for its language where it
   supports them. `pnpm run build-site` also publishes them, with the detail
@@ -714,7 +727,8 @@ local-testing guide (`local-testing.md` in the installed SDK's `docs/`) for the
 actual Pod exercise, its section on apps that only read for such an app, and
 recovery (`migration.md`) when something fails.
 Use dedicated test contexts (one, or one per context the app's shape uses) and
-synthetic data; the user signs in themselves. Give the synthetic data the
+synthetic data. Open a public reader anonymously. Where sign-in is required,
+the user signs in themselves. Give the synthetic data the
 size the real data will have: the number the owner names or an MCP
 inspection counted, with long names and texts. When nobody knows it,
 choose an amount that takes the design to its limit, such as two thousand
@@ -722,10 +736,9 @@ people in a directory or thirty open cases with long subjects, and record
 that assumption under Tested. Four rows do not show what two thousand do to
 a phone screen.
 Never request credentials, export browser storage or put tokens in notes/logs.
-Without a Pod the app itself shows only its sign-in screen; its own screens
-show once the user signs in to a test context. A local preview with
-synthetic data, a separate page in the app's development server that the
-build leaves out, still shows layout, search and Back at that size. Login,
+Without a Pod, use a local preview with synthetic data. This separate page
+in the app's development server stays out of the build and shows layout,
+search and Back at that size. Login,
 reads, writes and access need the test context, where a few records are
 enough. Neither result is a claim about the other.
 

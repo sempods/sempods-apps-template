@@ -16,9 +16,9 @@ Describe one thing you want to do: “Add something to my shopping list.” Your
 assistant sets up the app and gives you a local link to open.
 It chooses the technical details and proposes a fitting look. It asks a few
 short questions about what the app is for, whether people use their own data
-or work on the same data, where new entries go and whether each area is a
-separate list. You can describe these choices as lists or shared areas in
-your own words.
+or work on the same data, who maintains it, where new entries go and whether
+each area is a separate list. You can describe these choices as lists or
+shared areas in your own words.
 Review rules and automatic updates can wait until you have tried the first
 version.
 
@@ -26,8 +26,12 @@ Already have data for this app? If you want, connect your Pod to the assistant
 through MCP, its connection to external tools and data. Agree which data it
 may inspect so it can make the app fit your existing tasks, contacts or events.
 This optional look only reads; it does not change your records. You can also
-provide a made-up example or start without it. You still sign in to the app
-separately when trying it.
+provide a made-up example or start without it.
+
+You can also say “I want to tell my assistant to publish articles and let
+visitors read them here.” Your assistant builds a reader and includes a
+guide for adding, changing and withdrawing articles through MCP. Visitors
+can open a public collection without signing in.
 
 ## Change
 
@@ -37,12 +41,14 @@ Your existing apps stay in the same repository.
 
 ## Try
 
-Sign in on the Pod's page and share test areas with made-up data. The app
-opens on their entries. If several areas allow changes, choose where to save
-a new entry in its form. Ask your assistant to check a save and a
+Try a public reader in a fresh browser session. For an app that needs
+sign-in, sign in on the Pod's page and share test areas with made-up data.
+If the app edits those records, try a save. When several areas allow
+changes, choose where to save in the form. Ask your assistant to check a
 reload, and to tell you what it has not tested. Never paste passwords or tokens
-into chat. Without a Pod you only see the sign-in screen; the app's own
-screens need a test context.
+into chat. If you connect a dedicated test area to your assistant, it can
+add examples, check what the reader shows and clean them up. Without a test
+Pod it can show you a local preview with made-up records.
 
 Before your assistant hands over a screen, it shows you a screenshot from a
 phone-sized window and asks what you think. Say what you like and what feels

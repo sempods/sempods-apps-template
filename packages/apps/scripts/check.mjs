@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import semver from 'semver';
 import { readApps } from './lib/apps.mjs';
-import { describedApp } from './lib/describe.mjs';
+import { requireContract } from './lib/data-contract.mjs';
+import { describedApp, readDescription } from './lib/describe.mjs';
 import { textCompleteness } from './lib/texts.mjs';
 import { staleGenerated } from './lib/generate.mjs';
 import { iconProblems } from './lib/icon.mjs';
@@ -207,6 +208,15 @@ export function staticProblems(root, { tooling = TOOLING } = {}) {
 
 const run = (args, cwd) => pnpm(args, { cwd }).status === 0;
 
+function hasDataContract(root, id) {
+  try {
+    return readDescription(root, id).assistantMaintained === true;
+  } catch {
+    // staticProblems already reports missing or invalid app descriptions.
+    return false;
+  }
+}
+
 function standalone(root, id, packageManager) {
   const work = mkdtempSync(join(tmpdir(), `sempods-${id}-`));
   try {
@@ -236,7 +246,7 @@ function standalone(root, id, packageManager) {
   }
 }
 
-function main() {
+async function main() {
   const { values } = parseArgs({
     args: scriptArgs(),
     options: { standalone: { type: 'string' } },
@@ -251,6 +261,17 @@ function main() {
   };
   for (const app of readAppsSafe(root)) {
     const dir = join(root, 'apps', app.id);
+    if (hasDataContract(root, app.id)) {
+      try {
+        requireContract(dir);
+        const { checkContent } = await import('./check-content.mjs');
+        await checkContent(join(dir, 'data/shapes.ttl'), { data: join(dir, 'data/examples.ttl') });
+        step(`apps/${app.id}: data contract and examples`, true);
+      } catch (error) {
+        console.error(error.message);
+        step(`apps/${app.id}: data contract`, false);
+      }
+    }
     step(`apps/${app.id}: lint`, run(['run', 'lint'], dir));
     const built = run(['run', 'build'], dir);
     step(`apps/${app.id}: typecheck and build`, built);
@@ -297,4 +318,4 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 )
-  main();
+  await main();

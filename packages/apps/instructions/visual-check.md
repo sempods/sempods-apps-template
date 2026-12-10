@@ -20,8 +20,9 @@ images, opacity and interaction states need the screenshots below.
 
 ## Look at the real states
 
-Open the app in a browser you can control, signed in to the test context, and
-take screenshots:
+Open the app in a browser you can control with the test context readable
+as its audience will see it. Use a fresh anonymous session for a public
+reader. Take screenshots:
 
 - at 375px wide and at desktop width;
 - in light and in dark mode;
@@ -32,8 +33,8 @@ take screenshots:
 
 The many items may come from a local preview with synthetic data instead of
 the test context: it shows layout, search and Back at that size, while
-sign-in, reads, writes and access need the test context. Without a Pod the
-app itself shows only its sign-in screen, so check the size in the preview
+sign-in, reads, writes and access need the test context. Without a Pod,
+check the size in the preview
 and say that the Pod states are unchecked. Without a browser tool, or
 without a test context, say which states you could not see; do not describe
 them as checked.

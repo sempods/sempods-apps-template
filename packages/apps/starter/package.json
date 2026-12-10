@@ -14,6 +14,7 @@
     "configure-site": "sempods-apps configure-site",
     "build-site": "sempods-apps build-site",
     "check": "sempods-apps check",
+    "check:content": "sempods-apps check-content",
     "check:theme": "sempods-apps check-theme",
     "sdk-update": "sempods-apps sdk-update",
     "update": "sempods-apps update",

@@ -21,6 +21,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { SITE_PROFILES, siteIdentity } from './lib/apps.mjs';
+import { publishContract } from './lib/data-contract.mjs';
 import { describedApps } from './lib/describe.mjs';
 import { PROFILE_MODES, staleGenerated } from './lib/generate.mjs';
 import { PNG_ICONS } from './lib/icon.mjs';
@@ -212,6 +213,7 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
     writeJson(join(appOut, CLIENT_DOCUMENT), client);
     descriptions.push(description);
     copyLicences([appDir, root], appOut, app.id);
+    if (app.about.assistantMaintained) publishContract(appDir, appOut);
 
     // The callback must answer 200 at its exact path with its query intact.
     // Static hosts serve <path>.html for an extensionless path; Netlify does

@@ -34,6 +34,10 @@ Create a repository with `pnpm create @sempods/apps <directory>`
 - `pnpm run check` checks all apps; `--standalone all` also installs, lints,
   builds and tests each app on its own. It reports an SDK version outside the
   range this package supports (its `peerDependencies`).
+- `pnpm run check:content <shapes.ttl or URL> --pod <url> --context <iri>`
+  checks one anonymously readable context against the reader's shapes.
+  Use `--data <file.ttl or file.jsonld>` for local examples or an authorized
+  context export. See [assistant-maintained apps](instructions/assistant-maintained.md).
 - `pnpm run check:theme [<id>]` checks the contrast of each app's theme in
   light and dark mode and every action variant, in Chromium through
   Playwright; `--json` prints the reports, and `--install-browser` installs

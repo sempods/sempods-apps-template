@@ -58,7 +58,8 @@ descriptions. Without apps it writes the overview with its empty state,
 text is missing in a language an app is shown in, as `pnpm run check`
 reports it, and when an app's names make `client.json` larger than 5,000
 bytes, more than a sign-in server reads. The layout is the same for every
-host.
+host. An app marked `assistantMaintained` also publishes its
+[writer's guide, shapes and examples](assistant-maintained.md#publish-the-writers-instructions).
 `site-dist/` is build output; do not commit it. `apps/<id>/dist` is not
 touched, so `pnpm run build` and `pnpm run preview` in an app keep the local
 identity.
@@ -87,10 +88,12 @@ Every host, whatever it is:
   `/<id>/tasks/<id>`, answers with the app's page and `200`, after the
   published files;
 - answers `/<id>/did.json` with the JSON document, not with an app page;
-- lets any site read `/apps.jsonld` and each `/<id>/app.jsonld` with the
+- lets any site read `/apps.jsonld`, each `/<id>/app.jsonld` and the
+  data contract files it links with the
   header `Access-Control-Allow-Origin: *`. GitHub Pages sends it for every
   file, and Netlify and Cloudflare Pages take it from the generated
-  `_headers`; on another host, set it for these files only;
+  `_headers`. Serve the shapes and examples as `text/turtle` and the guide
+  as `text/markdown`. On another host, configure those headers for the files;
 - does not rewrite every path to an `index.html`, which would also replace
   scripts, `sw.js` and `did.json`. Unknown paths show the not-found page;
 - keeps the browser's default referrer policy or a stricter one, loads no
@@ -249,11 +252,12 @@ SDK's `deployment.md`.
      JSON;
    - the callback page, `curl -s 'https://<host>/<id>/callback?code=x&state=y'`,
      loads no script but the app's own (`/<id>/assets/…`).
-2. In a fresh browser profile, the owner signs in to each app on the
-   published site, grants only the intended context, saves something and
-   reloads. Never ask for credentials or tokens.
-3. On the preview address, sign in with its own identity against a test
-   context.
+2. In a fresh browser profile, open a public reader anonymously, follow the
+   three contract links from its description and run its guide's check.
+   For a private app, sign in and grant only the intended context. Try a
+   save and reload for an editor using synthetic data in a test context.
+3. On the preview address, verify the reader or editor with its own access
+   against a test context.
 4. In the host's and any CDN's settings, turn off or redact query strings and
    `Referer` headers in request logs, so callback queries are not kept.
 5. If the Pod rejects the app before or at its consent screen, read

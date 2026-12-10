@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { cpSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readJson, writeJson } from '../../scripts/lib/json.mjs';
+
+// Turn the temporary owner's app into the reader from the installed recipe.
+// The browser uses the actual SDK and site build with synthetic Pod replies.
+export async function articleReaderCheck({ repo, fixture, pnpmRun, chromium }) {
+  const app = join(repo, 'apps', fixture);
+  const examples = join(repo, 'node_modules/@sempods/apps/instructions/examples');
+  cpSync(join(examples, 'articles'), join(app, 'data'), { recursive: true });
+  cpSync(join(examples, 'ArticleReader.tsx'), join(app, 'src/ArticleReader.tsx'));
+  const about = join(app, 'app.json');
+  writeJson(about, { ...readJson(about), assistantMaintained: true });
+  const origin = 'https://apps.example.org';
+  const pod = origin + '/test-pod';
+  const catalogue = pod + '/_system/contexts';
+  const context = catalogue + '/journal';
+  writeFileSync(join(app, 'src/main.tsx'), `import './index.css';
+import { createRoot } from 'react-dom/client';
+import { createBrowserRuntime } from '@sempods/app-sdk';
+import { AppAccess, SempodsProvider, TargetScreen } from '@sempods/app-sdk/react';
+import { ArticleReader } from './ArticleReader.tsx';
+import { runtimeOptions } from './sempods.generated.ts';
+const runtime = createBrowserRuntime({ ...runtimeOptions, signIn: 'none',
+  preset: { podUrl: '${pod}', contextIri: '${context}' } });
+createRoot(document.getElementById('root')!).render(
+  <SempodsProvider runtime={runtime} language="de">
+    <AppAccess appName="Journal" />
+    <TargetScreen><ArticleReader /></TargetScreen>
+  </SempodsProvider>,
+);
+`);
+  pnpmRun(repo, 'check:content', `apps/${fixture}/data/shapes.ttl`, '--data', `apps/${fixture}/data/examples.ttl`);
+  pnpmRun(repo, 'build-site');
+
+  const uri = (value) => ({ type: 'uri', value });
+  const binding = (field, value, lang) => ({
+    article: uri('urn:uuid:66f920ff-41eb-4022-a5c6-b2bf647b80bf'),
+    field: uri('https://schema.org/' + field),
+    value: { type: 'literal', value, ...(lang ? { 'xml:lang': lang } : {}) },
+  });
+  let bindings = [
+    binding('headline', 'Die Nachtfähre', 'de'), binding('headline', 'The night ferry', 'en'),
+    binding('keywords', 'boats'), binding('keywords', 'travel'),
+  ];
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    page.setDefaultTimeout(5000);
+    await page.route('**/*', (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (url.href === catalogue) {
+        const refs = [{ '@id': context }];
+        const sd = 'http://www.w3.org/ns/sparql-service-description#';
+        return route.fulfill({ contentType: 'application/ld+json', json: {
+          '@id': catalogue, '@type': [sd + 'GraphCollection'], [sd + 'namedGraph']: refs,
+          'https://schema.sempods.org/readableContext': refs,
+        } });
+      }
+      if (url.pathname === '/test-pod/_system/sparql/query') {
+        assert.equal(request.headers().authorization, undefined);
+        assert.equal(url.searchParams.get('default-graph-uri'), context);
+        assert.equal(url.searchParams.get('named-graph-uri'), context);
+        assert.match(request.postData(), /a schema:Article ; schema:creativeWorkStatus "published"/);
+        return route.fulfill({ contentType: 'application/sparql-results+json', json: {
+          head: { vars: ['article', 'field', 'value'] }, results: { bindings },
+        } });
+      }
+      if (!url.pathname.startsWith(`/${fixture}/`)) return route.abort();
+      const path = url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname;
+      return route.fulfill({ path: join(repo, 'site-dist', path) });
+    });
+    await page.goto(`${origin}/${fixture}/`);
+    await page.getByText('Die Nachtfähre', { exact: true }).waitFor();
+    assert.match(await page.getByRole('listitem').innerText(), /boats, travel/);
+    assert.equal(await page.locator('form').count(), 0);
+    const showTab = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    bindings = [binding('headline', 'A new crossing', 'en-GB')];
+    await showTab();
+    await page.getByText('A new crossing').waitFor();
+    assert.equal(await page.getByText('A new crossing').getAttribute('lang'), 'en-gb');
+    assert.equal(await page.getByRole('listitem').innerText(), 'A new crossing');
+    bindings = [];
+    await showTab();
+    await page.getByText('Noch keine Artikel.').waitFor();
+    console.log('✓ public article reader refreshes edits and withdrawals anonymously');
+  } finally {
+    await browser.close();
+  }
+}
