@@ -92,7 +92,10 @@ works in a selected context.
 For an existing assistant-maintained reader, record its writer under Data in
 `NOTES.md`. Follow the [reader workflow](instructions/assistant-maintained.md)
 to add the three files in `data/` and set `"publishDataContract": true` in
-`app.json`. Run `pnpm run check` and rebuild the site to publish the guide.
+`app.json`. Describe the values the reader already uses. The journal example
+uses named status IRIs. Moving existing literal statuses to them needs an
+agreed mapping for records, readers and writers. Run `pnpm run check` and
+rebuild the site to publish the guide.
 
 When next changing an app that opens with a context chooser, ask whether the
 owner wants all shared entries together. Keep a header switch for separate

@@ -5,8 +5,9 @@ import type { SelectResult } from '@sempods/client-sdk';
 const schema = 'https://schema.org/';
 const query = `
   PREFIX schema: <https://schema.org/>
+  PREFIX journal: <https://apps.example.org/journal/data/shapes.ttl#>
   SELECT ?article ?field ?value WHERE {
-    ?article a schema:Article ; schema:creativeWorkStatus "published" .
+    ?article a schema:Article ; schema:creativeWorkStatus journal:published .
     OPTIONAL {
       VALUES ?field { schema:headline schema:keywords }
       ?article ?field ?value .

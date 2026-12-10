@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { Parser, Store } from 'n3';
 import { checkContent, checkExamples } from '../scripts/check-content.mjs';
 
 const example = fileURLToPath(new URL('../instructions/examples/articles/', import.meta.url));
@@ -11,6 +12,7 @@ const shapes = join(example, 'shapes.ttl');
 const pod = 'https://pod.example.org/ferries';
 const context = pod + '/_system/contexts/journal';
 const schema = 'https://schema.org/';
+const journal = 'https://apps.example.org/journal/data/shapes.ttl#';
 const article = 'urn:uuid:66f920ff-41eb-4022-a5c6-b2bf647b80bf';
 const uri = (value) => ({ type: 'uri', value });
 const rdfType = uri('http://www.w3.org/1999/02/22-rdf-syntax-ns#type');
@@ -19,7 +21,7 @@ const bindings = [
   { s: uri(article), p: rdfType, o: uri(schema + 'Article') },
   { s: uri(article), p: rdfType, o: uri(schema + 'CreativeWork') },
   { s: uri(article), p: uri(schema + 'headline'), o: { ...literal('The night ferry'), 'xml:lang': 'en' } },
-  { s: uri(article), p: uri(schema + 'creativeWorkStatus'), o: literal('published') },
+  { s: uri(article), p: uri(schema + 'creativeWorkStatus'), o: uri(journal + 'published') },
   { s: uri(article), p: uri(schema + 'about'), o: { type: 'bnode', value: 'route' } },
   { s: { type: 'bnode', value: 'route' }, p: uri(schema + 'position'),
     o: { ...literal('1'), datatype: 'http://www.w3.org/2001/XMLSchema#integer' } },
@@ -37,6 +39,18 @@ function catalogue(iris) {
   };
 }
 const json = (value, type = 'application/ld+json') => Response.json(value, { headers: { 'Content-Type': type } });
+
+it('keeps the journal status IRIs stable when the shapes are read from a preview', () => {
+  const graph = new Store(new Parser({ baseIRI: 'https://preview.example.org/journal/data/shapes.ttl' })
+    .parse(readFileSync(shapes, 'utf8')));
+  const set = journal + 'publication-status';
+  assert.equal(graph.countQuads(set, rdfType.value, schema + 'DefinedTermSet', null), 1);
+  for (const id of [journal + 'published', journal + 'withdrawn']) {
+    assert.equal(graph.countQuads(id, rdfType.value, schema + 'DefinedTerm', null), 1);
+    assert.equal(graph.countQuads(id, schema + 'inDefinedTermSet', set, null), 1);
+    assert.deepEqual(graph.getObjects(id, schema + 'name', null).map((name) => name.language).sort(), ['de', 'en']);
+  }
+});
 
 it('counts distinct focus nodes in the Turtle examples and an MCP SELECT export offline', async (t) => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('an offline check sent a request'));
@@ -59,7 +73,7 @@ it('counts distinct focus nodes in the Turtle examples and an MCP SELECT export 
 });
 
 it('reads published shapes and validates exactly the named context anonymously', async (t) => {
-  const source = 'https://apps.example.org/journal/data/shapes.ttl';
+  const source = 'https://preview.example.org/journal/data/shapes.ttl';
   const requests = [];
   let graph = bindings;
   t.mock.method(globalThis, 'fetch', async (input, init) => {
@@ -81,9 +95,13 @@ it('reads published shapes and validates exactly the named context anonymously',
   });
   assert.equal(await checkContent(source, { pod, context }), 1);
   assert.deepEqual(requests, ['/journal/data/shapes.ttl', '/ferries/_system/contexts', '/ferries/_system/sparql/query']);
-  graph = bindings.map((row) => row.p.value === schema + 'creativeWorkStatus'
-    ? { ...row, o: literal('misspelled') } : row);
-  await assert.rejects(checkContent(source, { pod, context }), /creativeWorkStatus/);
+  const invalidStatuses = [literal('published'), literal(journal + 'published'),
+    uri(journal + 'misspelled'), uri(source + '#published')];
+  for (const invalid of invalidStatuses) {
+    graph = bindings.map((row) => row.p.value === schema + 'creativeWorkStatus'
+      ? { ...row, o: invalid } : row);
+    await assert.rejects(checkContent(source, { pod, context }), /creativeWorkStatus/);
+  }
   graph = [];
   await assert.rejects(checkContent(source, { pod, context }), /empty.*No data was checked/);
   graph = [{ s: uri(article), p: rdfType, o: uri(schema + 'Event') }];

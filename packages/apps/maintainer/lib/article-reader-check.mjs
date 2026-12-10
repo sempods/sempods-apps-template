@@ -67,7 +67,8 @@ createRoot(document.getElementById('root')!).render(
         assert.equal(request.headers().authorization, undefined);
         assert.equal(url.searchParams.get('default-graph-uri'), context);
         assert.equal(url.searchParams.get('named-graph-uri'), context);
-        assert.match(request.postData(), /a schema:Article ; schema:creativeWorkStatus "published"/);
+        assert.ok(request.postData().includes('PREFIX journal: <https://apps.example.org/journal/data/shapes.ttl#>'));
+        assert.match(request.postData(), /a schema:Article ; schema:creativeWorkStatus journal:published/);
         return route.fulfill({ contentType: 'application/sparql-results+json', json: {
           head: { vars: ['article', 'field', 'value'] }, results: { bindings },
         } });
