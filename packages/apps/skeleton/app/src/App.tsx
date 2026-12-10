@@ -1,11 +1,9 @@
 import { useRef, useState } from 'react';
 import { createBrowserRuntime } from '@sempods/app-sdk';
 import {
-  AccessNotice,
   AppAccess,
   Notices,
   SempodsProvider,
-  TargetScreen,
   useAppState,
   useMessages,
   useSdkLocale,
@@ -19,6 +17,7 @@ import {
   useNav,
 } from '@sempods/app-ui';
 import { NewVersionNotice } from './NewVersionNotice.tsx';
+import { OverviewScreen } from './OverviewScreen.tsx';
 import { inApp, places } from './places.ts';
 import { app, runtimeOptions } from './sempods.generated.ts';
 import { texts, uiLocale } from './texts.ts';
@@ -48,7 +47,12 @@ export default function App({
   readonly registration: Promise<ServiceWorkerRegistration | undefined>;
 }) {
   return (
-    <SempodsProvider runtime={runtime} language={language} locale={locale}>
+    <SempodsProvider
+      runtime={runtime}
+      language={language}
+      locale={locale}
+      contextSelection="on-demand"
+    >
       <I18nProvider locale={locale}>
         <NewVersionNotice registration={registration} />
         <Frame />
@@ -75,7 +79,7 @@ function Frame() {
   const menu = useRef<HTMLButtonElement>(null);
   // `pod` is the active signed-in Pod; a remembered Pod after a sign-out has
   // none. `connections` includes remembered Pods, so the header stays.
-  const { connections, pod } = useAppState();
+  const { activeId, connections, pod } = useAppState();
   const { messages, language: shownLanguage } = useSdkLocale();
   const identity = app.localized[shownLanguage];
   const t = useMessages(texts);
@@ -106,10 +110,11 @@ function Frame() {
           </div>
         </header>
       )}
-      {/* Below the header's h1, AppAccess uses h2. It explains sign-in and
-          lost access; AccessNotice adds only that a context is read-only. */}
+      {/* The overview reads the active Pod. Management lets the person
+          switch Pods when more than one is connected. */}
       <AppAccess
         appName={identity.title}
+        podView="selected"
         description={identity.description}
         icon={<img src={`${app.basePath}favicon.svg`} alt="" />}
         headingLevel={header ? 2 : 1}
@@ -117,10 +122,7 @@ function Frame() {
         onClose={() => setManaging(false)}
         focusTarget={menu}
       />
-      <AccessNotice only="write" />
-      <TargetScreen>
-        <Start />
-      </TargetScreen>
+      {pod && <OverviewScreen key={activeId} nav={nav} />}
       {/* An explicit page once the person is signed in; a modal before that
           would cover the sign-in, and closing it would lose the link. */}
       {place.kind === 'not-found' && pod && (
@@ -142,10 +144,4 @@ function Frame() {
       )}
     </main>
   );
-}
-
-// Replace this screen with your app. It renders once a Pod context is chosen.
-function Start() {
-  const t = useMessages(texts);
-  return <p className="mt-6">{t.start}</p>;
 }

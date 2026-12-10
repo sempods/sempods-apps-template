@@ -134,6 +134,7 @@ export function createApp(
     path: `/${id}/`,
     devPort: nextDevPort(manifest),
     pwa,
+    resources: ['items/:id'],
   };
   let app;
   try {

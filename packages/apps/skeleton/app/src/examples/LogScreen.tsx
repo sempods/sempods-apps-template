@@ -1,10 +1,7 @@
-// An example, not mounted: a log of entries grouped by day, newest first,
-// built with the SDK and the UI kit (@sempods/app-ui). For a log or tracker
-// app, copy it next to App.tsx, change its import of '../places.ts' to
-// './places.ts', render <LogScreen nav={nav} /> in place of <Start />,
-// declare the item address in apps.json (`"resources": ["items/:id"]`) and
-// run pnpm run regenerate; then rename the type, fields, collection, address
-// and texts to the app's own. Keep App.tsx's runtime, provider and frame.
+// A single-context example for a log grouped by day. When each area is a separate
+// list, mount <LogScreen nav={nav} /> inside TargetScreen in place of
+// OverviewScreen, with ContextSwitch in the header. For an overview, adapt
+// this layout and keep OverviewScreen's reads and source-bound writes.
 import { useEffect, useRef } from 'react';
 import {
   LoadNotice,

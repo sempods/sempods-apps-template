@@ -1,8 +1,6 @@
-// An example, not mounted: a passive badge that names where an entry comes
-// from in a view that combines Contexts or Pods (an overview, a combined task
-// view). Copy it next to App.tsx for such a view. Call useSources once per
-// screen and pass each row's own source ({ context, connection? }, as
-// usePodList or a read per connection gives it):
+// The overview passes the active Pod's Context choice to its passive badge.
+// For a combined view across Pods, call useSources once per screen and pass
+// each row's source ({ context, connection? }):
 //
 //   const source = useSources({ combined: true }); // the view's podView="combined"
 //   <span>{row.data.title}</span>
@@ -13,8 +11,8 @@
 // waits for that chooser's selection. An app that works in a selected
 // context (TargetScreen, useCreation without `context`, or
 // contextSelection="required") therefore mounts ContextSwitch in its header
-// beside the badge (./ContextSwitch.tsx), which selects and switches. An app
-// whose reads and writes all name their context (usePodList, rows written
+// beside the badge (./examples/ContextSwitch.tsx), which selects and switches.
+// An app whose reads and writes all name their context (usePodList, rows written
 // where they came from, useCreation with `context`) or that has a fixed
 // preset.contextIri needs none.
 //
@@ -22,7 +20,11 @@
 // area of a grouped confirmation and as the selected value of a labelled
 // destination control (in the kit's SelectValue). It never acts: put
 // actions on the row or the control, not on the badge.
-import { useAppState, usePodContexts } from '@sempods/app-sdk/react';
+import {
+  useAppState,
+  usePodContexts,
+  type PodContextChoice,
+} from '@sempods/app-sdk/react';
 import { Badge } from '@sempods/app-ui';
 
 /** Where an entry was read: its Context, and its connection unless the active one. */
@@ -58,14 +60,15 @@ export function useSources(options: {
     const choice = pods
       .find((pod) => pod.connectionId === connection)
       ?.choices.find((entry) => entry.contextIri === ref.context);
-    if (!choice) return null;
-    return {
-      key: choice.key,
-      text: withPod ? `${choice.label} · ${choice.podLabel}` : choice.label,
-      // From the exact addresses: the same after sorting, renaming, a status
-      // or access change, and in every view of the app.
-      hue: hueOf(`${choice.podUrl}\n${choice.contextIri}`),
-    };
+    return choice ? sourceOf(choice, withPod) : null;
+  };
+}
+
+function sourceOf(choice: PodContextChoice, withPod = false): Source {
+  return {
+    key: choice.key,
+    text: withPod ? `${choice.label} · ${choice.podLabel}` : choice.label,
+    hue: hueOf(`${choice.podUrl}\n${choice.contextIri}`),
   };
 }
 
@@ -91,7 +94,11 @@ function hueOf(identity: string): number {
  * Forced colours drop the tint and keep text and border. Long names wrap,
  * so the corners are less round than a one-line badge's.
  */
-export function SourceBadge({ source }: { readonly source: Source | null }) {
+export function SourceBadge(
+  props:
+    { readonly source: Source | null } | { readonly choice: PodContextChoice },
+) {
+  const source = 'choice' in props ? sourceOf(props.choice) : props.source;
   if (!source) return null;
   return (
     <Badge

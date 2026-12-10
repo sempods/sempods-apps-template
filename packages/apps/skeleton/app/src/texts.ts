@@ -38,7 +38,16 @@ export function chosenLocale(
 // have every key, so TypeScript reports a missing translation. Add the app's
 // texts here, never inline in components.
 const en = {
-  start: 'Connected. Tell your assistant what this app should do.',
+  note: 'Note',
+  title: 'Title',
+  noteText: 'Text',
+  newNote: 'New note',
+  noNotes: 'No notes yet.',
+  saveIn: 'Save in',
+  readOnly: 'Read only',
+  chooseSource: 'Open note from',
+  missingNote: 'This note was not found in the shared contexts.',
+  destinationUnavailable: 'You can no longer save in this context.',
   newVersion:
     'A new version is ready. It is used once every window of this app has been closed.',
   menu: 'Menu',
@@ -51,7 +60,16 @@ const en = {
 export const texts: { readonly en: typeof en; readonly de: typeof en } = {
   en,
   de: {
-    start: 'Verbunden. Beschreibe deinem Assistenten, was diese App tun soll.',
+    note: 'Notiz',
+    title: 'Titel',
+    noteText: 'Text',
+    newNote: 'Neue Notiz',
+    noNotes: 'Noch keine Notizen.',
+    saveIn: 'Speichern in',
+    readOnly: 'Nur lesbar',
+    chooseSource: 'Notiz öffnen aus',
+    missingNote: 'Diese Notiz wurde in den freigegebenen Bereichen nicht gefunden.',
+    destinationUnavailable: 'In diesem Bereich kannst du nicht mehr speichern.',
     newVersion:
       'Eine neue Version ist bereit. Sie wird verwendet, sobald alle Fenster dieser App geschlossen sind.',
     menu: 'Menü',
