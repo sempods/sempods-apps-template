@@ -1100,6 +1100,11 @@ function publish(repo) {
   ])
     if (!existsSync(join(site, file)))
       throw new Error(`build-site wrote no ${file}`);
+  // The headers revalidate the service worker and manifest the build wrote.
+  const headers = readFileSync(join(site, '_headers'), 'utf8');
+  for (const file of ['sw.js', 'manifest.webmanifest'])
+    if (!headers.includes(`/${FIXTURE}/${file}\n  Cache-Control: public, max-age=0, must-revalidate\n`))
+      throw new Error(`_headers does not revalidate ${FIXTURE}/${file}`);
   // The plugin keeps the members its types do not know yet, and the
   // manifest names the language of its texts.
   const manifest = readJson(join(site, FIXTURE, 'manifest.webmanifest'));

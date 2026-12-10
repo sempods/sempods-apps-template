@@ -98,6 +98,18 @@ The publish guide's Cloudflare Pages section names the `allowBuilds` entries
 that let `pnpm install` pass with `wrangler` as a development dependency:
 `esbuild` and `workerd` set to `false` (#214).
 
+The generated `_headers` keeps other sites from framing any page, with
+`X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors
+'none'`, and serves each app's `sw.js` and `manifest.webmanifest` with
+`Cache-Control: public, max-age=0, must-revalidate`, so an installed app sees
+a new deploy on Netlify and Cloudflare Pages. The publish guide names both
+as host requirements, checks them in "Check the deployment" and says where
+own header rules go. Its Cloudflare Pages section adds a direct-upload
+recipe: a GitHub Actions workflow that runs `build-site` and deploys
+`site-dist` with `wrangler pages deploy`, production from `main` and the
+fixed preview address from `preview`, with an API token limited to
+Cloudflare Pages: Edit (#212).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.
@@ -123,6 +135,13 @@ with the compact review and Back and Forward between screens. The guide's
 other steps (`retry`, keyed loads, removing own reloads after a grant
 change) only simplify app code; offer them when next changing the app, as
 `presentation="plain"` for an editor in a `ScreenDialog`.
+
+After the next deploy to Netlify or Cloudflare Pages, no other site can
+frame the published pages. If one did, such as an intranet page, the frame
+stays empty; the SDK does not support sign-in inside it. A repository that
+appends its own copies of these headers to `site-dist/_headers`, or sets
+them for the same paths in `netlify.toml`, removes them, so each header is
+set once.
 
 A repository that patched `@sempods/apps` so that its standalone copies get
 the workspace's patch files removes that patch and its
