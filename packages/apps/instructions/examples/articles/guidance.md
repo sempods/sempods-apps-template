@@ -37,7 +37,7 @@ unrelated subjects and extra types on an article.
 After each write, read back the subject and run the anonymous check.
 
 ```sh
-pnpm dlx @sempods/apps@0.11.1 check-content https://apps.example.org/journal/data/shapes.ttl \
+pnpm dlx @sempods/apps@0.12.0 check-content https://apps.example.org/journal/data/shapes.ttl \
   --pod https://pod.example.org/ferries \
   --context https://pod.example.org/ferries/_system/contexts/journal
 ```

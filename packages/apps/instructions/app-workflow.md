@@ -168,6 +168,22 @@ vocabulary), `resource-cards.md` (cards and pictures across Pods) and
 `public-rdf.md` (public data about an address no Pod describes), in the same
 `docs` directory, show how.
 
+Reads the SDK does not make for the app have building blocks of their own in
+`react-authoring.md`; use them instead of own loaders or retry loops:
+
+- `retry: { transient: 1 }` on `useLoad`, `usePodLoad`, `useList` or
+  `createViewLoader` repeats a read that got no answer or a temporary server
+  error once (“Load states”).
+- `usePodLoads(keys, read, …)` keeps one read per key, such as a count per
+  chosen filter value, without reading a key again when it returns (“Many
+  keyed reads at once”).
+- A custom read that should follow changes while the page stays open reads
+  again when the person returns to it (“Refresh on return”). A feed others
+  publish to reads page by page with the recipe in `feed.md`.
+- A combined overview can offer a header choice of **All areas** or one
+  context that only filters what it shows and selects nothing (“A view-only
+  area filter”).
+
 When updating an existing app that asks for a context at startup, offer the
 overview if it fits the owner's work. Agree the change with the owner and
 keep the app's vocabulary and existing data.
@@ -337,13 +353,15 @@ Build on the collection example and the kit's recipe:
   the app's own draft actions (done, a day with `DateChooser`, a priority)
   and the `MarkdownField` change one draft, which one **Save** writes.
   Keep these actions in the draft, not in field updates that write on
-  their own.
+  their own. For notes that fill the dialog's remaining height and scroll
+  inside, give `MarkdownField` `fill` (the kit's “Filling the height”).
 - `MarkdownField` opens existing notes formatted for reading; **Edit
   text** switches to writing and **Preview** shows the same draft as it
   will read. A place that only shows the notes uses `MarkdownView`, the
   renderer of that preview. An overview links each item by its title, as
-  the collection example does; drop that card's start of the text, which
-  would show Markdown's characters.
+  the collection example does; for a glance at the text, replace that
+  card's plain start of the text, which would show Markdown's characters,
+  with `MarkdownView` and `maxBlocks` (the kit's “An excerpt”).
 - Declare the notes `optional` and without `trim`, as the kit's recipe
   does, so an empty text leaves the field absent and Markdown keeps its
   line breaks.
@@ -362,7 +380,11 @@ describes, and style them with Tailwind classes on the theme's roles
   close (`editor.close()`, then `nav.close(…)`), as the list example does.
   On phones it keeps clear of the notch and the home indicator by itself, so
   add no `env(safe-area-inset-*)` inside it; a bar fixed outside it, as in
-  the list example, keeps its own.
+  the list example, keeps its own. An editor in it is a `ResourceEditor`
+  with `presentation="plain"`, as in the skeleton: its actions become the
+  dialog's footer, which stays while the fields scroll. An own form there,
+  such as a creation form, ends with `ScreenDialogFooter` for the same
+  footer. Add no footer, divider or gutter rules of the app's own.
 - `HeaderMenu` for the header's menu and an item's menu, with groups of
   checked choices: two or three as a section of the menu
   (`display: 'section'`), for example a View with Zen and List, more as a
@@ -414,24 +436,24 @@ describes, and style them with Tailwind classes on the theme's roles
   "context" ("Share lists …", "Loading lists …", "No readable lists
   shared."), in both languages from `src/texts.ts`. It only selects; see
   [sharing more](#let-the-person-share-more-or-change-access).
-- `src/SourceBadge.tsx` for a view that combines contexts or Pods:
-  the kit's `Badge` naming where an entry comes from, with the labels of
-  `usePodContexts`. Show the same badge under an entry's title, in its
-  details, beside each area of a grouped confirmation and as the selected
-  value of a labelled destination control ("Save in"). In one Pod it shows
-  the context's label ("Tasks · work"); once a second Pod is connected to a
-  combined view, every badge adds the Pod's label, not only where names
-  repeat. The text is the identity; a quiet tint from the Pod's and
-  context's addresses only decorates it, stays the same when rows are
-  sorted, a context is renamed or status or access change, and gives way in
-  forced colours. The badge never acts: actions stay on the row or the control.
-  Build no label from IRIs or `name`. `usePodContexts` tells `AppAccess`
-  that the app owns the context chooser, so `AppAccess` then offers none.
-  An app that works in a selected
-  context (`TargetScreen`, `useCreation` without `context`,
-  `contextSelection="required"`) mounts `ContextSwitch` in the header beside
-  the badge; one whose reads and writes all name their context, or with a
-  fixed `preset.contextIri`, needs none.
+- `SourceBadge` for a view that combines contexts or Pods, as the
+  overview and the new-note dialog use it: it names where an entry comes
+  from with `useContextSources().of(row)`, called once per screen. Show the
+  same badge under an entry's title, in its details, beside each area of a
+  grouped confirmation and as the selected value of a labelled destination
+  control ("Save in", the kit's “A destination control with sources”). In
+  one Pod it shows the context's label ("Tasks · work"); once a second Pod
+  is connected, every badge adds the Pod's label. The text is the identity;
+  a quiet tint (`--source-tint-0` to `-7`, checked by `check:theme`) only
+  decorates it. The badge never acts: actions stay on the row or the
+  control. Build no label from IRIs or `name`. `useContextSources` chooses
+  nothing, so `AppAccess` keeps its own context chooser where a flow needs
+  one; mount `ContextSwitch` beside the badge only where the app works in a
+  selected context. See “Naming a row's source” in `react-authoring.md`.
+- `PhotoViewer` for photos an item shows: zoom, pan and swiping between
+  them. Keep the shown photo on the history entry with `nav.state`, as the
+  kit's recipe “A photo viewer” does, so Back closes the viewer and the
+  address stays the item's.
 - `src/examples/Preferences.tsx` when the owner wants to choose light or dark
   and the language in the app instead of following the device: two sections
   in the header's menu, stored on the device; the app's other open tabs
@@ -592,6 +614,12 @@ app does not declare in `apps.json` stays not found. Move with
 `<a {...nav.link(place)}>` or `ActionLink`, so a modified click opens a new
 tab, and leave a screen with `nav.close(fallback)`, which returns to the
 in-app place that opened it, or after a direct entry to the fallback.
+A view state that Back should undo but a shared link should not carry, such
+as an open photo, is a value on the history entry: `nav.state`, written with
+`nav.go(place, { state })`. To stay where the person is, call nothing: a
+`go` to the shown place with another value adds an entry. The router works
+fully in Chromium, from Safari 26.2 and from Firefox 147; older browsers use
+a fallback with the limits in the kit's README (“Limits”).
 
 A screen leaves after a write only once the SDK confirms it, and never waits
 for the list to read again. A creation screen at its own address
@@ -738,8 +766,10 @@ a phone screen.
 Never request credentials, export browser storage or put tokens in notes/logs.
 Without a Pod, an app that requires sign-in shows only its sign-in screen.
 You can add a separate development-only preview with synthetic data to
-check layout, search and Back at that size. Login,
-reads, writes and access need the test context, where a few records are
+check layout, search and Back at that size. Give the preview and component
+tests a memory Pod with `createMemoryPod` from `@sempods/app-sdk/testing`.
+See “Demo modes and tests without a Pod” in `local-testing.md`.
+Login, reads, writes and access need the test context, where a few records are
 enough. Neither result is a claim about the other.
 
 Tests live next to the code they test, as `src/<module>.test.ts`; the
