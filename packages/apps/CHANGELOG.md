@@ -77,6 +77,15 @@ The app workflow shows how to write an app's listing: a summary, a detail
 paragraph and a screenshot's alt text for one app, in words its users know,
 with storage or privacy claims only as the app provides them (#227).
 
+`regenerate` stops when an app's theme lacks `--background`, `--foreground`
+or `--primary`, or writes one of them in another form than
+`light-dark(#light, #dark)`. Before, it fell back to the sage colours without
+a word. It names the theme file and the role, regenerates the other apps and
+leaves that app's generated files as they are; `migrate` notes the same.
+Without an imported theme file the plain colours still apply. `check` names
+these roles too, and a missing `--primary-foreground` while the app has no
+`icon.svg` of its own. The colour instructions list the four roles (#213).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.
@@ -106,6 +115,13 @@ change) only simplify app code; offer them when next changing the app, as
 A repository that patched `@sempods/apps` so that its standalone copies get
 the workspace's patch files removes that patch and its
 `patchedDependencies` entry: `check --standalone` now copies them.
+
+If `regenerate`, `migrate` or `check` names a theme role, fix it in the
+named theme file as the [colour instructions](instructions/colours.md#roles-the-tooling-reads)
+say, then run `pnpm run regenerate`. A theme for one colour scheme repeats
+the light colour, as in `--primary: light-dark(#1957ed, #1957ed)`. Without
+an `icon.svg`, also run `pnpm run icon <id>` after adding
+`--primary-foreground`.
 
 An app that uses `src/examples/SourceBadge.tsx` from 0.11.0 keeps working.
 When next changing it, replace `useSources` with `useContextSources` and the

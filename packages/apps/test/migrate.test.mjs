@@ -738,6 +738,24 @@ describe('migrate', () => {
     assert.equal(installs, 1);
   });
 
+  it('notes a theme role it cannot read and regenerates the other apps', () => {
+    publish('1.0.1');
+    const repo = createRepo('1.0.0');
+    createApp(repo, { id: 'demo', title: 'Demo' });
+    createApp(repo, { id: 'other', title: 'Other' });
+    edit(repo, 'apps/demo/src/themes/sage.css', (css) =>
+      css.replace(/--background:[^;]*;/, ''),
+    );
+    writeFileSync(join(repo, 'apps/other/vite.sempods.generated.ts'), '// old\n');
+    install(repo, '1.0.1');
+    const report = migrateTo(repo, '1.0.1');
+    assert.deepEqual(report.regenerated, ['apps/other/vite.sempods.generated.ts']);
+    assert.match(
+      report.notes.join('\n'),
+      /apps\/demo\/src\/themes\/sage\.css sets no --background;[^]*run pnpm run regenerate again/,
+    );
+  });
+
   it('fails when the install after an app manifest change fails', () => {
     publish('1.0.1');
     const repo = createRepo('1.0.0');
