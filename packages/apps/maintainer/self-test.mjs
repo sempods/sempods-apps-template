@@ -3,7 +3,7 @@
 // @sempods/apps and @sempods/create-apps, check what the tarball contains,
 // create a repository with the creator, install the tooling from its tarball,
 // then create an app, refuse a rerun, check it including a standalone
-// install/build with a dependency patch, check its theme in a browser (and a broken one), render its
+// install/build with a dependency patch and a repository lint rule, check its theme in a browser (and a broken one), render its
 // example screens with synthetic rows in a browser, regenerate,
 // configure a site, build it and assert the profile each build mode selects. Finally an update: the owner customizes the
 // repository, a later version changes the starter, and migrate applies it
@@ -150,11 +150,16 @@ function writeOverrides(repo, overrides) {
 
 // A dependency patch the workspace names reaches the standalone copy, which
 // pnpm would refuse to install without the patch file. The patch lies outside
-// pnpm's default patches/ directory.
-function patchedStandaloneCheck(repo) {
+// pnpm's default patches/ directory. So does a repository-wide lint rule in a
+// root file that the app's lint config extends, which extends another file.
+function standaloneCheck(repo) {
   const workspace = join(repo, 'pnpm-workspace.yaml');
   const settings = readFileSync(workspace, 'utf8');
   const patches = join(repo, 'owner-patches');
+  const app = join(repo, 'apps', FIXTURE);
+  const lintConfig = join(app, '.oxlintrc.json');
+  const ownLint = readFileSync(lintConfig, 'utf8');
+  const violation = join(app, 'src', 'self-test-debugger.ts');
   mkdirSync(patches);
   writeFileSync(
     join(patches, 'lucide-react.patch'),
@@ -173,21 +178,40 @@ function patchedStandaloneCheck(repo) {
     workspace,
     `patchedDependencies:\n  lucide-react: owner-patches/lucide-react.patch\n\n${settings}`,
   );
+  // oxlint warns about debugger by default; the repository's rule fails it.
+  writeJson(join(repo, 'oxlint.repo.json'), { extends: ['./lint/rules.json'] });
+  mkdirSync(join(repo, 'lint'));
+  writeJson(join(repo, 'lint', 'rules.json'), {
+    rules: { 'no-debugger': 'error' },
+  });
+  writeJson(lintConfig, {
+    ...JSON.parse(ownLint),
+    extends: ['../../oxlint.repo.json'],
+  });
   try {
     run('pnpm', [...INSTALL], repo);
     if (
       !existsSync(
-        join(repo, 'apps', FIXTURE, 'node_modules', 'lucide-react', 'self-test-patch.txt'),
+        join(app, 'node_modules', 'lucide-react', 'self-test-patch.txt'),
       )
     )
       throw new Error('the workspace install did not apply the patch');
+    writeFileSync(violation, 'export function stop() {\n  debugger;\n}\n');
+    if (pnpm(['run', 'lint'], { cwd: app, stdio: 'ignore' }).status === 0)
+      throw new Error('the repository lint rule the app extends did not apply');
+    rmSync(violation);
     pnpmRun(repo, 'check', '--standalone', FIXTURE);
   } finally {
     writeFileSync(workspace, settings);
-    rmSync(patches, { recursive: true, force: true });
+    writeFileSync(lintConfig, ownLint);
+    rmSync(violation, { force: true });
+    for (const path of [patches, join(repo, 'lint'), join(repo, 'oxlint.repo.json')])
+      rmSync(path, { recursive: true, force: true });
     run('pnpm', [...INSTALL], repo);
   }
-  console.log('✓ standalone check carries the workspace patch files');
+  console.log(
+    '✓ standalone check carries the workspace patch files and the lint configs an app extends',
+  );
 }
 
 function pack(dir, out) {
@@ -1421,7 +1445,7 @@ try {
   if (rerun.status === 0) throw new Error('a rerun of new-app must be refused');
   if (readFileSync(join(repo, 'apps.json'), 'utf8') !== before)
     throw new Error('a refused rerun changed apps.json');
-  patchedStandaloneCheck(repo);
+  standaloneCheck(repo);
   writeFileSync(appSource, overviewSource);
   themeCheck(repo);
   ownerIcon(repo);
