@@ -1,0 +1,11 @@
+@prefix schema: <https://schema.org/> .
+@prefix journal: <https://apps.example.org/journal/data/shapes.ttl#> .
+
+<urn:uuid:66f920ff-41eb-4022-a5c6-b2bf647b80bf> a schema:Article, schema:CreativeWork ;
+    schema:headline "Die Nachtfähre"@de, "The night ferry"@en ;
+    schema:creativeWorkStatus journal:published ;
+    schema:keywords "travel", "boats" .
+
+<urn:uuid:3a134b16-82b3-4f34-8432-e010d8174463> a schema:Article ;
+    schema:headline "A winter crossing"@en ;
+    schema:creativeWorkStatus journal:withdrawn .

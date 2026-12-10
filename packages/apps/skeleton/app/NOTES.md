@@ -13,6 +13,7 @@ changes the owner asked for.
 
 ## Data
 
+Who maintains the records and how? Link the published writer's guide if there is one.
 Who uses their own data or shared data? Who can read, write and delete,
 and which limits can the Pod enforce? Which contexts does the app read,
 and does it show them together or as separate lists? Where do new records
@@ -20,6 +21,7 @@ go, and which context does an edit update? What does deletion mean for
 other apps using the same records?
 If existing data was inspected, the agreed Pod, contexts and read scope;
 otherwise, what remains unknown. No credentials or private sample values.
+Test Pod and dedicated development context for a live trial.
 
 ## Vocabulary
 
@@ -35,4 +37,5 @@ Choices the owner made, with the date.
 
 ## Tested
 
-What was tried, against which Pod and contexts, and what is still untested.
+What was tried, where and what still needs testing. For an MCP trial, include
+the app's access, content-check result, reader refresh and fixture cleanup.

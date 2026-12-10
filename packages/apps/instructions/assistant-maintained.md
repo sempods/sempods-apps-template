@@ -1,0 +1,84 @@
+# Apps whose data an assistant maintains
+
+When the owner says “publish an article” to an assistant, the assistant writes
+through MCP and the app reads the result.
+
+## Build the reader
+
+Keep the scaffold's navigation and SDK access, loading and retry states. Replace
+the mounted editor, creation controls, write hooks and editor routes with the
+view the owner needs. For the article example, copy
+[ArticleReader.tsx](examples/ArticleReader.tsx) into `src/` and mount it
+inside `TargetScreen`.
+
+For a public reader, set `signIn: 'none'` and `preset: { podUrl, contextIri }`
+in `createBrowserRuntime`. Remove `contextSelection="on-demand"` from
+`SempodsProvider` so it loads that context. A private reader signs in and
+requests read access. The writer has its own MCP grant.
+
+- Group by subject IRI. Include subjects with any supported type, ignore
+  unfamiliar properties and omit missing optional values. Give an item with
+  missing required text a visible fallback.
+- Choose text by a documented language order and render it with its language.
+  Give multivalued properties a stable order even when triples arrive shuffled.
+- Refresh when the reader returns to the tab. `useList` handles this. For a
+  custom read, see “Refresh on return” in the installed SDK's `react-authoring.md`.
+
+## Publish the writer's instructions
+
+Set `"publishDataContract": true` in `app.json`. Adapt these three public files
+in `apps/<id>/data/` and keep private samples and internal test addresses out.
+
+- [shapes.ttl](examples/articles/shapes.ttl) defines open SHACL Core shapes
+  with names and descriptions in the app's languages. Reuse status IRIs from
+  a matching vocabulary. If you define your own, as the journal does, replace
+  its example namespace with a stable address you own. Use those IRIs in the
+  shapes, examples, guide and reader across deployments.
+- [examples.ttl](examples/articles/examples.ttl) supplies synthetic records
+  for the preview, tests and development context.
+- [guidance.md](examples/articles/guidance.md) tells another assistant, in
+  English, how to add, change and withdraw a record. Give the target for each
+  reader origin or explain how to choose the private context. Cover IDs, value
+  lookups, languages, ordering, fields to preserve and what withdrawal does.
+  Include the content-check command with the public shapes URL and the app's
+  exact published tooling version.
+
+`pnpm run check` validates the examples. `pnpm run build-site` serves the files
+under `/<id>/data/`. Writers find the `role:guidance` resource in the
+`dct:conformsTo` profile linked from `app.jsonld`.
+
+## Check each write
+
+Read the changed subject back from its source context. For public data run the
+published guide's `check-content` command anonymously. For private data,
+check an authorized export of that context.
+
+1. Confirm the context with `list_contexts`. Run `SELECT ?s ?p ?o WHERE { ?s ?p ?o }`
+   through `sparql_select` with that Pod in `targets` and only that context in
+   `context_iri`.
+2. Save the complete `head` and `results` document temporarily outside the
+   repository. Replace `--pod` and `--context` in the command with
+   `--data <file.srj>`. A Turtle export also works. Remove the export afterwards.
+
+The Pod applies its grants on write. The check validates the stored graph
+afterward and counts distinct focus nodes. Retry incomplete reads. Empty data
+or zero matches fail the check. After deleting the last item intentionally,
+verify its absence in the source and reader.
+
+## Develop in a test context
+
+1. Agree on a dedicated test Pod and context and record both under Data. Scope
+   MCP writes and any manage grant to that context. Verify it and its grants
+   with `list_contexts`. If the connector lacks context administration, the
+   owner creates the context and sets sharing in the Pod UI.
+2. Enable anonymous read for a public reader or grant a private reader read
+   access. Load the synthetic examples with fresh
+   subject IRIs, preserve references between them and create only if absent.
+   Track which subjects this trial creates.
+3. Open the reader in a fresh session. Add, change and withdraw a test item
+   through MCP. Check each write and its effect on returning to the tab.
+4. Even after a partial run, remove only the records this trial created,
+   verify cleanup and restore temporary sharing. Record results under Tested.
+
+Without a suitable MCP connection, try the examples in a local preview and
+record which live checks are outstanding.

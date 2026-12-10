@@ -28,6 +28,12 @@ SDK and UI kit 0.10.0 (#238):
   `ScreenDialogFooter`, the memory Pod for demo modes and tests, and the
   router's browser support.
 
+An assistant can maintain records through MCP while the app only reads.
+Apps can publish a maintenance guide, SHACL shapes and synthetic examples
+from their description. `check:content` checks an anonymous public context
+or a Turtle or SPARQL Results JSON export. It reports how many distinct
+focus nodes matched the shapes (#235).
+
 New apps open on notes from all readable contexts of the active Pod. One
 row can have several sources. Opening a note edits the chosen source. The
 new-note dialog saves to the sole writable context or offers **Save in**
@@ -82,6 +88,14 @@ badge with the kit's `SourceBadge`, then remove the file. A tint of the
 app's own goes into `--source-tint-0` to `--source-tint-7` in its theme;
 run `pnpm run check:theme <id>`. Keep `ContextSwitch` only where the app
 works in a selected context.
+
+For an existing assistant-maintained reader, record its writer under Data in
+`NOTES.md`. Follow the [reader workflow](instructions/assistant-maintained.md)
+to add the three files in `data/` and set `"publishDataContract": true` in
+`app.json`. Describe the values the reader already uses. The journal example
+uses named status IRIs. Moving existing literal statuses to them needs an
+agreed mapping for records, readers and writers. Run `pnpm run check` and
+rebuild the site to publish the guide.
 
 When next changing an app that opens with a context chooser, ask whether the
 owner wants all shared entries together. Keep a header switch for separate

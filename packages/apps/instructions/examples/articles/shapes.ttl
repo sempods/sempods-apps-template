@@ -1,0 +1,39 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix schema: <https://schema.org/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix journal: <https://apps.example.org/journal/data/shapes.ttl#> .
+
+journal:publication-status a schema:DefinedTermSet ;
+    schema:name "Ferry journal publication status"@en, "Publikationsstatus im Fährjournal"@de .
+
+journal:published a schema:DefinedTerm ;
+    schema:inDefinedTermSet journal:publication-status ;
+    schema:name "Published"@en, "Veröffentlicht"@de ;
+    schema:description "Listed in the journal."@en, "Im Journal aufgeführt."@de .
+
+journal:withdrawn a schema:DefinedTerm ;
+    schema:inDefinedTermSet journal:publication-status ;
+    schema:name "Withdrawn"@en, "Zurückgezogen"@de ;
+    schema:description "Removed from the journal listing. The record remains public in the Pod."@en,
+        "Aus der Journalliste entfernt. Der Datensatz bleibt im Pod öffentlich."@de .
+
+<#Article> a sh:NodeShape ;
+    sh:targetClass schema:Article ;
+    sh:name "Article"@en, "Artikel"@de ;
+    sh:description "An entry in the ferry journal."@en, "Ein Beitrag im Fährjournal."@de ;
+    sh:nodeKind sh:IRI ;
+    sh:property [
+        sh:path schema:headline ; sh:name "Headline"@en, "Überschrift"@de ;
+        sh:description "One headline per supplied language."@en, "Eine Überschrift pro vorhandener Sprache."@de ;
+        sh:minCount 1 ; sh:datatype rdf:langString ;
+        sh:uniqueLang true ; sh:languageIn ("de" "en") ; sh:minLength 1
+    ], [
+        sh:path schema:creativeWorkStatus ; sh:name "Status"@en, "Status"@de ;
+        sh:description "Controls whether the journal lists the article."@en, "Bestimmt, ob der Artikel im Journal erscheint."@de ;
+        sh:minCount 1 ; sh:maxCount 1 ; sh:nodeKind sh:IRI ; sh:in (journal:published journal:withdrawn)
+    ], [
+        sh:path schema:keywords ; sh:name "Keywords"@en, "Schlagwörter"@de ;
+        sh:description "Optional tags for the article."@en, "Optionale Stichwörter zum Beitrag."@de ;
+        sh:datatype xsd:string
+    ] .
