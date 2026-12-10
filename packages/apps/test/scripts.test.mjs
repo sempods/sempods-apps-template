@@ -1190,9 +1190,11 @@ describe('check', () => {
       };
       // An app from before the UI kit declares none and imports none.
       edit('old', (deps) => delete deps['@sempods/app-ui']);
-      rmSync(join(root, 'apps', 'old', 'src', 'examples'), { recursive: true });
-      for (const file of ['App.tsx', 'places.ts'])
-        writeFileSync(join(root, 'apps', 'old', 'src', file), 'export {};\n');
+      const src = join(root, 'apps', 'old', 'src');
+      rmSync(join(src, 'examples'), { recursive: true });
+      for (const file of readdirSync(src))
+        if (file.endsWith('.tsx') || file === 'places.ts') rmSync(join(src, file));
+      writeFileSync(join(src, 'main.tsx'), "document.body.textContent = 'Old app';\n");
       assert.deepEqual(staticProblems(root), []);
       edit('demo', (deps) => (deps['@sempods/app-ui'] = '9.9.9'));
       assert.match(staticProblems(root).join('\n'), /SDK versions differ/);

@@ -1,12 +1,7 @@
-// An example, not mounted: the default screen of a list app, built from the
-// SDK's quickstart screen with the UI kit (@sempods/app-ui). For a list app,
-// copy it next to App.tsx, change its import of '../places.ts' to
-// './places.ts', render <ListScreen nav={nav} /> in place of <Start />,
-// declare the item address in apps.json (`"resources": ["items/:id"]`) and
-// run pnpm run regenerate; then rename the type, fields, collection, address
-// and texts to the app's own. Keep App.tsx's runtime,
-// provider and frame; take behaviour from the SDK's examples, never their
-// runtime, provider or styles.
+// A single-context example for a checkable list. When each area is a separate
+// list, mount <ListScreen nav={nav} /> inside TargetScreen in place of
+// OverviewScreen, with ContextSwitch in the header. For an overview, adapt
+// this layout and keep OverviewScreen's reads and source-bound writes.
 import { useEffect, useRef, useState } from 'react';
 import {
   LoadNotice,

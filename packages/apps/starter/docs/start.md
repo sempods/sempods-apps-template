@@ -16,8 +16,9 @@ Describe one thing you want to do: “Add something to my shopping list.” Your
 assistant sets up the app and gives you a local link to open.
 It chooses the technical details and proposes a fitting look. It asks a few
 short questions about what the app is for, whether people use their own data
-or work on the same data, and where new entries and changes should go. You can
-describe these choices as lists or shared areas; no technical terms are needed.
+or work on the same data, where new entries go and whether each area is a
+separate list. You can describe these choices as lists or shared areas in
+your own words.
 Review rules and automatic updates can wait until you have tried the first
 version.
 
@@ -36,8 +37,9 @@ Your existing apps stay in the same repository.
 
 ## Try
 
-Use a test context with made-up data in your Pod. Sign in on the Pod's page,
-then choose that context in the app. Ask your assistant to check a save and a
+Sign in on the Pod's page and share test areas with made-up data. The app
+opens on their entries. If several areas allow changes, choose where to save
+a new entry in its form. Ask your assistant to check a save and a
 reload, and to tell you what it has not tested. Never paste passwords or tokens
 into chat. Without a Pod you only see the sign-in screen; the app's own
 screens need a test context.
