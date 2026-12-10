@@ -316,13 +316,14 @@ function useTicks(target: string | undefined) {
     }
     if (live.current.get(iri) !== pending) return;
     // Focus in the leaving row moves to the next usable checkbox, also in
-    // the other group, or else to the one before it; without one, the row
-    // takes it back in its new group (`rowRef`).
+    // the other group, or else to the one before it; a box whose own tick
+    // is still saving (read-only) is not usable. Without one, the row takes
+    // it back in its new group (`rowRef`).
     const from = document.activeElement?.closest('li');
     if (from instanceof HTMLElement && from.dataset.item === iri) {
       const others = [
         ...document.querySelectorAll<HTMLInputElement>(
-          'li[data-item]:not([inert]) input[type="checkbox"]:not(:disabled)',
+          'li[data-item]:not([inert]) input[type="checkbox"]:not(:disabled):not([aria-readonly="true"])',
         ),
       ].filter((box) => !from.contains(box));
       const next = others.find(
