@@ -1,18 +1,22 @@
 import {
   LoadNotice,
   useAppState,
+  useContextSources,
   useMessages,
-  usePodContexts,
   usePodList,
   useSdkLocale,
-  type PodContextChoice,
+  type ContextSource,
   type PodList,
   type PodListItem,
 } from '@sempods/app-sdk/react';
-import { ActionButton, ScreenDialog, type Nav } from '@sempods/app-ui';
+import {
+  ActionButton,
+  ScreenDialog,
+  SourceBadge,
+  type Nav,
+} from '@sempods/app-ui';
 import { NewNote } from './NewNote.tsx';
 import { NoteDialog } from './NoteEditor.tsx';
-import { SourceBadge } from './SourceBadge.tsx';
 import { note } from './note.ts';
 import type { Place } from './places.ts';
 import { texts } from './texts.ts';
@@ -33,7 +37,7 @@ function ReadNotices<D>({
   choices,
 }: {
   readonly list: PodList<D>;
-  readonly choices: ReadonlyMap<string, PodContextChoice>;
+  readonly choices: ReadonlyMap<string, ContextSource>;
 }) {
   return (
     <>
@@ -58,19 +62,21 @@ function ReadNotices<D>({
   );
 }
 
+// The kit's SourceBadge names the source with the SDK's label and tint. It
+// never acts: the row or the control around it does.
 function SourceMark({
-  choice,
+  source,
   showLabel,
 }: {
-  readonly choice?: PodContextChoice;
+  readonly source?: ContextSource;
   readonly showLabel: boolean;
 }) {
   const t = useMessages(texts);
-  if (!choice || (!showLabel && choice.writable)) return null;
+  if (!source || (!showLabel && source.writable)) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-      {showLabel && <SourceBadge choice={choice} />}
-      {!choice.writable && <span>{t.readOnly}</span>}
+      {showLabel && <SourceBadge source={source} />}
+      {!source.writable && <span>{t.readOnly}</span>}
     </span>
   );
 }
@@ -79,9 +85,14 @@ export function OverviewScreen({ nav }: { readonly nav: Nav<Place> }) {
   const t = useMessages(texts);
   const { messages } = useSdkLocale();
   const { activeId } = useAppState();
-  const { pods } = usePodContexts();
-  const pod = pods.find((entry) => entry.connectionId === activeId);
-  const choices = new Map(pod?.choices.map((choice) => [choice.iri, choice]));
+  // Names the sources without choosing a context, so AppAccess keeps its
+  // own chooser for a flow that needs one. Once per screen.
+  const named = useContextSources();
+  const pod = named.pods.find((entry) => entry.connectionId === activeId);
+  const own = named.choices.filter(
+    (source) => source.connectionId === activeId,
+  );
+  const choices = new Map(own.map((source) => [source.iri, source]));
   const showLabel = choices.size > 1;
   const list = usePodList(note);
   const groups = bySubject(list.data?.items ?? []);
@@ -94,7 +105,7 @@ export function OverviewScreen({ nav }: { readonly nav: Nav<Place> }) {
     <section className="mt-4 grid gap-3">
       {pod && (
         <div>
-          <NewNote pod={pod} />
+          <NewNote podUrl={pod.podUrl} sources={own} />
         </div>
       )}
       {!chooseSource && <ReadNotices list={list} choices={choices} />}
@@ -122,7 +133,7 @@ export function OverviewScreen({ nav }: { readonly nav: Nav<Place> }) {
                 {sources.map(({ context }) => (
                   <SourceMark
                     key={context}
-                    choice={choices.get(context)}
+                    source={choices.get(context)}
                     showLabel={showLabel}
                   />
                 ))}
@@ -145,7 +156,7 @@ export function OverviewScreen({ nav }: { readonly nav: Nav<Place> }) {
               onPress={() => nav.go({ ...item, context }, { replace: true })}
             >
               {snapshot.data.name}
-              <SourceMark choice={choices.get(context)} showLabel />
+              <SourceMark source={choices.get(context)} showLabel />
             </ActionButton>
           ))}
         </ScreenDialog>
@@ -154,7 +165,7 @@ export function OverviewScreen({ nav }: { readonly nav: Nav<Place> }) {
         texts={{ edit: t.note, name: t.title, text: t.noteText }}
         subject={item?.subject ?? null}
         context={item?.context}
-        source={<SourceMark choice={itemSource} showLabel={showLabel} />}
+        source={<SourceMark source={itemSource} showLabel={showLabel} />}
         readOnly={!itemSource?.writable}
         leave={leave}
       />

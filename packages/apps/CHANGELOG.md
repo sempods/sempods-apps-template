@@ -4,9 +4,29 @@ Each release lists what changed and **upgrade notes** for the assistant that
 applies it. The notes cover what an update cannot decide alone: owner files,
 configuration choices and the SDK migration.
 
-## 0.11.1
+## 0.12.0
 
 ### Changes
+
+SDK and UI kit 0.10.0 (#238):
+
+- New repositories use 0.10.0 of `@sempods/client-sdk`, `@sempods/app-sdk`
+  and `@sempods/app-ui`, and the tooling accepts `^0.10.0` as its peer.
+- The overview and the new-note dialog name a note's source with the kit's
+  `SourceBadge` and the SDK's `useContextSources`, which names sources
+  without taking over the context chooser. The skeleton's own
+  `src/SourceBadge.tsx` is gone. **Save in** wraps a long name.
+- The editors in a `ScreenDialog` (notes, the log and list examples) use
+  `presentation="plain"`: their actions are the dialog's footer and stay at
+  its bottom edge while the fields scroll. A save conflict opens the SDK's
+  compact review before the fields, with **Use the pod's version** as a
+  third action.
+- The app workflow names the SDK's new building blocks where they help:
+  repeating transient read failures, keyed Pod loads, refresh on return,
+  the feed and area-filter recipes, `PhotoViewer` with `nav.state`,
+  Markdown excerpts, a `MarkdownField` that fills the dialog,
+  `ScreenDialogFooter`, the memory Pod for demo modes and tests, and the
+  router's browser support.
 
 New apps open on notes from all readable contexts of the active Pod. One
 row can have several sources. Opening a note edits the chosen source. The
@@ -32,19 +52,49 @@ Netlify, certificate, HTTPS redirect, then sign-in.
 
 ### Upgrade notes
 
+After `migrate`, `check` reports the SDK as outside the supported range.
+Run `pnpm run sdk-update 0.10.0`, then read the SDK's `migration.md`, “From
+0.9.0 to 0.10.0”, in `node_modules/@sempods/app-sdk/docs/`. An app moves by
+version number. Its code changes only where it uses what that section
+names; decide these per app, the migration rewrites none of them:
+
+- Typed test doubles of the router's `Nav` add `state`.
+- A `nav.go` to the shown place, meant to stay there, goes.
+- An app with complete own `UiMessages` or its own gate adds
+  `controls.wrongAddress`.
+- A native checkbox or radio in an SDK surface stays the direct child of
+  its label.
+- Own footer, divider or gutter rules for a plain editor in a
+  `ScreenDialog`, and the workarounds the guide lists, go.
+- End-to-end tests that wait for the alert “The pod has changed” or select
+  `section[aria-label]` wait for the review region by its heading or
+  `[data-sempods-ui="review"]`.
+
+Run `pnpm run check --standalone all`. On a test Pod, try a save conflict
+with the compact review and Back and Forward between screens. The guide's
+other steps (`retry`, keyed loads, removing own reloads after a grant
+change) only simplify app code; offer them when next changing the app, as
+`presentation="plain"` for an editor in a `ScreenDialog`.
+
+An app that uses `src/examples/SourceBadge.tsx` from 0.11.0 keeps working.
+When next changing it, replace `useSources` with `useContextSources` and the
+badge with the kit's `SourceBadge`, then remove the file. A tint of the
+app's own goes into `--source-tint-0` to `--source-tint-7` in its theme;
+run `pnpm run check:theme <id>`. Keep `ContextSwitch` only where the app
+works in a selected context.
+
 When next changing an app that opens with a context chooser, ask whether the
 owner wants all shared entries together. Keep a header switch for separate
 lists or a fixed context for a dedicated app. If the owner chooses the
 overview, update the app in these steps.
 
 1. Use `node_modules/@sempods/apps/skeleton/app/src/` as the reference.
-   Bring `OverviewScreen.tsx`, `NewNote.tsx`, `note.ts`, `NoteEditor.tsx`
-   and `SourceBadge.tsx` into the app's `src/`. Adapt the fields, form and
+   Bring `OverviewScreen.tsx`, `NewNote.tsx`, `note.ts` and
+   `NoteEditor.tsx` into the app's `src/`. Adapt the fields, form and
    editor to its existing vocabulary. Merge the overview's English and German
-   labels from `texts.ts` into the app's messages. If the app already uses
-   `src/examples/SourceBadge.tsx`, carry its customisations into the updated
-   badge, which accepts a context `choice`, and point callers at
-   `src/SourceBadge.tsx`.
+   labels from `texts.ts` into the app's messages. The overview names
+   sources with the kit's `SourceBadge`; replace an app's own badge as the
+   note above describes.
 2. In `App.tsx`, set `contextSelection="on-demand"` on `SempodsProvider`
    and `podView="selected"` on `AppAccess`. Read `activeId` and `pod` from
    `useAppState()`. In the frame, replace the old screen's `TargetScreen`
