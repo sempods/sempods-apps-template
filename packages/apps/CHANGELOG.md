@@ -56,6 +56,11 @@ and adds the order for an address on the owner's own domain with DNS at
 another provider: CNAME, first published deploy, badge off, domain in
 Netlify, certificate, HTTPS redirect, then sign-in.
 
+`pnpm-workspace.yaml` overrides `glob` to 14.0.9 for `workbox-build` only.
+The PWA build no longer pulls the deprecated glob 11 and minimatch 10, and
+Dependabot no longer reports their advisories (GHSA-3g3m-2fjr-6pw4,
+GHSA-g3hv-75wg-m249). The service worker precaches the same files (#15).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.
@@ -96,6 +101,10 @@ to add the three files in `data/` and set `"publishDataContract": true` in
 uses named status IRIs. Moving existing literal statuses to them needs an
 agreed mapping for records, readers and writers. Run `pnpm run check` and
 rebuild the site to publish the guide.
+
+If `pnpm-workspace.yaml` already has an `overrides` map of the owner's, the
+migration lists the file as a manual case. Add `'workbox-build>glob'` to that
+map; the file keeps a single `overrides` key.
 
 When next changing an app that opens with a context chooser, ask whether the
 owner wants all shared entries together. Keep a header switch for separate

@@ -119,12 +119,25 @@ async function nativeModalCheck(repo) {
   }
 }
 
-const OVERRIDES = '\n# Self-test: packages that are not on the registry.\noverrides:\n';
+const OVERRIDES = '  # Self-test: packages that are not on the registry.\n';
 
-/** Replaces the self-test's overrides in the repository's workspace file. */
+/**
+ * Replaces the self-test's overrides in the repository's workspace file. They
+ * join the starter's `overrides` map, which must be the file's last key; a
+ * second `overrides` key would make the file invalid.
+ */
 function writeOverrides(repo, overrides) {
   const workspace = join(repo, 'pnpm-workspace.yaml');
-  const settings = readFileSync(workspace, 'utf8').split(OVERRIDES)[0];
+  let settings = readFileSync(workspace, 'utf8').split(OVERRIDES)[0];
+  const start = settings.search(/^overrides:\s*$/m);
+  // A line after `overrides:` that starts in column one is the next key.
+  const after = settings.slice(settings.indexOf('\n', start) + 1);
+  if (start < 0) settings = `${settings.trimEnd()}\n\noverrides:\n`;
+  else if (/^[^\s#]/m.test(after))
+    throw new Error(
+      'pnpm-workspace.yaml: overrides must be the last key for the self-test',
+    );
+  else settings = `${settings.trimEnd()}\n`;
   writeFileSync(
     workspace,
     settings +
