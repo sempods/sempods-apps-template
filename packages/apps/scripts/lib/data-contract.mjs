@@ -5,7 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
+  readSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -31,7 +31,19 @@ function readArtifact(path) {
     const entry = lstatSync(path);
     if (!entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino)
       throw new Error(reason);
-    const bytes = readFileSync(fd);
+    // Read the measured file through its descriptor. An in-place edit or
+    // truncation during the read must not publish a partial artifact.
+    const changed = `${path} changed while reading the public data contract. Try again.`;
+    const bytes = Buffer.alloc(opened.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = readSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (count === 0) throw new Error(changed);
+      offset += count;
+    }
+    const after = fstatSync(fd);
+    if (opened.size !== after.size || opened.mtimeMs !== after.mtimeMs || opened.ctimeMs !== after.ctimeMs)
+      throw new Error(changed);
     if (!bytes.toString('utf8').trim()) throw new Error(reason);
     return bytes;
   } finally {
