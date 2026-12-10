@@ -216,6 +216,19 @@ output directory `site-dist`. For the fixed preview address, set the variable
 `https://preview.<project>.pages.dev` then shows the `preview` branch. Commit
 addresses (`https://<hash>.<project>.pages.dev`) have no working sign-in.
 
+To deploy with `wrangler` from the repository instead (a direct-upload
+project, for example from GitHub Actions), add it as a development
+dependency of the root. `pnpm install` then stops, because its packages
+`esbuild` and `workerd` have install scripts and dependencies run none
+without a decision. Their scripts only verify binaries that arrive as
+optional packages, so turn them off in `pnpm-workspace.yaml`:
+
+```yaml
+allowBuilds:
+  esbuild: false
+  workerd: false
+```
+
 ### Cloudflare Workers and other hosts
 
 The layout suits hosts that serve `/<path>` from `<path>.html`. Cloudflare

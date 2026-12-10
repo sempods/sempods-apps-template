@@ -73,6 +73,10 @@ The PWA build no longer pulls the deprecated glob 11 and minimatch 10, and
 Dependabot no longer reports their advisories (GHSA-3g3m-2fjr-6pw4,
 GHSA-g3hv-75wg-m249). The service worker precaches the same files (#15).
 
+The publish guide's Cloudflare Pages section names the `allowBuilds` entries
+that let `pnpm install` pass with `wrangler` as a development dependency:
+`esbuild` and `workerd` set to `false` (#214).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.
