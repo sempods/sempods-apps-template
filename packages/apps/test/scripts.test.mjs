@@ -44,7 +44,12 @@ import {
   tokenColours,
 } from '../scripts/lib/themes.mjs';
 import { SKELETON, TOOLING } from '../scripts/lib/paths.mjs';
-import { importedPackages, staticProblems } from '../scripts/check.mjs';
+import {
+  importedPackages,
+  standaloneCopy,
+  staticProblems,
+  workspacePatches,
+} from '../scripts/check.mjs';
 import {
   adoptPageHead,
   adoptPageSplash,
@@ -1266,6 +1271,86 @@ describe('check', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('standalone copy', () => {
+  const PM = 'pnpm@11.28.2';
+  let root;
+  let work;
+  beforeEach(() => {
+    root = tempRepository('sempods-standalone-');
+    work = mkdtempSync(join(tmpdir(), 'sempods-standalone-work-'));
+    createApp(root, { id: 'demo' });
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  });
+  const workspace = (patched = '') =>
+    writeFileSync(
+      join(root, 'pnpm-workspace.yaml'),
+      `packages:\n  - 'apps/*'\n\nsaveExact: true\n${patched}`,
+    );
+  const patch = (path) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), `patch of ${path}\n`);
+  };
+
+  it('carries the patch files the workspace names, wherever they lie', () => {
+    workspace(
+      'patchedDependencies:\n' +
+        '  is-number@7.0.0: patches/is-number@7.0.0.patch\n' +
+        "  '@scope/tool': tooling/fixes/tool.patch\n" +
+        '  lucide-react: apps/demo/patches/lucide.patch\n',
+    );
+    patch('patches/is-number@7.0.0.patch');
+    patch('tooling/fixes/tool.patch');
+    patch('apps/demo/patches/lucide.patch');
+    patch('patches/unused.patch');
+    assert.deepEqual(standaloneCopy(root, 'demo', work, PM), []);
+    for (const path of [
+      'patches/is-number@7.0.0.patch',
+      'tooling/fixes/tool.patch',
+      'apps/demo/patches/lucide.patch',
+    ])
+      assert.equal(
+        readFileSync(join(work, path), 'utf8'),
+        `patch of ${path}\n`,
+        path,
+      );
+    // Only what the settings name: the copy stays the app on its own.
+    assert.equal(existsSync(join(work, 'patches', 'unused.patch')), false);
+    assert.equal(existsSync(join(work, 'apps.json')), false);
+    // pnpm in the copy finds every patch the copied settings name.
+    assert.deepEqual(
+      workspacePatches(work).map(({ path }) => existsSync(join(work, path))),
+      [true, true, true],
+    );
+    assert.equal(readJson(join(work, 'package.json')).packageManager, PM);
+  });
+
+  it('copies no patches when the workspace patches nothing', () => {
+    workspace();
+    assert.deepEqual(standaloneCopy(root, 'demo', work, PM), []);
+    assert.equal(existsSync(join(work, 'patches')), false);
+  });
+
+  it('names a patch file that is missing or outside the repository', () => {
+    workspace(
+      'patchedDependencies:\n' +
+        '  is-number@7.0.0: patches/missing.patch\n' +
+        '  semver: ../elsewhere/semver.patch\n',
+    );
+    const problems = standaloneCopy(root, 'demo', work, PM).join('\n');
+    assert.match(
+      problems,
+      /pnpm-workspace\.yaml: patchedDependencies names patches\/missing\.patch for is-number@7\.0\.0, which does not exist; restore it, or remove the entry with pnpm patch-remove is-number@7\.0\.0/,
+    );
+    assert.match(
+      problems,
+      /names \.\.\/elsewhere\/semver\.patch for semver, which lies outside the repository/,
+    );
   });
 });
 
