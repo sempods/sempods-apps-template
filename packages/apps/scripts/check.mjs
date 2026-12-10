@@ -25,7 +25,8 @@ import { readApps } from './lib/apps.mjs';
 import { describedApp, readDescription } from './lib/describe.mjs';
 import { textCompleteness } from './lib/texts.mjs';
 import { staleGenerated } from './lib/generate.mjs';
-import { iconProblems } from './lib/icon.mjs';
+import { iconProblems, OWNER_ICON } from './lib/icon.mjs';
+import { MONOGRAM_ROLES, PAGE_ROLES, themeProblems } from './lib/themes.mjs';
 import { builtPageProblems, pageProblems } from './lib/page.mjs';
 import { migrationState } from './migrate.mjs';
 import { PACKAGE } from './lib/shared.mjs';
@@ -141,7 +142,22 @@ export function staticProblems(root, { tooling = TOOLING } = {}) {
     } catch {
       // textCompleteness reported why app.json cannot be read.
     }
-    if (app)
+    // The generated files take their colours from the theme, so an unreadable
+    // role is reported instead of comparing them.
+    const theme = themeProblems(dir);
+    problems.push(...theme.map((problem) => `${problem}; then run pnpm run regenerate`));
+    // Without an icon.svg of its own, pnpm run icon draws the monogram.
+    if (!existsSync(join(dir, OWNER_ICON)))
+      problems.push(
+        ...themeProblems(
+          dir,
+          MONOGRAM_ROLES.filter((role) => !PAGE_ROLES.includes(role)),
+        ).map(
+          (problem) =>
+            `${problem}; pnpm run icon ${entry.id} draws the app's monogram from it, as the app has no ${OWNER_ICON} of its own`,
+        ),
+      );
+    if (app && theme.length === 0)
       for (const file of staleGenerated(dir, app, manifest.site))
         problems.push(
           `apps/${app.id}/${file} does not match apps.json, apps/${app.id}/app.json or the app's theme; run pnpm run regenerate instead of editing it`,
