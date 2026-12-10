@@ -60,7 +60,7 @@
   "dependencies": {
     "mdast-util-from-markdown": "2.1.0",
     "micromark": "4.0.3",
-    "playwright": "1.65.1",
+    "playwright": "1.65.2",
     "semver": "7.8.6",
     "typescript": "6.0.3"
   },
