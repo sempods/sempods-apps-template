@@ -23,7 +23,7 @@ import {
 } from '../scripts/lib/apps.mjs';
 import { generatedFiles, staleGenerated } from '../scripts/lib/generate.mjs';
 import { describedApp } from '../scripts/lib/describe.mjs';
-import { readJson } from '../scripts/lib/json.mjs';
+import { readJson, writeJson } from '../scripts/lib/json.mjs';
 import { configureSite } from '../scripts/configure-site.mjs';
 import { createApp } from '../scripts/new-app.mjs';
 import {
@@ -59,7 +59,7 @@ import {
 } from '../scripts/lib/page.mjs';
 import { repositoryRoot } from '../scripts/lib/paths.mjs';
 import { scriptArgs } from '../scripts/lib/pnpm.mjs';
-import { SDK } from '../scripts/lib/sdk.mjs';
+import { SDK, UI_KIT } from '../scripts/lib/sdk.mjs';
 import { linkTooling, templateRoot, tempRepository } from './fixture.mjs';
 
 describe('app IDs', () => {
@@ -1738,8 +1738,12 @@ describe('app theme and icon', () => {
       file('demo', 'public', 'favicon.svg'),
       new RegExp(`fill:${fresh.light.background}`),
     );
-    // An app from before the UI kit imports its theme in src/main.tsx, with
-    // its --sempods-* tokens.
+    // An app from before the UI kit declares no kit and imports its theme in
+    // src/main.tsx, with its --sempods-* tokens.
+    const manifest = join(root, 'apps', 'demo', 'package.json');
+    const { [UI_KIT]: kit, ...dependencies } = readJson(manifest).dependencies;
+    assert.ok(kit);
+    writeJson(manifest, { ...readJson(manifest), dependencies });
     writeFileSync(css, "@import 'tailwindcss';\n");
     const main = join(root, 'apps', 'demo', 'src', 'main.tsx');
     writeFileSync(main, "import './themes/old.css';\n");

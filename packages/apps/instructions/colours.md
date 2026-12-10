@@ -24,6 +24,23 @@ independent: the starter uses `data-actions="inverted"` and
 `data-secondary="text"` on `<html>`. Apps can choose the other documented
 button variants without replacing colours.
 
+## Roles the tooling reads
+
+The tooling reads four roles from the theme file. Write each of them as
+`light-dark(#light, #dark)` with six-digit hex colours, also in a theme for
+one colour scheme only: `--primary: light-dark(#1957ed, #1957ed)`.
+
+| Role | Read by | Without it |
+| --- | --- | --- |
+| `--background` | `pnpm run regenerate`: page and manifest colours | `regenerate` stops |
+| `--foreground` | `pnpm run regenerate`: startup splash text | `regenerate` stops |
+| `--primary` | `pnpm run regenerate`: manifest `theme_color`; `pnpm run icon`: monogram | `regenerate` stops |
+| `--primary-foreground` | `pnpm run icon`: monogram letter | `check` reports it while the app has no `icon.svg` |
+
+`pnpm run check` names the theme file and the role when one is missing or in
+another form. `pnpm run check:theme <id>` checks the contrast of all roles
+in a browser.
+
 ## Page, installed app and catalog
 
 | Surface | Source |

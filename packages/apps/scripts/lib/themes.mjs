@@ -3,9 +3,10 @@
 // in light and dark mode. An app imports one of them in its src/index.css;
 // its icon takes that theme's primary colour.
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { ifPresent } from './json.mjs';
+import { basename, join } from 'node:path';
+import { ifPresent, readJson } from './json.mjs';
 import { SKELETON } from './paths.mjs';
+import { UI_KIT } from './sdk.mjs';
 
 export const DEFAULT_THEME = 'sage';
 const THEMES_DIR = join('src', 'themes');
@@ -93,14 +94,61 @@ export const PLAIN_COLOURS = {
   darkText: '#e5ede8',
 };
 
+// The roles of the theme contract the tooling reads: the generated page and
+// manifest take the background, the foreground and the primary; the monogram
+// pnpm run icon draws takes the primary and the primary foreground.
+export const PAGE_ROLES = ['background', 'foreground', 'primary'];
+export const MONOGRAM_ROLES = ['primary', 'primary-foreground'];
+const CONTRACT_FORM = 'light-dark(#light, #dark) with six-digit hex colours';
+
+/** The value a theme gives a custom property, or undefined. */
+function declaredValue(css, property) {
+  return css
+    .match(new RegExp(`(?:^|[\\s;{])--${property}:\\s*([^;}]*)`, 'i'))?.[1]
+    .trim();
+}
+
+/** Whether an app follows the UI kit's theme contract: it declares the kit. */
+function onThemeContract(appDir) {
+  const pkg = ifPresent(() => readJson(join(appDir, 'package.json')));
+  return pkg?.dependencies?.[UI_KIT] !== undefined;
+}
+
+/**
+ * The roles the tooling cannot read from the theme an app imports, one
+ * sentence each that names the theme file and the property: a role the theme
+ * lacks or writes in another form than light-dark(#light, #dark). Only an app
+ * on the UI kit's theme contract is checked, and only when the theme file it
+ * imports exists; without one the plain colours apply.
+ */
+export function themeProblems(appDir, roles = PAGE_ROLES) {
+  if (!onThemeContract(appDir)) return [];
+  const theme = appTheme(appDir);
+  const css = theme && ifPresent(() => themeCss(appDir, theme));
+  if (css === undefined) return [];
+  const file = `apps/${basename(appDir)}/src/themes/${theme}.css`;
+  return roles.flatMap((role) => {
+    if (tokenColours(css, role)) return [];
+    const value = declaredValue(css, role);
+    return [
+      value === undefined
+        ? `${file} sets no --${role}; add it as ${CONTRACT_FORM}`
+        : `${file} sets --${role} to ${value}; write it as ${CONTRACT_FORM}, for a light-only theme the light colour twice`,
+    ];
+  });
+}
+
 /**
  * The colours of the theme the app imports, before its stylesheet loads: the
  * light background of the theme for the web app manifest's launch screen and
  * the light primary as a stable brand colour for installed chrome (widely
  * supported manifest colours are static), and the light and dark background
  * and text for the page's theme-color meta elements and its startup splash.
+ * Throws when an app on the theme contract imports a theme without them.
  */
 export function manifestColours(appDir) {
+  const problems = themeProblems(appDir);
+  if (problems.length > 0) throw new Error(problems.join('\n'));
   const theme = appTheme(appDir);
   const css = theme && ifPresent(() => themeCss(appDir, theme));
   const background = css && tokenColours(css, 'background');
