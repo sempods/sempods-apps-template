@@ -845,9 +845,9 @@ async function examplesCheck(repo) {
  * write moves the row to Done, after a short exit that a list read does not
  * end early (at once with reduced motion); a refused or unconfirmed write
  * drops the tick and shows its notice; rows tick side by side, back and
- * forth; focus moves on from a leaving row, or stays with it when it is
- * alone in the list; and a tick of an earlier target
- * or an unmounted screen ends without effect.
+ * forth; focus moves on from a leaving row, past boxes that are still
+ * saving, or stays with it when no usable box is left; and a tick of an
+ * earlier target or an unmounted screen ends without effect.
  */
 async function tickCheck(page, where, reduced) {
   const long = 'Vorratspackung'.repeat(4);
@@ -855,7 +855,7 @@ async function tickCheck(page, where, reduced) {
   const press = (name) => row(name).locator('[data-slot="checkbox"]').click();
   // Items by name, as the rows show them before the screen unmounts.
   const iris = {};
-  for (const name of ['Bread', long]) iris[name] = await row(name).getAttribute('data-item');
+  for (const name of ['Bread', 'Milk', long]) iris[name] = await row(name).getAttribute('data-item');
   const answer = (name, outcome) =>
     page.evaluate(([iri, outcome]) => window.sdkCheck.answer(iri, outcome), [iris[name], outcome]);
   const refresh = () => page.evaluate(() => window.sdkCheck.refresh());
@@ -948,6 +948,24 @@ async function tickCheck(page, where, reduced) {
   await expect('Bread', { group: 1, leaving: false, ticked: true }, 'the last open row');
   if (!(await row('Milk').getByRole('checkbox').evaluate((input) => input === document.activeElement)))
     throw new Error(`${where}: the focus did not move on from the last open row`);
+  // Two writes at once (#208): the focused row leaves, and the focus skips
+  // the other row's box, which is still saving; with no usable box left,
+  // the row takes it back in its new group, on its link.
+  await refresh();
+  await press('Bread');
+  await row('Milk').getByRole('checkbox').focus();
+  await page.keyboard.press('Space');
+  await expect('Milk', { group: 1, ticked: false, saving: 'Saving: Milk' }, 'beside another pending tick');
+  await expect('Bread', { group: 1, ticked: false, saving: 'Saving: Bread' }, 'pending beside the focused tick');
+  await answer('Milk', { kind: 'saved' });
+  await settled();
+  await expect('Milk', { group: 0, leaving: false, ticked: false }, 'saved beside a pending tick');
+  if (await row('Bread').getByRole('checkbox').evaluate((input) => input === document.activeElement))
+    throw new Error(`${where}: the focus moved to a checkbox that is still saving`);
+  if (!(await row('Milk').getByRole('link').evaluate((link) => link === document.activeElement)))
+    throw new Error(`${where}: the row lost the focus beside a pending tick`);
+  await answer('Bread', { kind: 'not-saved', reason: 'refused', problem: { kind: 'refused', status: 403 } });
+  await expect('Bread', { group: 1, ticked: true, saving: '' }, 'refused beside the moved row');
   // Alone in the list, the row takes the focus back in its new group: on
   // its link while its checkbox waits for the list to read it again.
   await refresh();

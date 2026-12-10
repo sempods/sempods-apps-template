@@ -56,6 +56,12 @@ and adds the order for an address on the owner's own domain with DNS at
 another provider: CNAME, first published deploy, badge off, domain in
 Netlify, certificate, HTTPS redirect, then sign-in.
 
+When a row of the list example leaves after a confirmed write, its focus
+skips checkboxes whose own tick is still saving. With no usable checkbox
+left, the row takes the focus back in its new group; the app workflow
+says so. The self-test ticks two rows at once and confirms only the
+focused one (#208).
+
 `pnpm-workspace.yaml` overrides `glob` to 14.0.9 for `workbox-build` only.
 The PWA build no longer pulls the deprecated glob 11 and minimatch 10, and
 Dependabot no longer reports their advisories (GHSA-3g3m-2fjr-6pw4,
@@ -137,6 +143,13 @@ post-build favicon injection once the generated icon is in use.
 A site whose host builds were paused, or replaced by a placeholder deploy,
 because `build-site` stopped without apps can build again: resume the
 builds and remove the placeholder.
+
+An app with a copy of the list example's `useTicks` adds
+`:not([aria-readonly="true"])` to the checkbox selector of its focus search
+after a confirmed write, as `src/examples/ListScreen.tsx` in the skeleton
+does, so the focus skips a box that is still saving. Check it by keyboard:
+tick two rows, focus the first and let only its write complete; the focus
+does not land on the second row's box.
 
 ## 0.11.0
 
