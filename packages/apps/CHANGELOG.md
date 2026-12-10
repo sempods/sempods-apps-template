@@ -62,6 +62,12 @@ left, the row takes the focus back in its new group; the app workflow
 says so. The self-test ticks two rows at once and confirms only the
 focused one (#208).
 
+`check --standalone` carries the patch files that `patchedDependencies` in
+`pnpm-workspace.yaml` names into each app's temporary copy, wherever they
+lie in the repository, so its install no longer fails with
+`ERR_PNPM_PATCH_NOT_FOUND`. A patch file that is missing or outside the
+repository is named before the install (#222).
+
 `pnpm-workspace.yaml` overrides `glob` to 14.0.9 for `workbox-build` only.
 The PWA build no longer pulls the deprecated glob 11 and minimatch 10, and
 Dependabot no longer reports their advisories (GHSA-3g3m-2fjr-6pw4,
@@ -92,6 +98,10 @@ with the compact review and Back and Forward between screens. The guide's
 other steps (`retry`, keyed loads, removing own reloads after a grant
 change) only simplify app code; offer them when next changing the app, as
 `presentation="plain"` for an editor in a `ScreenDialog`.
+
+A repository that patched `@sempods/apps` so that its standalone copies get
+the workspace's patch files removes that patch and its
+`patchedDependencies` entry: `check --standalone` now copies them.
 
 An app that uses `src/examples/SourceBadge.tsx` from 0.11.0 keeps working.
 When next changing it, replace `useSources` with `useContextSources` and the

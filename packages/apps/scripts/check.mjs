@@ -7,15 +7,17 @@
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
 } from 'node:fs';
 import { builtinModules, createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import semver from 'semver';
@@ -216,25 +218,81 @@ function hasDataContract(root, id) {
   }
 }
 
+/**
+ * Patch files the workspace's patchedDependencies name, as paths relative to
+ * the repository root. pnpm resolves them, so a patch in any directory
+ * counts, not only in pnpm's default patches/.
+ */
+export function workspacePatches(root) {
+  const args = ['config', 'get', 'patchedDependencies', '--json'];
+  const result = pnpm(args, { cwd: root, stdio: 'pipe', encoding: 'utf8' });
+  if (result.status !== 0)
+    throw new Error(`pnpm ${args.join(' ')} failed: ${result.stderr.trim()}`);
+  // pnpm prints nothing when the workspace patches no dependency.
+  const patched = result.stdout.trim() ? JSON.parse(result.stdout) : {};
+  // pnpm prints absolute paths below the real path of the workspace.
+  const real = realpathSync(root);
+  return Object.entries(patched).map(([dependency, path]) => ({
+    dependency,
+    path: relative(real, resolve(real, path)),
+  }));
+}
+
+/**
+ * Copies an app with the workspace settings and the patch files they name
+ * into `work`, without node_modules and build output. Returns the problems
+ * that keep the copy from installing.
+ */
+export function standaloneCopy(root, id, work, packageManager) {
+  cpSync(join(root, 'apps', id), work, {
+    recursive: true,
+    filter: (src) =>
+      !/[\\/](node_modules|dist)([\\/]|$)/.test(src.slice(root.length)),
+  });
+  // The workspace settings (no install scripts, Node version, overrides,
+  // patches) apply here too; its package pattern matches nothing in the copy.
+  cpSync(join(root, 'pnpm-workspace.yaml'), join(work, 'pnpm-workspace.yaml'));
+  // A patch keeps its path relative to pnpm-workspace.yaml, so the copied
+  // settings name it as they do in the workspace.
+  const problems = [];
+  let patches = [];
+  try {
+    patches = workspacePatches(root);
+  } catch (error) {
+    problems.push(error.message);
+  }
+  for (const { dependency, path } of patches) {
+    const where = `pnpm-workspace.yaml: patchedDependencies names ${path.replaceAll('\\', '/')} for ${dependency}`;
+    if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path))
+      problems.push(
+        `${where}, which lies outside the repository; move the patch into it, for example to patches/`,
+      );
+    else if (!existsSync(join(root, path)))
+      problems.push(
+        `${where}, which does not exist; restore it, or remove the entry with pnpm patch-remove ${dependency}`,
+      );
+    else {
+      mkdirSync(dirname(join(work, path)), { recursive: true });
+      cpSync(join(root, path), join(work, path));
+    }
+  }
+  // The copy installs with the root's pinned pnpm, not whichever pnpm or
+  // Corepack default would serve a manifest without packageManager.
+  const manifest = readJson(join(work, 'package.json'));
+  manifest.packageManager = packageManager;
+  writeJson(join(work, 'package.json'), manifest);
+  return problems;
+}
+
 function standalone(root, id, packageManager) {
   const work = mkdtempSync(join(tmpdir(), `sempods-${id}-`));
   try {
-    cpSync(join(root, 'apps', id), work, {
-      recursive: true,
-      filter: (src) =>
-        !/[\\/](node_modules|dist)([\\/]|$)/.test(src.slice(root.length)),
-    });
-    // The workspace settings (no install scripts, Node version, overrides)
-    // apply here too; its package pattern matches nothing in the copy.
-    cpSync(join(root, 'pnpm-workspace.yaml'), join(work, 'pnpm-workspace.yaml'));
-    // The copy installs with the root's pinned pnpm, not whichever pnpm or
-    // Corepack default would serve a manifest without packageManager.
-    const manifest = readJson(join(work, 'package.json'));
-    manifest.packageManager = packageManager;
-    writeJson(join(work, 'package.json'), manifest);
+    const problems = standaloneCopy(root, id, work, packageManager);
+    for (const problem of problems) console.error(`✗ ${problem}`);
     // Installs, lints, builds and tests without the workspace, so a package that
     // only another app or the root tooling provides fails here.
     return (
+      problems.length === 0 &&
       run(INSTALL, work) &&
       run(['run', 'lint'], work) &&
       run(['run', 'build'], work) &&

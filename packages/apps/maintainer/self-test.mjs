@@ -3,7 +3,7 @@
 // @sempods/apps and @sempods/create-apps, check what the tarball contains,
 // create a repository with the creator, install the tooling from its tarball,
 // then create an app, refuse a rerun, check it including a standalone
-// install/build, check its theme in a browser (and a broken one), render its
+// install/build with a dependency patch, check its theme in a browser (and a broken one), render its
 // example screens with synthetic rows in a browser, regenerate,
 // configure a site, build it and assert the profile each build mode selects. Finally an update: the owner customizes the
 // repository, a later version changes the starter, and migrate applies it
@@ -146,6 +146,48 @@ function writeOverrides(repo, overrides) {
         .map(([name, path]) => `  '${name}': ${JSON.stringify(path)}\n`)
         .join(''),
   );
+}
+
+// A dependency patch the workspace names reaches the standalone copy, which
+// pnpm would refuse to install without the patch file. The patch lies outside
+// pnpm's default patches/ directory.
+function patchedStandaloneCheck(repo) {
+  const workspace = join(repo, 'pnpm-workspace.yaml');
+  const settings = readFileSync(workspace, 'utf8');
+  const patches = join(repo, 'owner-patches');
+  mkdirSync(patches);
+  writeFileSync(
+    join(patches, 'lucide-react.patch'),
+    [
+      'diff --git a/self-test-patch.txt b/self-test-patch.txt',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/self-test-patch.txt',
+      '@@ -0,0 +1 @@',
+      '+Applied by the self-test.',
+      '',
+    ].join('\n'),
+  );
+  // Before the self-test's overrides, which writeOverrides keeps last.
+  writeFileSync(
+    workspace,
+    `patchedDependencies:\n  lucide-react: owner-patches/lucide-react.patch\n\n${settings}`,
+  );
+  try {
+    run('pnpm', [...INSTALL], repo);
+    if (
+      !existsSync(
+        join(repo, 'apps', FIXTURE, 'node_modules', 'lucide-react', 'self-test-patch.txt'),
+      )
+    )
+      throw new Error('the workspace install did not apply the patch');
+    pnpmRun(repo, 'check', '--standalone', FIXTURE);
+  } finally {
+    writeFileSync(workspace, settings);
+    rmSync(patches, { recursive: true, force: true });
+    run('pnpm', [...INSTALL], repo);
+  }
+  console.log('✓ standalone check carries the workspace patch files');
 }
 
 function pack(dir, out) {
@@ -1379,7 +1421,7 @@ try {
   if (rerun.status === 0) throw new Error('a rerun of new-app must be refused');
   if (readFileSync(join(repo, 'apps.json'), 'utf8') !== before)
     throw new Error('a refused rerun changed apps.json');
-  pnpmRun(repo, 'check', '--standalone', FIXTURE);
+  patchedStandaloneCheck(repo);
   writeFileSync(appSource, overviewSource);
   themeCheck(repo);
   ownerIcon(repo);
