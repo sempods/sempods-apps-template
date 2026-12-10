@@ -510,7 +510,9 @@ Never edit anything under `node_modules`.
   other rows stay usable. Only `saved` lets the row leave its group or view,
   after a short collapse (180 ms, none with reduced motion) that a list
   read does not end early; group or filter by the tick while it is shown,
-  so an empty state appears once the row is gone. Any other outcome drops
+  so an empty state appears once the row is gone. Focus in a leaving row
+  moves on to the next box that is not saving (read-only), or back to the
+  row in its new group when there is none. Any other outcome drops
   the tick and leaves the row's `UpdateNotice`. Keep ticks presentation
   only, per target and screen: the SDK's data stays the confirmed state,
   and nothing is retried or kept as data.
