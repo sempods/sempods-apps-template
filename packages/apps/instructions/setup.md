@@ -19,11 +19,8 @@ file or anything under `node_modules`.
 
 ## Choose the first interaction
 
-Use the request and recorded answers. Ask only for missing information needed
-for the first useful interaction. Before generating the app, follow the
-[planning steps](app-workflow.md#start-a-new-app-with-a-short-design-conversation):
-purpose, who maintains the records, personal or shared data, existing records
-to reuse, and where reads and changes belong. Propose fitting visual defaults.
+Use the request and setup record for the
+[design conversation](app-workflow.md#start-a-new-app-with-a-short-design-conversation).
 Apps follow the browser's language, German or English (otherwise English),
 and carry their texts in both. Record the owner's language for writing them. Fix one language
 (`--language de` or `en`) only when the owner asks for it. If the owner's
@@ -32,15 +29,8 @@ owner. Choose a short app ID from the idea, such as `konsum`, and tell the
 owner; the generator validates allowed IDs and reserved names. Record choices
 and progress as they become known.
 
-The owner's name, a GitHub review identity and the version PR choice are not
-needed to try an app. Do not ask for them before the first local interaction.
-If existing data matters, offer the workflow's
-[optional MCP inspection](app-workflow.md#optionally-inspect-existing-data-through-mcp)
-within the owner's agreed read scope. Without a Pod, a sign-in app shows
-only its sign-in screen. You can build a separate local preview with
-synthetic records to try the layout. Record Pod testing as pending. For app trials,
-use the owner's full test Pod URL and dedicated contexts (one per context
-the app's shape uses), with synthetic data.
+Leave the owner's name, GitHub review identity and version PR choice until
+after the first local interaction.
 
 ## Create the first app and open it
 
@@ -69,14 +59,10 @@ that step and explain the mismatch. Never delete the folder, rewrite the
 manifest or choose another ID silently to make setup pass. A failed command
 leaves setup in progress; diagnose it before proceeding.
 
-Continue with the [app workflow](app-workflow.md) for the first useful
-interaction. Once the app starts, ask once whether they have a test Pod for
-trying it with data, unless the setup record answers that. Open a public
-reader anonymously. For a private app the owner signs in in the browser and
-shares their test contexts on the Pod's consent page. With MCP, follow
-[Develop in a test context](assistant-maintained.md#develop-in-a-test-context).
-Otherwise record any outstanding Pod testing. Run `pnpm run check` in
-another terminal and report its result.
+Once the app opens, use the test Pod in the setup record or
+ask whether the owner has one. Follow [Try it and recover deliberately](app-workflow.md#try-it-and-recover-deliberately)
+and run `pnpm run check` in another terminal. Without a Pod, a sign-in app
+shows only its sign-in screen. You can build a separate preview for the owner.
 
 ## Choose repository preferences (optional)
 
@@ -116,16 +102,12 @@ a token; never ask for one.
 
 ## Finish setup
 
-Run `pnpm run check` again. Mark setup **done** only when the chosen app starts
-at its assigned URL, its first useful interaction is available, local checks
-pass and the owner has seen the screen and given a verdict (or, without a test
-Pod, the sign-in screen or a local preview you built, with Pod access
-recorded as pending). Deferred review
-identity or version PRs do not block completion; keep their status visible in
-the setup record. Record command results and
-remaining gaps separately: no Pod, incomplete login or untested installed-PWA
-behavior are not successful interoperability evidence. If setup is already
-done, reopen the recorded app and follow its notes; do not recreate it.
+Run `pnpm run check` again. Mark setup **done** when the app starts at its
+assigned URL, its first interaction is built, checks pass and the owner has
+given a verdict on the screen they saw. Record whether they saw the live app,
+sign-in screen or a local preview. Include outstanding Pod, login or installed-PWA
+checks and deferred repository preferences in the setup record. For completed
+setup, reopen the recorded app and follow its notes.
 
 SDK updates use the [app workflow](app-workflow.md#update-the-sdk). Tooling
 updates follow the [update skill](../skills/update/SKILL.md) when the owner

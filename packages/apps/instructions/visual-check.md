@@ -20,9 +20,8 @@ images, opacity and interaction states need the screenshots below.
 
 ## Look at the real states
 
-Open the app in a browser you can control with the test context readable
-as its audience will see it. Use a fresh anonymous session for a public
-reader. Take screenshots:
+Open the app as its audience would, in a fresh anonymous session for a
+public reader or signed in to the test context. Capture each of these states.
 
 - at 375px wide and at desktop width;
 - in light and in dark mode;
@@ -31,14 +30,10 @@ reader. Take screenshots:
   choose) with long names, an open item or dialog, and a notice (for example
   after a refused change or with read-only access).
 
-The many items may come from a local preview with synthetic data instead of
-the test context: it shows layout, search and Back at that size, while
-sign-in, reads, writes and access need the test context. Without a Pod, a
-sign-in app shows only its sign-in screen. You can build a separate local
-preview to check the layout. Record which Pod states still need testing.
-Without a browser tool, or
-without a test context, say which states you could not see; do not describe
-them as checked.
+Without a Pod, a sign-in app shows only its sign-in screen. You can build a
+[local preview](app-workflow.md#try-it-and-recover-deliberately) to check
+layout, search and Back with many synthetic records. Record which states
+you saw and which still need a browser or a real Pod.
 
 ## Checklist
 

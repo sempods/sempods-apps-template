@@ -12,26 +12,15 @@ pnpm with npm. `package.json` names the exact pnpm version, and pnpm switches
 to it by itself.
 
 [Open this repository in your assistant and paste the starter prompt](../README.md#start-with-your-idea).
-Describe one thing you want to do: “Add something to my shopping list.” Your
-assistant sets up the app and gives you a local link to open.
-It chooses the technical details and proposes a fitting look. It asks a few
-short questions about what the app is for, whether people use their own data
-or work on the same data, who maintains it, where new entries go and whether
-each area is a separate list. You can describe these choices as lists or
-shared areas in your own words.
-Review rules and automatic updates can wait until you have tried the first
-version.
+Describe one thing you want to do, such as “Add something to my shopping
+list” or “Let me tell you to publish an article that visitors can read.”
+Your assistant asks who shares the records and how you want to change them,
+suggests a screen and gives you a local link to try. If you publish by
+talking to your assistant, visitors can open a public reader without signing in.
 
-Already have data for this app? If you want, connect your Pod to the assistant
-through MCP, its connection to external tools and data. Agree which data it
-may inspect so it can make the app fit your existing tasks, contacts or events.
-This optional look only reads; it does not change your records. You can also
-provide a made-up example or start without it.
-
-You can also say “I want to tell my assistant to publish articles and let
-visitors read them here.” Your assistant builds a reader and includes a
-guide for adding, changing and withdrawing articles through MCP. Visitors
-can open a public collection without signing in.
+Already have records? You can let the assistant read an agreed part of your
+Pod through MCP, its connection to external tools and data. A made-up example
+also works. Review rules and automatic updates can wait.
 
 ## Change
 
@@ -41,15 +30,15 @@ Your existing apps stay in the same repository.
 
 ## Try
 
-Try a public reader in a fresh browser session. For an app that needs
-sign-in, sign in on the Pod's page and share test areas with made-up data.
-If the app edits those records, try a save. When several areas allow
-changes, choose where to save in the form. Ask your assistant to check a
-reload, and to tell you what it has not tested. Never paste passwords or tokens
-into chat. If you connect a dedicated test area to your assistant, it can
-add examples, check what the reader shows and clean them up. Without a Pod,
-an app that needs sign-in shows only its sign-in screen. Your assistant can
-build a separate local preview with made-up records so you can try the layout.
+Try a public reader in a fresh browser session. If the app needs sign-in,
+use the Pod's own page and share a test area with made-up records. Keep
+passwords and tokens there. In an editor, save an entry and reload. If more
+than one area allows changes, choose where to save in the form. If you connect
+a dedicated test area to your assistant for writing, ask it to change a test
+entry, check it in the reader and clean up afterwards.
+
+Without a Pod, a sign-in app shows only its sign-in screen. Your assistant
+can build a separate local preview so you can try the layout.
 
 Before your assistant hands over a screen, it shows you a screenshot from a
 phone-sized window and asks what you think. Say what you like and what feels
