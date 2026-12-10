@@ -5,8 +5,7 @@ import {
   useDraftGuard,
   useMessages,
   useSdkLocale,
-  type PodContextChoice,
-  type PodContextGroup,
+  type ContextSource,
 } from '@sempods/app-sdk/react';
 import {
   ActionButton,
@@ -19,17 +18,24 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SourceBadge,
 } from '@sempods/app-ui';
-import { SourceBadge } from './SourceBadge.tsx';
 import { note } from './note.ts';
 import { app } from './sempods.generated.ts';
 import { texts } from './texts.ts';
 
-export function NewNote({ pod }: { readonly pod: PodContextGroup }) {
+/** `sources`: the active Pod's contexts from the overview's `useContextSources`. */
+export function NewNote({
+  podUrl,
+  sources,
+}: {
+  readonly podUrl: string;
+  readonly sources: readonly ContextSource[];
+}) {
   const t = useMessages(texts);
-  const key = `${app.id}:save-in:${pod.podUrl}`;
+  const key = `${app.id}:save-in:${podUrl}`;
   const lastUsed = useRef<string | null>(null);
-  const writable = pod.choices.filter((choice) => choice.writable);
+  const writable = sources.filter((source) => source.writable);
   const [form, setForm] = useState<{ context: string; open: boolean } | null>(
     null,
   );
@@ -48,7 +54,7 @@ export function NewNote({ pod }: { readonly pod: PodContextGroup }) {
       /* Storage is optional. */
     }
     const destination =
-      writable.find((choice) => choice.iri === preferred) ?? writable[0];
+      writable.find((source) => source.iri === preferred) ?? writable[0];
     if (destination) setForm({ context: destination.iri, open: true });
   }
 
@@ -60,7 +66,7 @@ export function NewNote({ pod }: { readonly pod: PodContextGroup }) {
           open={form.open}
           context={form.context}
           writable={writable}
-          showSource={pod.choices.length > 1}
+          showSource={sources.length > 1}
           choose={(context) => setForm({ context, open: true })}
           close={(keepDraft) =>
             setForm(keepDraft ? { ...form, open: false } : null)
@@ -91,7 +97,7 @@ function NewNoteDialog({
 }: {
   readonly open: boolean;
   readonly context: string;
-  readonly writable: readonly PodContextChoice[];
+  readonly writable: readonly ContextSource[];
   readonly showSource: boolean;
   readonly choose: (context: string) => void;
   readonly close: (keepDraft: boolean) => void;
@@ -99,7 +105,7 @@ function NewNoteDialog({
 }) {
   const t = useMessages(texts);
   const { messages } = useSdkLocale();
-  const destination = writable.find((choice) => choice.iri === context);
+  const destination = writable.find((source) => source.iri === context);
   const creation = useCreation(note, {
     context,
     collection: 'notes',
@@ -162,11 +168,13 @@ function NewNoteDialog({
                 }
               }}
             >
-              <SelectTrigger>
+              {/* The kit's destination control: the trigger grows and the
+                  options wrap, so a long name stays whole at 375px. */}
+              <SelectTrigger className="whitespace-normal data-[size=default]:h-auto *:data-[slot=select-value]:line-clamp-none">
                 <SelectValue>
                   {() =>
                     destination ? (
-                      <SourceBadge choice={destination} />
+                      <SourceBadge source={destination} />
                     ) : (
                       t.saveIn
                     )
@@ -174,9 +182,14 @@ function NewNoteDialog({
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {writable.map((choice) => (
-                  <SelectItem key={choice.iri} id={choice.iri}>
-                    {choice.label}
+                {writable.map((source) => (
+                  <SelectItem
+                    key={source.iri}
+                    id={source.iri}
+                    textValue={source.text}
+                    className="*:first:min-w-0 *:first:shrink *:first:whitespace-normal *:first:wrap-anywhere"
+                  >
+                    {source.text}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -186,7 +199,7 @@ function NewNoteDialog({
           showSource &&
           destination && (
             <div>
-              {t.saveIn} <SourceBadge choice={destination} />
+              {t.saveIn} <SourceBadge source={destination} />
             </div>
           )
         )}

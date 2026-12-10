@@ -261,6 +261,9 @@ function EntryDialog({
       ) : (
         <ResourceEditor
           editor={editor}
+          // Unframed: the dialog frames it, and its actions become the
+          // dialog's footer, which stays while the fields scroll.
+          presentation="plain"
           quiet
           onClose={() => void requestClose()}
           labels={{ name: texts.name, day: texts.day }}
