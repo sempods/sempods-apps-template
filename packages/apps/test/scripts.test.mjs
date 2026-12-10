@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
@@ -46,6 +46,7 @@ import {
 import { SKELETON, TOOLING } from '../scripts/lib/paths.mjs';
 import {
   importedPackages,
+  lintExtends,
   standaloneCopy,
   staticProblems,
   workspacePatches,
@@ -1308,32 +1309,35 @@ describe('standalone copy', () => {
     patch('tooling/fixes/tool.patch');
     patch('apps/demo/patches/lucide.patch');
     patch('patches/unused.patch');
-    assert.deepEqual(standaloneCopy(root, 'demo', work, PM), []);
+    const { dir, problems } = standaloneCopy(root, 'demo', work, PM);
+    assert.deepEqual(problems, []);
+    assert.equal(dir, join(work, 'apps', 'demo'));
     for (const path of [
       'patches/is-number@7.0.0.patch',
       'tooling/fixes/tool.patch',
       'apps/demo/patches/lucide.patch',
     ])
       assert.equal(
-        readFileSync(join(work, path), 'utf8'),
+        readFileSync(join(dir, path), 'utf8'),
         `patch of ${path}\n`,
         path,
       );
     // Only what the settings name: the copy stays the app on its own.
-    assert.equal(existsSync(join(work, 'patches', 'unused.patch')), false);
+    assert.equal(existsSync(join(dir, 'patches', 'unused.patch')), false);
     assert.equal(existsSync(join(work, 'apps.json')), false);
+    assert.equal(existsSync(join(work, 'package.json')), false);
     // pnpm in the copy finds every patch the copied settings name.
     assert.deepEqual(
-      workspacePatches(work).map(({ path }) => existsSync(join(work, path))),
+      workspacePatches(dir).map(({ path }) => existsSync(join(dir, path))),
       [true, true, true],
     );
-    assert.equal(readJson(join(work, 'package.json')).packageManager, PM);
+    assert.equal(readJson(join(dir, 'package.json')).packageManager, PM);
   });
 
   it('copies no patches when the workspace patches nothing', () => {
     workspace();
-    assert.deepEqual(standaloneCopy(root, 'demo', work, PM), []);
-    assert.equal(existsSync(join(work, 'patches')), false);
+    assert.deepEqual(standaloneCopy(root, 'demo', work, PM).problems, []);
+    assert.equal(existsSync(join(work, 'apps', 'demo', 'patches')), false);
   });
 
   it('names a patch file that is missing or outside the repository', () => {
@@ -1342,7 +1346,9 @@ describe('standalone copy', () => {
         '  is-number@7.0.0: patches/missing.patch\n' +
         '  semver: ../elsewhere/semver.patch\n',
     );
-    const problems = standaloneCopy(root, 'demo', work, PM).join('\n');
+    const problems = standaloneCopy(root, 'demo', work, PM).problems.join(
+      '\n',
+    );
     assert.match(
       problems,
       /pnpm-workspace\.yaml: patchedDependencies names patches\/missing\.patch for is-number@7\.0\.0, which does not exist; restore it, or remove the entry with pnpm patch-remove is-number@7\.0\.0/,
@@ -1350,6 +1356,80 @@ describe('standalone copy', () => {
     assert.match(
       problems,
       /names \.\.\/elsewhere\/semver\.patch for semver, which lies outside the repository/,
+    );
+  });
+
+  const lintConfig = (path, config) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), JSON.stringify(config));
+  };
+
+  it('carries the lint configs an app extends, at the same relative paths', () => {
+    workspace();
+    lintConfig('apps/demo/.oxlintrc.json', {
+      extends: ['../../oxlint.spark.json', './oxlint.local.json', 'some-package'],
+    });
+    lintConfig('apps/demo/oxlint.local.json', { rules: {} });
+    // Comments are allowed, and an extended file may extend further files,
+    // also back in a cycle.
+    mkdirSync(join(root, 'lint'));
+    writeFileSync(
+      join(root, 'oxlint.spark.json'),
+      '{\n  // Spark only.\n  "extends": ["lint/base.json"],\n  "rules": {},\n}\n',
+    );
+    lintConfig('lint/base.json', { extends: ['../oxlint.spark.json', 'nested/x.json'] });
+    lintConfig('lint/nested/x.json', { rules: {} });
+    // A nested config in a subdirectory of the app counts too.
+    lintConfig('apps/demo/src/legacy/.oxlintrc.json', {
+      extends: ['../../../../lint/legacy.json'],
+    });
+    lintConfig('lint/legacy.json', { rules: {} });
+    lintConfig('lint/unused.json', { rules: {} });
+
+    assert.deepEqual(
+      lintExtends(root, 'demo')
+        .map(({ path }) => path.replaceAll('\\', '/'))
+        .sort(),
+      [
+        'apps/demo/oxlint.local.json',
+        'lint/base.json',
+        'lint/legacy.json',
+        'lint/nested/x.json',
+        'oxlint.spark.json',
+      ],
+    );
+    const { dir, problems } = standaloneCopy(root, 'demo', work, PM);
+    assert.deepEqual(problems, []);
+    for (const [from, entry] of [
+      ['.oxlintrc.json', '../../oxlint.spark.json'],
+      ['src/legacy/.oxlintrc.json', '../../../../lint/legacy.json'],
+      ['../../oxlint.spark.json', 'lint/base.json'],
+      ['../../lint/base.json', 'nested/x.json'],
+    ])
+      assert.equal(
+        readFileSync(resolve(dir, from, '..', entry), 'utf8'),
+        readFileSync(resolve(root, 'apps', 'demo', from, '..', entry), 'utf8'),
+        `${from} extends ${entry}`,
+      );
+    assert.equal(existsSync(join(work, 'lint', 'unused.json')), false);
+  });
+
+  it('names a lint config the app extends that is missing or outside the repository', () => {
+    workspace();
+    lintConfig('apps/demo/.oxlintrc.json', {
+      extends: ['../../oxlint.spark.json', '../../../shared/oxlint.json'],
+    });
+    lintConfig('oxlint.spark.json', { extends: ['./lint/gone.json'] });
+    const problems = standaloneCopy(root, 'demo', work, PM).problems.join(
+      '\n',
+    );
+    assert.match(
+      problems,
+      /apps\/demo\/\.oxlintrc\.json extends \.\.\/\.\.\/\.\.\/shared\/oxlint\.json, which lies outside the repository; move it into the repository/,
+    );
+    assert.match(
+      problems,
+      /oxlint\.spark\.json extends \.\/lint\/gone\.json, which does not exist; restore it, or remove the entry from extends/,
     );
   });
 });

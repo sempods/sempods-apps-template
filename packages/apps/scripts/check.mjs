@@ -254,20 +254,101 @@ export function workspacePatches(root) {
   }));
 }
 
+const outsideRoot = (path) =>
+  path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path);
+
+const slashed = (path) => path.replaceAll('\\', '/');
+
+/** The `.oxlintrc.json` files of an app, nested ones included. */
+function oxlintConfigs(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory())
+      return SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')
+        ? []
+        : oxlintConfigs(path);
+    return entry.name === '.oxlintrc.json' ? [path] : [];
+  });
+}
+
 /**
- * Copies an app with the workspace settings and the patch files they name
- * into `work`, without node_modules and build output. Returns the problems
- * that keep the copy from installing.
+ * Files that an app's oxlint configs `extend`, directly or through another
+ * extended file, as paths relative to the repository root, each with the
+ * config that names it. oxlint resolves an entry relative to the config that
+ * names it. An entry that is not written as a path and names no file is a
+ * package, and a file below node_modules is installed: neither is carried.
+ */
+export function lintExtends(root, id) {
+  const files = new Map();
+  const seen = new Set();
+  const visit = (config) => {
+    if (seen.has(config)) return;
+    seen.add(config);
+    // The config's own lint run reports a file that cannot be parsed.
+    const text = readFileSync(config, 'utf8');
+    const { config: parsed } = scanner().parseConfigFileTextToJson(
+      config,
+      text,
+    );
+    const entries = Array.isArray(parsed?.extends) ? parsed.extends : [];
+    for (const entry of entries) {
+      if (typeof entry !== 'string') continue;
+      const target = resolve(dirname(config), entry);
+      const written = /^\.{1,2}([\\/]|$)/.test(entry) || isAbsolute(entry);
+      if (!written && !existsSync(target)) continue;
+      const path = relative(root, target);
+      if (/(^|[\\/])node_modules[\\/]/.test(path)) continue;
+      if (!files.has(path))
+        files.set(path, {
+          path,
+          where: `${slashed(relative(root, config))} extends ${entry}`,
+        });
+      if (!outsideRoot(path) && existsSync(target)) visit(target);
+    }
+  };
+  for (const config of oxlintConfigs(join(root, 'apps', id))) visit(config);
+  return [...files.values()];
+}
+
+/**
+ * Copies files, given relative to the repository root, to the same paths
+ * below `base`. Returns a problem for each file that is missing or lies
+ * outside the repository; `where` says who names it, `move` how to bring it
+ * into the repository and `restore` how to repair a missing one.
+ */
+function carry(root, base, files) {
+  const problems = [];
+  for (const { path, where, move, restore } of files) {
+    if (outsideRoot(path))
+      problems.push(`${where}, which lies outside the repository; ${move}`);
+    else if (!existsSync(join(root, path)))
+      problems.push(`${where}, which does not exist; ${restore}`);
+    else {
+      mkdirSync(dirname(join(base, path)), { recursive: true });
+      cpSync(join(root, path), join(base, path));
+    }
+  }
+  return problems;
+}
+
+/**
+ * Copies an app with the workspace settings, the patch files they name and
+ * the lint configs the app extends into `work`, without node_modules and
+ * build output. The app keeps its place below the repository root,
+ * `apps/<id>`, so a path that leaves it reaches the carried file. Returns
+ * the app's directory in the copy and the problems that keep the copy from
+ * installing or linting.
  */
 export function standaloneCopy(root, id, work, packageManager) {
-  cpSync(join(root, 'apps', id), work, {
+  const dir = join(work, 'apps', id);
+  cpSync(join(root, 'apps', id), dir, {
     recursive: true,
     filter: (src) =>
       !/[\\/](node_modules|dist)([\\/]|$)/.test(src.slice(root.length)),
   });
   // The workspace settings (no install scripts, Node version, overrides,
   // patches) apply here too; its package pattern matches nothing in the copy.
-  cpSync(join(root, 'pnpm-workspace.yaml'), join(work, 'pnpm-workspace.yaml'));
+  cpSync(join(root, 'pnpm-workspace.yaml'), join(dir, 'pnpm-workspace.yaml'));
   // A patch keeps its path relative to pnpm-workspace.yaml, so the copied
   // settings name it as they do in the workspace.
   const problems = [];
@@ -277,42 +358,51 @@ export function standaloneCopy(root, id, work, packageManager) {
   } catch (error) {
     problems.push(error.message);
   }
-  for (const { dependency, path } of patches) {
-    const where = `pnpm-workspace.yaml: patchedDependencies names ${path.replaceAll('\\', '/')} for ${dependency}`;
-    if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path))
-      problems.push(
-        `${where}, which lies outside the repository; move the patch into it, for example to patches/`,
-      );
-    else if (!existsSync(join(root, path)))
-      problems.push(
-        `${where}, which does not exist; restore it, or remove the entry with pnpm patch-remove ${dependency}`,
-      );
-    else {
-      mkdirSync(dirname(join(work, path)), { recursive: true });
-      cpSync(join(root, path), join(work, path));
-    }
-  }
+  problems.push(
+    ...carry(
+      root,
+      dir,
+      patches.map(({ dependency, path }) => ({
+        path,
+        where: `pnpm-workspace.yaml: patchedDependencies names ${slashed(path)} for ${dependency}`,
+        move: 'move the patch into it, for example to patches/',
+        restore: `restore it, or remove the entry with pnpm patch-remove ${dependency}`,
+      })),
+    ),
+  );
+  // A rule for all apps lives in a file each app's lint config extends.
+  problems.push(
+    ...carry(
+      root,
+      work,
+      lintExtends(root, id).map((file) => ({
+        ...file,
+        move: 'move it into the repository, for example to its root',
+        restore: 'restore it, or remove the entry from extends',
+      })),
+    ),
+  );
   // The copy installs with the root's pinned pnpm, not whichever pnpm or
   // Corepack default would serve a manifest without packageManager.
-  const manifest = readJson(join(work, 'package.json'));
+  const manifest = readJson(join(dir, 'package.json'));
   manifest.packageManager = packageManager;
-  writeJson(join(work, 'package.json'), manifest);
-  return problems;
+  writeJson(join(dir, 'package.json'), manifest);
+  return { dir, problems };
 }
 
 function standalone(root, id, packageManager) {
   const work = mkdtempSync(join(tmpdir(), `sempods-${id}-`));
   try {
-    const problems = standaloneCopy(root, id, work, packageManager);
+    const { dir, problems } = standaloneCopy(root, id, work, packageManager);
     for (const problem of problems) console.error(`✗ ${problem}`);
     // Installs, lints, builds and tests without the workspace, so a package that
     // only another app or the root tooling provides fails here.
     return (
       problems.length === 0 &&
-      run(INSTALL, work) &&
-      run(['run', 'lint'], work) &&
-      run(['run', 'build'], work) &&
-      run(['run', 'test'], work)
+      run(INSTALL, dir) &&
+      run(['run', 'lint'], dir) &&
+      run(['run', 'build'], dir) &&
+      run(['run', 'test'], dir)
     );
   } finally {
     rmSync(work, { recursive: true, force: true });

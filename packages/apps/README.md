@@ -32,9 +32,11 @@ Create a repository with `pnpm create @sempods/apps <directory>`
   `.sempods-migration/` for the assistant; `pnpm run migrate --done` then
   completes the migration. See the [update skill](skills/update/SKILL.md).
 - `pnpm run check` checks all apps; `--standalone all` also installs, lints,
-  builds and tests each app on its own, with the workspace settings and the
-  patch files their `patchedDependencies` name. It reports an SDK version
-  outside the range this package supports (its `peerDependencies`).
+  builds and tests each app on its own, with the workspace settings, the
+  patch files their `patchedDependencies` name and the files an app's
+  `.oxlintrc.json` extends, such as a root file with rules for all apps. It
+  reports an SDK version outside the range this package supports (its
+  `peerDependencies`).
 - `pnpm run check:content <shapes.ttl or URL> --pod <url> --context <iri>`
   checks one anonymously readable context against the reader's shapes.
   Use `--data <file.ttl or file.srj>` for local examples or an authorized

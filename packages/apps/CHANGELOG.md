@@ -68,6 +68,14 @@ lie in the repository, so its install no longer fails with
 `ERR_PNPM_PATCH_NOT_FOUND`. A patch file that is missing or outside the
 repository is named before the install (#222).
 
+A lint rule for all apps can live in one root file that each app's
+`.oxlintrc.json` extends. `check --standalone` copies the files an app's
+lint config extends, also through further `extends`, into the app's
+temporary copy at the same relative paths, so the rule applies there as in
+the workspace. The app sits at `apps/<id>` in that copy. An extended file
+that is missing or outside the repository is named before the install. The
+app workflow describes the pattern (#218).
+
 `pnpm-workspace.yaml` overrides `glob` to 14.0.9 for `workbox-build` only.
 The PWA build no longer pulls the deprecated glob 11 and minimatch 10, and
 Dependabot no longer reports their advisories (GHSA-3g3m-2fjr-6pw4,
@@ -138,6 +146,11 @@ set once.
 A repository that patched `@sempods/apps` so that its standalone copies get
 the workspace's patch files removes that patch and its
 `patchedDependencies` entry: `check --standalone` now copies them.
+
+A repository that runs a root lint config against its apps in a separate
+script and CI step, because `check --standalone` could not reach a file an
+app's `.oxlintrc.json` extends, can let each app's config extend it instead
+and drop the script and the step. Ask the owner first.
 
 If `regenerate`, `migrate` or `check` names a theme role, fix it in the
 named theme file as the [colour instructions](instructions/colours.md#roles-the-tooling-reads)

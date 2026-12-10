@@ -763,6 +763,14 @@ Follow the installed SDK's `local-testing.md`
 for Pod access and `migration.md` for recovery. For writes through MCP, use
 the [development context procedure](assistant-maintained.md#develop-in-a-test-context).
 
+A lint rule for all apps of the repository, such as a ban on raw controls in
+favour of a design system, goes in one root file, for example
+`oxlint.<name>.json`, that each app's `.oxlintrc.json` names under `extends`:
+`"extends": ["../../oxlint.<name>.json"]`. `pnpm run check` then applies it
+in the workspace and in the standalone check, which copies the files an
+app's lint config extends; keep them inside the repository. Add the entry to
+a new app's `.oxlintrc.json` too.
+
 Try the layout at the size the owner expects or the agreed inspection found.
 Include long names and text. If the size is unknown, try a demanding case,
 such as two thousand directory entries or thirty long case subjects, and
