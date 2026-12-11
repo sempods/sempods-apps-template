@@ -222,7 +222,7 @@ describe('overview page', () => {
       ['og:image:width', '1280'],
       ['og:image:height', '800'],
     ])
-      assert.match(head, new RegExp(`<meta property="${key}" content="${value.replace(/[.+?()[\]\\/]/g, '\\$&')}" />`), key);
+      assert.ok(head.includes(`<meta property="${key}" content="${value}" />`), key);
     assert.match(head, /<meta name="twitter:card" content="summary_large_image" \/>/);
     assert.match(head, /<meta name="description" content="Was fehlt\." \/>/);
     // Every screenshot shows, its label as alternative text per language.

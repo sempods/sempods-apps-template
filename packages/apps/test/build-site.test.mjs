@@ -656,8 +656,8 @@ describe('build-site', () => {
     buildSite(root, { build });
     const page = read('apps/konsum/index.html');
     const address = 'https://apps.example.org/apps/konsum/';
-    assert.match(page, new RegExp(`<link rel="canonical" href="${address}" />`));
-    assert.match(page, new RegExp(`<meta property="og:url" content="${address}" />`));
+    assert.ok(page.includes(`<link rel="canonical" href="${address}" />`));
+    assert.ok(page.includes(`<meta property="og:url" content="${address}" />`));
     assert.match(page, /data-url="https:\/\/apps\.example\.org\/apps\/konsum\/"/);
     assert.match(page, /<link rel="alternate" type="application\/ld\+json" href="\/konsum\/app\.jsonld" \/>/);
     assert.equal(page.match(/<h1\b/g).length, 1);
