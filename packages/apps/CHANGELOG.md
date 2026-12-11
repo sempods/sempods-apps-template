@@ -134,6 +134,15 @@ language may have a detail text in the other. The app workflow shows how to
 capture screenshots from the visual check; the publish guide says where they
 and the app's page appear, and what a store reads (#220).
 
+An app opened on another origin than its callback's, such as a host's
+default address (`<project>.pages.dev`, `<site>.netlify.app`) or a
+per-deploy address serving the same build, moves to the callback's origin
+with the same path, query and fragment. Before, it stopped with "Session
+storage could not be opened". New apps call `moveToCallbackOrigin` from
+`@sempods/apps/callback-origin` first in `src/main.tsx`. In local
+development and on the fixed preview address nothing changes. The publish
+guide says why a build works on one origin only (#215).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.
@@ -166,6 +175,20 @@ stays empty; the SDK does not support sign-in inside it. A repository that
 appends its own copies of these headers to `site-dist/_headers`, or sets
 them for the same paths in `netlify.toml`, removes them, so each header is
 set once.
+
+Offer each published app the move to its callback's origin, as new apps
+have it. In the app's `src/main.tsx`, import `moveToCallbackOrigin` from
+`@sempods/apps/callback-origin` and `runtimeOptions` from
+`./sempods.generated.ts`, move the file's other statements into
+`function start() { … }`, and call first:
+
+```ts
+if (!moveToCallbackOrigin(runtimeOptions)) start();
+```
+
+The skeleton's `src/main.tsx` shows the result. An app that already
+forwards to its callback's origin in `src/main.tsx` can replace its own code
+with this call.
 
 A repository that patched `@sempods/apps` so that its standalone copies get
 the workspace's patch files removes that patch and its

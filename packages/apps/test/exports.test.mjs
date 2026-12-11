@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
+import { siteIdentity } from '../scripts/lib/apps.mjs';
 import { TOOLING } from '../scripts/lib/paths.mjs';
 
 const manifest = JSON.parse(
@@ -11,7 +12,7 @@ const manifest = JSON.parse(
 
 describe('package exports', () => {
   it('ships each export with its types', () => {
-    for (const name of ['./vite', './browser-theme']) {
+    for (const name of ['./vite', './browser-theme', './callback-origin']) {
       const entry = manifest.exports[name];
       assert.ok(entry.types && entry.default, name);
       for (const file of [entry.types, entry.default])
@@ -25,9 +26,11 @@ describe('package exports', () => {
       assert.equal(manifest.peerDependenciesMeta[peer].optional, true, peer);
   });
 
-  it('keeps the browser export free of imports', () => {
-    const source = readFileSync(join(TOOLING, 'api/browser-theme.mjs'), 'utf8');
-    assert.doesNotMatch(source, /^\s*import\b|\bimport\(|\brequire\(/m);
+  it('keeps the browser exports free of imports', () => {
+    for (const file of ['browser-theme.mjs', 'callback-origin.mjs']) {
+      const source = readFileSync(join(TOOLING, 'api', file), 'utf8');
+      assert.doesNotMatch(source, /^\s*import\b|\bimport\(|\brequire\(/m, file);
+    }
   });
 });
 
@@ -120,5 +123,80 @@ describe('browser theme', () => {
     state.background = 'rgb(0, 0, 0)';
     change();
     assert.equal(metas[0].content, 'rgb(19, 27, 24)');
+  });
+});
+
+describe('callback origin', () => {
+  const app = { id: 'notes', path: '/notes/' };
+  const production = {
+    identity: { kind: 'did-web', ...siteIdentity('https://apps.example.org', app) },
+  };
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const fake = (href) => {
+    const url = new URL(href);
+    const replaced = [];
+    Object.defineProperty(globalThis, 'location', {
+      configurable: true,
+      value: {
+        origin: url.origin,
+        pathname: url.pathname,
+        search: url.search,
+        hash: url.hash,
+        replace: (to) => replaced.push(to),
+      },
+    });
+    return replaced;
+  };
+  afterEach(() => {
+    if (saved) Object.defineProperty(globalThis, 'location', saved);
+    else delete globalThis.location;
+  });
+
+  it('moves another origin to the callback origin with path, query and fragment', async () => {
+    const { moveToCallbackOrigin } = await import('@sempods/apps/callback-origin');
+    const replaced = fake('https://site.pages.dev/notes/tasks/a1?context=x#top');
+    assert.equal(moveToCallbackOrigin(production), true);
+    assert.deepEqual(replaced, [
+      'https://apps.example.org/notes/tasks/a1?context=x#top',
+    ]);
+  });
+
+  it('stays on the callback origin', async () => {
+    const { moveToCallbackOrigin } = await import('@sempods/apps/callback-origin');
+    const replaced = fake('https://apps.example.org/notes/?context=x');
+    assert.equal(moveToCallbackOrigin(production), false);
+    assert.deepEqual(replaced, []);
+  });
+
+  it('stays without an identity', async () => {
+    const { moveToCallbackOrigin } = await import('@sempods/apps/callback-origin');
+    const replaced = fake('https://apps.example.org/notes/');
+    assert.equal(moveToCallbackOrigin({}), false);
+    assert.equal(moveToCallbackOrigin({ signIn: 'none' }), false);
+    assert.deepEqual(replaced, []);
+  });
+
+  it('stays on the fixed preview address and in local development', async () => {
+    const { moveToCallbackOrigin } = await import('@sempods/apps/callback-origin');
+    const preview = {
+      identity: {
+        kind: 'did-web',
+        ...siteIdentity('https://preview--apps.example.org', app),
+      },
+    };
+    let replaced = fake('https://preview--apps.example.org/notes/');
+    assert.equal(moveToCallbackOrigin(preview), false);
+    // The generated local profile reads its callback from the page.
+    replaced = fake('http://localhost:5173/notes/');
+    const local = {
+      identity: {
+        kind: 'dynamic',
+        get redirectUri() {
+          return `${location.origin}/notes/callback`;
+        },
+      },
+    };
+    assert.equal(moveToCallbackOrigin(local), false);
+    assert.deepEqual(replaced, []);
   });
 });

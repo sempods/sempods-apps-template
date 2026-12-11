@@ -38,6 +38,10 @@
       "types": "./api/browser-theme.d.ts",
       "default": "./api/browser-theme.mjs"
     },
+    "./callback-origin": {
+      "types": "./api/callback-origin.d.ts",
+      "default": "./api/callback-origin.mjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [

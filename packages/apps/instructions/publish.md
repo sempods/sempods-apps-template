@@ -44,10 +44,11 @@ pnpm run build-site --profile preview  # the fixed preview address
 ```
 
 It builds every app into `site-dist/<id>/` with the published identity and
-writes the overview, each app's page `apps/<id>/index.html`, `did.json` per app (`/<id>/did.json`, needed by some
-Pods), the SDK's licence notices, `<id>/callback.html` for each callback,
-`<id>/<route>.html` for each route an app lists in `apps.json` (in subfolders
-for a route such as `tasks/add`), a top-level `404.html` for unknown paths,
+writes the overview, each app's page `apps/<id>/index.html`, `did.json` per
+app (`/<id>/did.json`, needed by some Pods), the SDK's licence notices,
+`<id>/callback.html` for each callback, `<id>/<route>.html` for each route an
+app lists in `apps.json` (in subfolders for a route such as `tasks/add`), a
+top-level `404.html` for unknown paths,
 and `_redirects` when an app declares resource patterns. It also publishes
 what the app is, from its `app.json`: `<id>/app.jsonld` (its description for
 the overview, the app store and other readers), `<id>/client.json` (its
@@ -71,10 +72,16 @@ A conforming sempods Pod checks the `did:web` identity against the callback
 address and fetches no DID document. `did.json` serves Pods that also require
 one (step 5 of the deployment check).
 
-A build only works on the origin it was made for: opened anywhere else, the SDK
-stops with a configuration error. Previews on other addresses, such as one per
-pull request or per commit, therefore show no working sign-in. Turn them off
-or treat them as unusable.
+A build only works on the origin it was made for: the Pod sends each sign-in
+back to the callback in the app's identity, and the session lives in that
+origin's browser storage. Hosts often serve the same files on other addresses
+too, such as the project's default address or one per deploy. Opened there,
+an app moves to its callback's origin with the same path, query and fragment
+before it starts: the skeleton's `src/main.tsx` calls `moveToCallbackOrigin`
+from `@sempods/apps/callback-origin` first. An app without that call stops
+with a configuration error instead. Previews on other addresses, such as one
+per pull request or per commit, therefore never show their own build with a
+working sign-in. Turn them off or treat them as unusable.
 
 ### Where screenshots and the app's page appear
 
@@ -206,9 +213,10 @@ order:
    the site again.
 3. The new project takes the repository's name. If it differs from the
    agreed name, rename it under Project configuration → General → Project
-   details before anyone signs in; another name is another origin, where the
-   SDK stops with a configuration error. With the owner's own domain, the
-   name only sets the address its DNS record points to.
+   details before anyone signs in; another name is another origin, and its
+   apps move to the configured one, which this project does not serve. With
+   the owner's own domain, the name only sets the address its DNS record
+   points to.
 4. Before anyone opens the site, turn off Project configuration → General →
    "Powered by Netlify" badge (on by default for newer free projects): it
    injects a script into every page, the callback included. Check that no
@@ -261,7 +269,9 @@ When Pages builds the repository, set in the project's build settings: build
 command `pnpm run build-site`, build output directory `site-dist`. For the fixed preview address, set the variable
 `SEMPODS_SITE_PROFILE=preview` for the Preview environment. The branch alias
 `https://preview.<project>.pages.dev` then shows the `preview` branch. Commit
-addresses (`https://<hash>.<project>.pages.dev`) have no working sign-in.
+addresses (`https://<hash>.<project>.pages.dev`), and `https://<project>.pages.dev`
+beside an address on the owner's own domain, move to the address their build
+was made for.
 
 #### Direct upload from GitHub Actions
 

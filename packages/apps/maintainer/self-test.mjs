@@ -50,6 +50,8 @@ const sdkTarballs = process.argv
   .find((arg) => arg.startsWith('--sdk-tarballs='))
   ?.slice('--sdk-tarballs='.length);
 const FIXTURE = 'self-test';
+// The published origin the self-test configures; the built site runs there.
+const PRODUCTION = 'https://apps.example.org';
 const CREATOR = join(TOOLING, '..', 'create-apps');
 // Files the CLI needs at run time, and sources that must stay out.
 const REQUIRED = [
@@ -464,7 +466,13 @@ async function appThemeCheck(repo) {
       page.setDefaultTimeout(5000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(`http://localhost/${FIXTURE}/`);
+      if (javascript) {
+        // Another origin serving the same files moves to the callback's,
+        // with path, query and fragment.
+        await page.goto(`http://localhost/${FIXTURE}/?from=elsewhere#top`);
+        await page.waitForURL(`${PRODUCTION}/${FIXTURE}/?from=elsewhere#top`);
+      }
+      await page.goto(`${PRODUCTION}/${FIXTURE}/`);
       const meta = page.locator('meta[name="theme-color"][data-sempods-theme]');
       assert.equal(await meta.count(), 2);
       const splash = page.locator('#root > #splash');
@@ -611,7 +619,7 @@ async function appThemeCheck(repo) {
       await context.close();
     }
     console.log(
-      '✓ built app: startup splash, localized identity, static theme colours, system/explicit appearance and owner overrides',
+      '✓ built app: move to the callback origin, startup splash, localized identity, static theme colours, system/explicit appearance and owner overrides',
     );
     await sharedContextsCheck({ browser, site, fixture: FIXTURE });
   } finally {
@@ -1210,7 +1218,7 @@ function bundleCheck(repo) {
 /** Configures a site, builds it for real and checks the profiles. */
 function publish(repo) {
   const dir = join(repo, 'apps', FIXTURE);
-  const production = 'https://apps.example.org';
+  const production = PRODUCTION;
   const preview = 'https://preview--apps.example.org';
   // check built the local profile into dist/; build-site must leave it there.
   const assets = (path) => readdirSync(join(path, 'assets')).sort();
