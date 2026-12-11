@@ -18,6 +18,7 @@ import { CLIENT_LIMIT, manifestAddresses } from '../scripts/lib/published.mjs';
 import { createApp } from '../scripts/new-app.mjs';
 import { regenerate } from '../scripts/regenerate.mjs';
 import { tempRepository } from './fixture.mjs';
+import { png } from './images.mjs';
 
 describe('build-site', () => {
   let root;
@@ -564,16 +565,6 @@ describe('build-site', () => {
     assert.doesNotMatch(html, /<span[^>]* lang="en">Einkauf</);
   });
 
-  // A PNG's header, as check and build-site read it.
-  const png = (width, height) => {
-    const bytes = Buffer.alloc(33);
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
-    bytes.writeUInt32BE(13, 8);
-    bytes.write('IHDR', 12, 'latin1');
-    bytes.writeUInt32BE(width, 16);
-    bytes.writeUInt32BE(height, 20);
-    return bytes;
-  };
   const SHOTS = [
     {
       src: 'shots/list.png',
@@ -715,6 +706,21 @@ describe('build-site', () => {
       /apps\/konsum\/public\/shots\/wide\.png is 1200x800 pixels, but app\.json says 1280x800[\s\S]*pnpm run check/,
     );
     assert.equal(builds.length, 0);
+  });
+
+  it('refuses a screenshot below a path it reserves', () => {
+    withScreenshots();
+    const dir = join(root, 'apps', 'konsum');
+    mkdirSync(join(dir, 'public', 'callback'), { recursive: true });
+    writeFileSync(join(dir, 'public', 'callback', 'sign-in.png'), png(1280, 800));
+    const app = JSON.parse(readFileSync(join(dir, 'app.json'), 'utf8'));
+    app.screenshots[1].src = 'callback/sign-in.png';
+    writeFileSync(join(dir, 'app.json'), JSON.stringify(app));
+    regenerate(root);
+    assert.throws(
+      () => buildSite(root, { build }),
+      /apps\/konsum\/public\/callback\/sign-in\.png is a screenshot in app\.json, but build-site does not publish it/,
+    );
   });
 
   it('replaces a did.json the app ships with the site identity', () => {

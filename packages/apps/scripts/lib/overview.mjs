@@ -105,13 +105,17 @@ const categoryName = (category, language) =>
 // origin's storage, so the key names the overview.
 const STORAGE_KEY = 'sempods-overview-language';
 
-/** The languages an entry has texts in: those it is shown in and its translations. */
+/**
+ * The languages an entry has texts in: those it is shown in and its
+ * translations, screenshot labels included.
+ */
 const entryLanguages = (entry) => [
   ...new Set([
     ...entry.languages,
     ...Object.keys(entry.name),
     ...Object.keys(entry.description ?? {}),
     ...Object.keys(entry.details ?? {}),
+    ...(entry.screenshots ?? []).flatMap((shot) => Object.keys(shot.label)),
   ]),
 ];
 

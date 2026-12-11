@@ -754,7 +754,8 @@ list it in `app.json` in the order to show:
 ```
 
 - `src` is the file's path below `public/`; the build publishes it below the
-  app's path, `/<id>/screenshots/list-narrow.png`.
+  app's path, `/<id>/screenshots/list-narrow.png`. `callback/` is the
+  sign-in's path, and the build stops with a screenshot there.
 - `sizes` is the image's width and height in pixels. A 375px view captured
   at twice the resolution is 750 pixels wide.
 - `form_factor` is `narrow` (a phone) or `wide` (a desktop window).
@@ -765,8 +766,9 @@ list it in `app.json` in the order to show:
 `pnpm run check` compares each file with its entry and with what Chrome's
 install dialog shows: every side from 320 to 3840 pixels, the longer side
 at most 2.3 times the shorter, all screenshots of one form factor in the same
-aspect ratio and at most eight of them. Capturing every view of a form factor
-at the same window size keeps them in one shape. Screenshots are not cached
+aspect ratio, and at most eight in all: Chrome reads only the first eight,
+of either form factor. Capturing every view of a form factor at the same
+window size keeps them in one shape. Screenshots are not cached
 for offline use; keep each file small, a few hundred kilobytes at most. Run
 `pnpm run regenerate` after changing them. The [publish guide](publish.md#where-screenshots-and-the-apps-page-appear)
 says where they appear.

@@ -122,8 +122,9 @@ to the page.
 
 `app.json` takes `screenshots` with `src` below the app's `public/`,
 `sizes`, `type`, `form_factor` (`narrow` or `wide`), `label` and
-`label_localized`. `check` and `build-site` compare each file's format and
-pixel size with its entry and apply Chrome's limits for its install dialog.
+`label_localized`. `check` and `build-site` refuse a file cut short,
+compare each file's format and pixel size with its entry and apply Chrome's
+limits for its install dialog.
 The manifest lists them below the app's path with one label, the service
 worker leaves them out of its precache, and `app.jsonld` and `apps.jsonld`
 describe them as `ImageObject`s with a caption per language, beside

@@ -126,10 +126,12 @@ export function sempodsPage({
 export function sempodsPwa({ base, manifest, addresses }) {
   const { background_color, theme_color, icons, ...about } = manifest;
   // Screenshots are for install dialogs and stores, not for the app offline.
+  // A browser reads each src relative to the manifest, which lies at base.
+  const local = new URL(base, 'https://app.invalid');
   const screenshots = (about.screenshots ?? [])
-    .map(({ src }) => src)
-    .filter((src) => src.startsWith(base))
-    .map((src) => src.slice(base.length));
+    .map(({ src }) => new URL(src, local))
+    .filter(({ origin, pathname }) => origin === local.origin && pathname.startsWith(local.pathname))
+    .map(({ pathname }) => decodeURIComponent(pathname.slice(local.pathname.length)));
   return {
     registerType: 'prompt',
     injectRegister: false,

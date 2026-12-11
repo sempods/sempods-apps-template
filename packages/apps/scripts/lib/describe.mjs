@@ -173,9 +173,10 @@ function screenshotShapeProblems(description, where) {
 
 // What Chrome shows in its richer install dialog (Chromium's
 // installable_data_fetcher.cc): wide screenshots on the desktop, the others
-// on Android, at most 8 of each, every side from 320 to 3840 pixels, the
-// longer side at most 2.3 times the shorter, all in the first one's aspect
-// ratio. It leaves out a screenshot that breaks a rule without saying so.
+// on Android, only among the first 8 of the manifest's screenshots, every
+// side from 320 to 3840 pixels, the longer side at most 2.3 times the
+// shorter, all in the first one's aspect ratio. It leaves out a screenshot
+// that breaks a rule without saying so.
 export const SCREENSHOT_LIMITS = { count: 8, min: 320, max: 3840, ratio: 2.3 };
 
 /**
@@ -186,8 +187,13 @@ export const SCREENSHOT_LIMITS = { count: 8, min: 320, max: 3840, ratio: 2.3 };
 export function screenshotProblems(root, id, description) {
   const problems = [];
   const first = {};
-  const count = {};
-  for (const shot of description.screenshots ?? []) {
+  const shots = description.screenshots ?? [];
+  const { min, max, ratio, count: most } = SCREENSHOT_LIMITS;
+  if (shots.length > most)
+    problems.push(
+      `apps/${id}/app.json lists ${shots.length} screenshots; Chrome shows only screenshots among the first ${most}, of either form factor`,
+    );
+  for (const shot of shots) {
     const file = `apps/${id}/public/${shot.src}`;
     const bytes = ifPresent(() =>
       readFileSync(join(appDir(root, id), 'public', shot.src)),
@@ -198,7 +204,7 @@ export function screenshotProblems(root, id, description) {
     }
     const info = imageInfo(bytes);
     if (info === undefined) {
-      problems.push(`${file} is not a PNG or JPEG image`);
+      problems.push(`${file} is not a complete PNG or JPEG image`);
       continue;
     }
     if (info.type !== shot.type)
@@ -211,13 +217,7 @@ export function screenshotProblems(root, id, description) {
         `${file} is ${actual} pixels, but app.json says ${shot.sizes}; write sizes as "${actual}"`,
       );
     const { width, height } = info;
-    const { min, max, ratio, count: most } = SCREENSHOT_LIMITS;
     const kind = shot.form_factor;
-    count[kind] = (count[kind] ?? 0) + 1;
-    if (count[kind] === most + 1)
-      problems.push(
-        `apps/${id}/app.json lists more than ${most} ${kind} screenshots; Chrome shows only the first ${most}`,
-      );
     if (Math.min(width, height) < min || Math.max(width, height) > max)
       problems.push(
         `${file} is ${actual} pixels; Chrome shows screenshots only from ${min} to ${max} pixels on each side`,

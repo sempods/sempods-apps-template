@@ -15,27 +15,7 @@ import { readJson, writeJson } from '../scripts/lib/json.mjs';
 import { createApp } from '../scripts/new-app.mjs';
 import { regenerate } from '../scripts/regenerate.mjs';
 import { tempRepository } from './fixture.mjs';
-
-/** A PNG's signature and header chunk, as far as imageInfo reads. */
-const png = (width, height) => {
-  const bytes = Buffer.alloc(33);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
-  bytes.writeUInt32BE(13, 8);
-  bytes.write('IHDR', 12, 'latin1');
-  bytes.writeUInt32BE(width, 16);
-  bytes.writeUInt32BE(height, 20);
-  return bytes;
-};
-
-/** A JPEG's start, an APP0 segment and a progressive frame header. */
-const jpeg = (width, height) => {
-  const app0 = Buffer.from([0xff, 0xe0, 0x00, 0x10, ...Buffer.from('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 0, 0]);
-  const frame = Buffer.alloc(19);
-  frame.set([0xff, 0xc2, 0x00, 0x11, 0x08]);
-  frame.writeUInt16BE(height, 5);
-  frame.writeUInt16BE(width, 7);
-  return Buffer.concat([Buffer.from([0xff, 0xd8]), app0, Buffer.from([0xff]), frame]);
-};
+import { jpeg, png } from './images.mjs';
 
 const shot = (src, sizes, form_factor = 'narrow', more = {}) => ({
   src,
@@ -51,8 +31,21 @@ describe('screenshot images', () => {
     assert.deepEqual(imageInfo(png(1280, 800)), { type: 'image/png', width: 1280, height: 800 });
     assert.deepEqual(imageInfo(jpeg(400, 900)), { type: 'image/jpeg', width: 400, height: 900 });
     assert.equal(imageInfo(Buffer.from('GIF89a')), undefined);
-    assert.equal(imageInfo(png(1, 1).subarray(0, 20)), undefined);
     assert.equal(imageInfo(Buffer.from([0xff, 0xd8, 0xff, 0xd9])), undefined);
+  });
+
+  it('takes no image that is cut short or damaged', () => {
+    const whole = png(512, 512);
+    // The header with the size, but no image data.
+    assert.equal(imageInfo(whole.subarray(0, 24)), undefined);
+    assert.equal(imageInfo(whole.subarray(0, whole.length - 12)), undefined);
+    const damaged = Buffer.from(whole);
+    damaged[40] ^= 0xff;
+    assert.equal(imageInfo(damaged), undefined);
+    const photo = jpeg(400, 900);
+    const scan = photo.indexOf(Buffer.from([0xff, 0xda]));
+    assert.equal(imageInfo(photo.subarray(0, scan)), undefined);
+    assert.equal(imageInfo(photo.subarray(0, photo.length - 2)), undefined);
   });
 });
 
@@ -140,7 +133,7 @@ describe('screenshot files', () => {
       shot('list.png', '800x400'),
     ]);
     assert.match(found, /apps\/konsum\/public\/missing\.png is missing; app\.json lists it as a screenshot/);
-    assert.match(found, /apps\/konsum\/public\/text\.png is not a PNG or JPEG image/);
+    assert.match(found, /apps\/konsum\/public\/text\.png is not a complete PNG or JPEG image/);
     assert.match(found, /apps\/konsum\/public\/photo\.png is a JPEG image; give it a file name that says so/);
     assert.match(found, /apps\/konsum\/public\/list\.png is 400x800 pixels, but app\.json says 800x400; write sizes as "400x800"/);
   });
@@ -166,8 +159,13 @@ describe('screenshot files', () => {
     assert.match(found, /long\.png is 400x1000 pixels; Chrome shows no screenshot whose longer side is more than 2\.3 times its shorter side/);
     assert.match(found, /b\.png is 450x800 pixels, another shape than apps\/konsum\/public\/a\.png \(400x800\); Chrome shows only narrow screenshots of the first one's aspect ratio/);
     assert.doesNotMatch(found, /wide\.png|a\.png is/);
-    const nine = Array.from({ length: 9 }, () => shot('a.png', '400x800'));
-    assert.match(problems(nine), /lists more than 8 narrow screenshots; Chrome shows only the first 8/);
+    // Chrome counts the first 8 of all screenshots, of either form factor.
+    const eight = Array.from({ length: 8 }, () => shot('wide.png', '1280x800', 'wide'));
+    assert.match(
+      problems([...eight, shot('a.png', '400x800')]),
+      /apps\/konsum\/app\.json lists 9 screenshots; Chrome shows only screenshots among the first 8/,
+    );
+    assert.equal(problems([...eight.slice(1), shot('a.png', '400x800')]), '');
   });
 
   it('is part of check, and the manifest takes the screenshots', () => {
@@ -218,5 +216,21 @@ describe('screenshots and the service worker', () => {
       sempodsPwa({ base: '/a/', manifest: { icons: [] }, addresses: /^\/a\// }).workbox.globIgnores,
       ['**/node_modules/**/*'],
     );
+  });
+
+  it('reads a screenshot address relative to the manifest, as a browser does', () => {
+    const ignored = (...srcs) =>
+      sempodsPwa({
+        base: '/notes/',
+        manifest: { icons: [], screenshots: srcs.map((src) => ({ src })) },
+        addresses: /^\/notes\//,
+      }).workbox.globIgnores.slice(1);
+    assert.deepEqual(ignored('shots/start.png', './shots/two.png', 'shots/a%20b.png'), [
+      'shots/start.png',
+      'shots/two.png',
+      'shots/a b.png',
+    ]);
+    // Outside the app's path or origin, the precache has no copy to leave out.
+    assert.deepEqual(ignored('/other/x.png', '../x.png', 'https://cdn.example.org/notes/x.png'), []);
   });
 });

@@ -232,6 +232,24 @@ describe('overview page', () => {
     assert.doesNotMatch(html, /<Filter>/);
   });
 
+  it('offers a language that only a screenshot label is in', () => {
+    const konsum = entry('konsum', 'Konsum', {
+      screenshots: [
+        {
+          src: '/konsum/shots/narrow.png',
+          url: 'https://apps.example.org/konsum/shots/narrow.png',
+          sizes: '400x800',
+          type: 'image/png',
+          form_factor: 'narrow',
+          label: { de: 'Liste', en: 'List' },
+        },
+      ],
+    });
+    const html = renderAppPage(konsum, [konsum]);
+    assert.match(html, /<html lang="de" data-languages="de en">/);
+    assert.match(html, /<img data-l="en" lang="en" src="\/konsum\/shots\/narrow\.png" alt="List"/);
+  });
+
   it('previews the icon without a wide screenshot', () => {
     const plain = entry('a', 'A', { image: 'https://apps.example.org/a/icon-512.png' });
     const head = renderAppPage(plain, [plain]);

@@ -208,6 +208,12 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
         warnings.push(
           `apps/${app.id}/public/${file} is not published: build-site reserves this path.`,
         );
+    // The manifest, the app's page and the catalog link every screenshot.
+    for (const { src } of app.about.screenshots ?? [])
+      if (!existsSync(join(appOut, src)))
+        throw new Error(
+          `apps/${app.id}/public/${src} is a screenshot in app.json, but build-site does not publish it, as it reserves its path; move it, such as to screenshots/, and change app.json.`,
+        );
 
     // Some Pods resolve the did:web document before they accept the app.
     const { clientId, redirectUri } = siteIdentity(origin, app);
