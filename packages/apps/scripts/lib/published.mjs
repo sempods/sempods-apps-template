@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { siteIdentity } from './apps.mjs';
+import { LANGUAGES, siteIdentity } from './apps.mjs';
 import { CONTRACT_RESOURCES } from './data-contract.mjs';
 import { appDir } from './describe.mjs';
 import { formatJson, ifPresent } from './json.mjs';
@@ -28,6 +28,7 @@ const CONTEXT = [
   {
     name: { '@container': '@language' },
     description: { '@container': '@language' },
+    caption: { '@container': '@language' },
   },
 ];
 
@@ -57,6 +58,26 @@ function dataProfile(iri) {
 export const appIri = (origin, app) => `${origin}${app.path}`;
 
 /**
+ * The address of the app's page in the catalog, /apps/<id>/: the address to
+ * share, outside the app's scope. The app's IRI stays its launch address.
+ */
+export const detailPage = (origin, app) => `${origin}/apps/${app.id}/`;
+
+/**
+ * The languages of a text: those the app is shown in, then any other with a
+ * translation, so a listing keeps translations an app's UI does not show.
+ */
+const textLanguages = (app, localized) => {
+  const shown = uiLanguages(app);
+  return [
+    ...shown,
+    ...LANGUAGES.filter(
+      (language) => !shown.includes(language) && localized?.[language] !== undefined,
+    ),
+  ];
+};
+
+/**
  * A language map over `languages`: the base text in `lang`, the translations
  * from `localized`, and `fallback` for a language without one.
  */
@@ -70,8 +91,13 @@ function languageMap(languages, lang, base, localized, fallback) {
   return map;
 }
 
-/** The detail texts of an app as schema.org TextObjects, one per language. */
-function detailTexts(root, app, languages) {
+/**
+ * The detail texts of an app as schema.org TextObjects, one per language
+ * with a text: details.md in the base language, details.<lang>.md in others.
+ */
+function detailTexts(root, app) {
+  const shown = uiLanguages(app);
+  const languages = [...shown, ...LANGUAGES.filter((l) => !shown.includes(l))];
   return languages.flatMap((language) => {
     const file =
       language === app.about.lang ? DETAILS_FILE : `details.${language}.md`;
@@ -91,29 +117,45 @@ function detailTexts(root, app, languages) {
   });
 }
 
+/** A screenshot of app.json as a schema.org ImageObject. */
+function screenshotImage(iri, about, { src, sizes, type, label, label_localized }) {
+  const [width, height] = sizes.split('x').map(Number);
+  return {
+    '@type': 'ImageObject',
+    contentUrl: `${iri}${src}`,
+    encodingFormat: type,
+    width,
+    height,
+    caption: { [about.lang]: label, ...label_localized },
+  };
+}
+
 /**
  * The app's JSON-LD description, app.jsonld. `icon` is the address of its
- * largest icon when it has one; `publisher` the catalog's WebID.
+ * largest icon when it has one; `publisher` the catalog's WebID. `inLanguage`
+ * names the languages the app is shown in; the texts carry every translation
+ * app.json has, so a store can list the app in those languages too.
  */
 export function appDescription(root, app, origin, { icon, publisher } = {}) {
   const iri = appIri(origin, app);
   const { about } = app;
   const languages = uiLanguages(app);
-  // A name needs no translation, so every language shows at least the base.
+  // A name needs no translation, so every language the app is shown in has
+  // at least the base.
   const name = languageMap(
-    languages,
+    textLanguages(app, about.name_localized),
     about.lang,
     about.name,
     about.name_localized,
     about.name,
   );
   const description = languageMap(
-    languages,
+    textLanguages(app, about.description_localized),
     about.lang,
     about.description,
     about.description_localized,
   );
-  const details = detailTexts(root, app, languages);
+  const details = detailTexts(root, app);
   return {
     '@context': about.publishDataContract ? PROFILE_CONTEXT : CONTEXT,
     '@id': iri,
@@ -125,7 +167,11 @@ export function appDescription(root, app, origin, { icon, publisher } = {}) {
     ...(about.categories ? { applicationCategory: about.categories } : {}),
     inLanguage: languages,
     url: iri,
+    mainEntityOfPage: { '@id': detailPage(origin, app) },
     ...(icon ? { image: icon } : {}),
+    ...(about.screenshots
+      ? { screenshot: about.screenshots.map((shot) => screenshotImage(iri, about, shot)) }
+      : {}),
     isPartOf: { '@id': `${origin}/` },
     ...(publisher ? { publisher: { '@id': publisher } } : {}),
     identifier: [
@@ -178,7 +224,9 @@ const CARD_KEYS = [
   'applicationCategory',
   'inLanguage',
   'url',
+  'mainEntityOfPage',
   'image',
+  'screenshot',
 ];
 
 /**

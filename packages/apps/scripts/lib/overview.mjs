@@ -1,10 +1,10 @@
-// The site's static app launcher and not-found page: a compact list with
-// direct app links and a secondary detail view at /#<id>. No SDK runtime or
-// sign-in. The page holds every text in every site language; without script
-// it shows the first, and a few lines of inline script pick the visitor's
-// language and offer a switch. The entries carry what an app's description
-// (app.jsonld) carries, so another reader of those descriptions, such as the
-// store, can show the same.
+// The site's static catalog: an overview with a compact list and direct app
+// links, a page per app at /apps/<id>/ to share, and the not-found page. No
+// SDK runtime or sign-in. Each page holds every text in every site language;
+// without script it shows the first, and a few lines of inline script pick
+// the visitor's language and offer a switch. The entries carry what an app's
+// description (app.jsonld) carries, so another reader of those descriptions,
+// such as the store, can show the same.
 import { micromark } from 'micromark';
 import { LANGUAGES } from './apps.mjs';
 import { escapeHtml as escape } from './html.mjs';
@@ -19,8 +19,11 @@ const TEXT = {
     missing: 'Page not found',
     back: 'All apps',
     open: 'Open',
-    details: 'Details',
     openNamed: 'Open {name}',
+    share: 'Share',
+    copied: 'Link copied',
+    copyFailed: 'Copy this link: {url}',
+    screenshots: 'Screenshots',
     newTab: '(opens in a new tab)',
     launchHint: 'Apps open in a new tab.',
     categories: 'Categories',
@@ -39,8 +42,11 @@ const TEXT = {
     missing: 'Seite nicht gefunden',
     back: 'Alle Apps',
     open: 'Öffnen',
-    details: 'Details',
     openNamed: '{name} öffnen',
+    share: 'Teilen',
+    copied: 'Link kopiert',
+    copyFailed: 'Kopiere diesen Link: {url}',
+    screenshots: 'Bildschirmfotos',
     newTab: '(öffnet in einem neuen Tab)',
     launchHint: 'Apps öffnen in einem neuen Tab.',
     categories: 'Kategorien',
@@ -57,6 +63,9 @@ const TEXT = {
 
 // Each language in its own name, as a language switch shows it.
 const LANGUAGE_NAMES = { en: 'English', de: 'Deutsch' };
+
+// Open Graph names a page's language as a locale, language_TERRITORY.
+const OG_LOCALES = { en: 'en_US', de: 'de_DE' };
 
 // The web app manifest's known categories, as the overview names them.
 const CATEGORY_NAMES = {
@@ -97,9 +106,23 @@ const categoryName = (category, language) =>
 const STORAGE_KEY = 'sempods-overview-language';
 
 /**
+ * The languages an entry has texts in: those it is shown in and its
+ * translations, screenshot labels included.
+ */
+const entryLanguages = (entry) => [
+  ...new Set([
+    ...entry.languages,
+    ...Object.keys(entry.name),
+    ...Object.keys(entry.description ?? {}),
+    ...Object.keys(entry.details ?? {}),
+    ...(entry.screenshots ?? []).flatMap((shot) => Object.keys(shot.label)),
+  ]),
+];
+
+/**
  * The site's languages, the one shown without script first: the catalog's
- * languages, else the languages the apps are shown in, the apps' shared one
- * first, otherwise English; without a catalog or apps, all of them, so the
+ * languages, else the languages the apps have texts in, the one all apps
+ * are shown in first, otherwise English; without a catalog or apps, all of them, so the
  * visitor's browser picks one. Only languages the overview has words for.
  */
 export function siteLanguages(catalog, entries) {
@@ -112,12 +135,15 @@ export function siteLanguages(catalog, entries) {
       ...Object.keys(catalog.description_localized ?? {}),
     ]);
   if (entries.length === 0) return known(LANGUAGES);
+  // The language every app is shown in comes first; translations of the
+  // listings add theirs.
   const shown = entries.map((entry) => entry.languages);
   const shared = shown.every(
     (languages) => languages.length === 1 && languages[0] === shown[0][0],
   );
   const first = shared ? shown[0][0] : 'en';
-  return known([first, ...LANGUAGES.filter((l) => shown.flat().includes(l))]);
+  const texts = entries.flatMap(entryLanguages);
+  return known([first, ...LANGUAGES.filter((l) => texts.includes(l))]);
 }
 
 /**
@@ -206,15 +232,13 @@ const STYLE = `
   .app-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
              gap: 1.25rem; padding: 1.5rem; }
   .app-row + .app-row { border-top: 1px solid var(--border); }
-  .launch { display: flex; align-items: center; gap: 1.125rem; min-width: 0;
-            border-radius: 0.5rem; text-decoration: none; }
+  .listing { display: flex; align-items: center; gap: 1.125rem; min-width: 0;
+             border-radius: 0.5rem; text-decoration: none; }
   .app-copy { min-width: 0; overflow-wrap: anywhere; }
   .app-copy h2 { margin: 0; font-size: 1.125rem; font-weight: 650; letter-spacing: -0.02em; }
-  .launch:hover h2 { color: var(--primary); text-decoration: underline; text-underline-offset: 0.2em; }
+  .listing:hover h2 { color: var(--primary); text-decoration: underline; text-underline-offset: 0.2em; }
   .summary { margin: 0.2rem 0 0; color: var(--muted-foreground); font-size: 0.9rem; }
   .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.85rem; }
-  .details-link { font-size: 0.85rem; color: var(--muted-foreground); padding: 0.75rem 0.15rem;
-                  text-underline-offset: 0.2em; }
   .open { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
           max-width: 100%; min-width: 0; overflow-wrap: anywhere;
           padding: 0.6rem 0.95rem; min-height: 2.75rem; border: 1px solid var(--input);
@@ -225,9 +249,23 @@ const STYLE = `
   .primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
   .primary:hover { background: var(--primary); text-decoration: underline; text-underline-offset: 0.2em; }
 
-  .detail { display: none; padding-top: 1.5rem; }
-  .detail:target { display: block; }
-  body:has(.detail:target) .intro, body:has(.detail:target) .apps { display: none; }
+  .detail { padding-top: 1.5rem; }
+  .detail-nav { display: flex; align-items: center; justify-content: space-between;
+                flex-wrap: wrap; gap: 0.5rem 1rem; }
+  .share { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.75rem;
+           padding: 0.5rem 0.75rem; border: 0; border-radius: 0.5rem; background: transparent;
+           font: inherit; font-size: 0.9rem; color: var(--muted-foreground); cursor: pointer; }
+  .share[hidden] { display: none; }
+  .share:hover { background: var(--secondary); color: var(--secondary-foreground); }
+  .share svg { flex: none; }
+  .share-status { flex-basis: 100%; margin: 0; text-align: end; font-size: 0.85rem;
+                  color: var(--muted-foreground); overflow-wrap: anywhere; }
+  .share-status:empty { display: none; }
+  .shots { list-style: none; display: flex; gap: 1rem; margin: 1.65rem 0 0; padding: 0 0 0.5rem;
+           overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
+  .shots li { flex: none; scroll-snap-align: start; }
+  .shots img { display: block; width: auto; height: min(24rem, 60vh); border: 1px solid var(--border);
+               border-radius: 0.75rem; background: var(--card); }
   .back { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem;
           font-size: 0.9rem; color: var(--muted-foreground); text-decoration: none; }
   .back:hover { text-decoration: underline; text-underline-offset: 0.2em; }
@@ -267,8 +305,8 @@ const STYLE = `
     .bar { min-height: 4.5rem; }
     .intro { padding-top: 1.75rem; }
     .app-row { grid-template-columns: 1fr; gap: 0.8rem; padding: 1.25rem; }
-    .launch { align-items: flex-start; }
-    .actions { margin-left: 4.375rem; justify-content: space-between; }
+    .listing { align-items: flex-start; }
+    .app-row .actions { margin-left: 4.375rem; justify-content: space-between; }
     .hero-main { flex-wrap: wrap; }
     .hero-main > .open { margin-left: 5.2rem; max-width: calc(100% - 5.2rem); }
     .about { grid-template-columns: 1fr; gap: 1.5rem; }
@@ -315,13 +353,12 @@ const CHOOSE = `(() => {
 const SWITCH = `(() => {
       const html = document.documentElement;
       const nav = document.querySelector('.switch');
-      const heading = document.querySelector('.intro h1');
+      const titles = JSON.parse(document.querySelector('title').dataset.titles);
       const show = (language) => {
         html.lang = language;
         for (const button of nav.querySelectorAll('button'))
           button.setAttribute('aria-pressed', String(button.dataset.set === language));
-        const title = heading.querySelector('[data-l~="' + language + '"]') ?? heading;
-        document.title = title.textContent.trim();
+        document.title = titles[language];
       };
       nav.addEventListener('click', (event) => {
         const button = event.target.closest('button');
@@ -333,7 +370,12 @@ const SWITCH = `(() => {
       show(html.lang);
     })();`;
 
-function page(languages, { title, heading, intro = '', body, head = '', launches = false, theme = SITE_THEME }) {
+/**
+ * A page of the site. `titles` maps each page language to the page title;
+ * `heading` and `intro` open the page, unless the body brings its own
+ * heading, as an app's page does.
+ */
+function page(languages, { titles, heading, intro = '', body, head = '', launches = false, theme = SITE_THEME }) {
   const several = languages.length > 1;
   const choose = several ? `\n    <script>${CHOOSE}</script>` : '';
   const buttons = languages
@@ -353,7 +395,7 @@ function page(languages, { title, heading, intro = '', body, head = '', launches
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg" />
-    <title>${escape(title)}</title>${head}${choose}
+    <title${several ? ` data-titles="${escape(JSON.stringify(titles))}"` : ''}>${escape(titles[languages[0]])}</title>${head}${choose}
     <style>${themeCss(SKELETON, theme)}${STYLE}${languageRules(languages)}
     </style>
   </head>
@@ -362,10 +404,14 @@ function page(languages, { title, heading, intro = '', body, head = '', launches
       <header class="bar">
         <a class="brand" href="/"><img src="/favicon.svg" width="20" height="20" alt="" />sempods</a>${nav}
       </header>
-      <main>
+      <main>${
+        heading
+          ? `
         <div class="intro">
           <h1>${heading}</h1>${intro}
-        </div>
+        </div>`
+          : ''
+      }
 ${body}
       </main>
       ${launches ? `<footer>${OPEN_ICON}${word(languages, 'launchHint')}</footer>` : ''}
@@ -375,9 +421,20 @@ ${body}
 `;
 }
 
-/** The catalog's name and description in every page language, or the defaults. */
+/** The same title in every page language. */
+const allTitles = (languages, title) =>
+  Object.fromEntries(languages.map((language) => [language, title(language)]));
+
+/**
+ * The catalog's name and description in every page language, or the
+ * defaults, with the site's title per language.
+ */
 function siteTexts(languages, catalog) {
-  if (!catalog) return { heading: word(languages, 'title'), title: TEXT[languages[0]].title };
+  if (!catalog)
+    return {
+      heading: word(languages, 'title'),
+      titles: allTitles(languages, (language) => TEXT[language].title),
+    };
   const pick = (base, map) => (language) => textIn({ [catalog.lang]: base, ...map }, language, catalog.lang);
   const name = pick(catalog.name, catalog.name_localized);
   const description = catalog.description
@@ -385,7 +442,7 @@ function siteTexts(languages, catalog) {
     : '';
   return {
     heading: localized(languages, 'span', name),
-    title: name(languages[0]).text,
+    titles: allTitles(languages, (language) => name(language).text),
     intro: description,
   };
 }
@@ -424,16 +481,15 @@ function row(languages, entry) {
   const summary = entry.description
     ? `\n                ${localized(languages, 'p', (language) => textIn(entry.description, language, entry.lang), { attrs: ' class="summary"' })}`
     : '';
-  return `          <li class="app-row">
-            <a class="launch" href="${escape(entry.href)}" target="_blank" rel="noopener noreferrer">
+  // The row's id keeps an old /#<id> link at the app's row without script.
+  return `          <li class="app-row" id="${escape(entry.id)}">
+            <a class="listing" href="${escape(detailPath(entry))}">
               ${icon(entry, 52)}
               <div class="app-copy">
                 <h2>${localized(languages, 'span', name)}</h2>${summary}
               </div>
-              <span class="vh">${word(languages, 'newTab')}</span>
             </a>
             <div class="actions">
-              <a class="details-link" href="#${escape(entry.id)}">${word(languages, 'details')}<span class="vh"> ${localized(languages, 'span', name)}</span></a>
               ${openLink(languages, entry)}
             </div>
           </li>`;
@@ -478,6 +534,76 @@ const empty = (languages) => `      <section class="apps">
 
 const BACK_ICON =
   '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const SHARE_ICON =
+  '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>';
+
+/** Where an app's page lies on the site, as a path. */
+export const detailPath = (entry) => `/apps/${entry.id}/`;
+
+// The share button exists only with script: the system's share sheet where
+// the browser has one, else the link on the clipboard, else the link to copy
+// by hand. The page's title is the shared title, in the page's language.
+const SHARE = `(() => {
+      const button = document.querySelector('.share');
+      const status = document.querySelector('.share-status');
+      const say = (key) => JSON.parse(button.dataset[key])[document.documentElement.lang];
+      let reset;
+      button.addEventListener('click', async () => {
+        const url = button.dataset.url;
+        if (navigator.share)
+          try {
+            await navigator.share({ title: document.title, url });
+            return;
+          } catch (error) {
+            if (error.name === 'AbortError') return;
+          }
+        clearTimeout(reset);
+        try {
+          await navigator.clipboard.writeText(url);
+          status.textContent = say('copied');
+          reset = setTimeout(() => { status.textContent = ''; }, 4000);
+        } catch {
+          status.textContent = say('failed').replace('{url}', url);
+        }
+      });
+      button.hidden = false;
+    })();`;
+
+function shareButton(languages, entry) {
+  const words = (key) =>
+    escape(JSON.stringify(Object.fromEntries(languages.map((language) => [language, TEXT[language][key]]))));
+  return `<button type="button" class="share" hidden data-url="${escape(entry.page)}" data-copied="${words('copied')}" data-failed="${words('copyFailed')}">${SHARE_ICON}${word(languages, 'share')}</button>
+            <p class="share-status" role="status"></p>`;
+}
+
+/**
+ * The app's screenshots, narrow and wide in app.json's order and of one
+ * height, each with its label as alternative text in every page language. A
+ * label that differs by language gets one image per text; a hidden one is
+ * not loaded.
+ */
+function screenshotList(languages, entry) {
+  if (!entry.screenshots?.length) return '';
+  const items = entry.screenshots.map((shot) => {
+    const [width, height] = shot.sizes.split('x');
+    const images = localized(
+      languages,
+      'img',
+      (language) => {
+        const value = textIn(shot.label, language, entry.lang);
+        return { ...value, text: escape(value.text) };
+      },
+      { html: true },
+    )
+      // localized() writes <img …>text</img>: move the text into alt.
+      .replace(/<img([^>]*)>([^<]*)<\/img>/g, (_, attrs, alt) =>
+        `<img${attrs} src="${escape(shot.src)}" alt="${alt}" width="${width}" height="${height}" loading="lazy" decoding="async" />`,
+      );
+    return `\n          <li class="${escape(shot.form_factor)}">${images}</li>`;
+  });
+  return `\n        <h2 class="vh" id="screenshots">${word(languages, 'screenshots')}</h2>
+        <ul class="shots" aria-labelledby="screenshots">${items.join('')}\n        </ul>`;
+}
 
 function detail(languages, entry, publisher) {
   const name = (language) => textIn(entry.name, language, entry.lang);
@@ -510,15 +636,18 @@ function detail(languages, entry, publisher) {
     publisher ? fact('publisher', `<a href="${escape(publisher)}">${escape(publisher)}</a>`) : '',
   ].join('');
   const install = entry.installable
-    ? `\n            <details class="install">
-              <summary>${word(languages, 'install')}</summary>
-              ${word(languages, 'installSteps', 'p')}
-              ${word(languages, 'installCaveat', 'p')}
-            </details>`
+    ? `\n        <details class="install">
+          <summary>${word(languages, 'install')}</summary>
+          ${word(languages, 'installSteps', 'p')}
+          ${word(languages, 'installCaveat', 'p')}
+        </details>`
     : '';
-  return `      <article class="detail" id="${escape(entry.id)}">
+  return `      <article class="detail">
         <div class="hero">
-          <a class="back" href="#">${BACK_ICON}${word(languages, 'back')}</a>
+          <div class="detail-nav">
+            <a class="back" href="/">${BACK_ICON}${word(languages, 'back')}</a>
+            ${shareButton(languages, entry)}
+          </div>
           <div class="hero-main">
             <div class="hero-heading">
               ${icon(entry, 64)}
@@ -526,7 +655,7 @@ function detail(languages, entry, publisher) {
             </div>
             ${openLink(languages, entry, { primary: true })}
           </div>
-        </div>
+        </div>${screenshotList(languages, entry)}
         <div class="about${entry.details ? '' : ' no-text'}">${text}
           <dl class="facts">${facts}
           </dl>
@@ -534,23 +663,122 @@ function detail(languages, entry, publisher) {
       </article>`;
 }
 
+const meta = (attribute, key, content) =>
+  `\n    <meta ${attribute}="${key}" content="${escape(content)}" />`;
+
 /**
- * The overview of `entries`, in the given order: each
- * `{ id, href, lang, name, description?, details?, categories?, languages,
- * installable, icon? }`, where `name`, `description` and `details` (Markdown)
- * map languages to text and `lang` is the language of the base texts.
- * `catalog` is apps.json's catalog, if any.
+ * What a link preview shows of an app's page, in the page's first language:
+ * its canonical address, Open Graph and the summary card, with the first
+ * wide screenshot as image, else the app's icon. The other page languages
+ * are alternate locales of the same address.
+ */
+function previewHead(languages, entry, siteTitle) {
+  const [first, ...others] = languages;
+  const name = textIn(entry.name, first, entry.lang).text;
+  const summary = textIn(entry.description, first, entry.lang)?.text;
+  const shot = entry.screenshots?.find((item) => item.form_factor === 'wide');
+  const image = shot
+    ? {
+        url: shot.url,
+        alt: textIn(shot.label, first, entry.lang).text,
+        size: shot.sizes.split('x'),
+        type: shot.type,
+      }
+    : entry.image && { url: entry.image, alt: name };
+  return [
+    `\n    <link rel="canonical" href="${escape(entry.page)}" />`,
+    // Machines find the app's description beside the app.
+    `\n    <link rel="alternate" type="application/ld+json" href="${escape(entry.href)}app.jsonld" />`,
+    summary ? meta('name', 'description', summary) : '',
+    meta('property', 'og:type', 'website'),
+    meta('property', 'og:url', entry.page),
+    meta('property', 'og:title', name),
+    summary ? meta('property', 'og:description', summary) : '',
+    meta('property', 'og:site_name', siteTitle),
+    meta('property', 'og:locale', OG_LOCALES[first]),
+    ...others.map((language) => meta('property', 'og:locale:alternate', OG_LOCALES[language])),
+    ...(image
+      ? [
+          meta('property', 'og:image', image.url),
+          meta('property', 'og:image:alt', image.alt),
+          ...(image.size
+            ? [
+                meta('property', 'og:image:type', image.type),
+                meta('property', 'og:image:width', image.size[0]),
+                meta('property', 'og:image:height', image.size[1]),
+              ]
+            : []),
+        ]
+      : []),
+    meta('name', 'twitter:card', shot ? 'summary_large_image' : 'summary'),
+  ].join('');
+}
+
+/**
+ * An overview entry: `{ id, href, page, lang, name, description?, details?,
+ * categories?, languages, installable, icon?, image?, screenshots? }`, where
+ * `name`, `description` and `details` (Markdown) map languages to text and
+ * `lang` is the language of the base texts. `href` is the app's path, `page`
+ * the absolute address of its page in the catalog, `languages` those the app
+ * is shown in, `icon` the path of a small icon and `image` the address of
+ * the largest. Each screenshot is `{ src, url, sizes, type, form_factor,
+ * label }` with `src` its path, `url` its address and `label` a language map.
+ */
+
+/**
+ * The page of one app at /apps/<id>/: everything the overview knows about
+ * it, the address to share and the metadata a link preview reads. `entries`
+ * are all apps, so the page offers the overview's languages.
+ */
+export function renderAppPage(entry, entries, catalog) {
+  const languages = siteLanguages(catalog, entries);
+  const site = siteTexts(languages, catalog).titles;
+  const titles = Object.fromEntries(
+    languages.map((language) => [
+      language,
+      `${textIn(entry.name, language, entry.lang).text} · ${site[language]}`,
+    ]),
+  );
+  return page(languages, {
+    titles,
+    body: `${detail(languages, entry, catalog?.publisher)}\n      <script>${SHARE}</script>`,
+    head: previewHead(languages, entry, site[languages[0]]),
+    launches: true,
+    theme: catalog?.theme,
+  });
+}
+
+/**
+ * Before the overview shows: an old link to an app's detail view, /#<id>,
+ * goes on to the app's page. Without script it stays at the app's row.
+ */
+const forward = (entries) => `
+    <script>(() => {
+      const ids = ${JSON.stringify(entries.map((entry) => entry.id))};
+      const go = () => {
+        const id = decodeURIComponent(location.hash.slice(1));
+        if (ids.includes(id)) location.replace('/apps/' + id + '/');
+      };
+      go();
+      addEventListener('hashchange', go);
+    })();</script>`;
+
+/**
+ * The overview of `entries`, in the given order, each as renderAppPage
+ * takes it. `catalog` is apps.json's catalog, if any.
  */
 export function renderOverview(entries, catalog) {
   const languages = siteLanguages(catalog, entries);
-  const { heading, title, intro } = siteTexts(languages, catalog);
+  const { heading, titles, intro } = siteTexts(languages, catalog);
   const body = entries.length
-    ? `      <section class="apps">\n${list(languages, entries)}\n      </section>\n${entries.map((entry) => detail(languages, entry, catalog?.publisher)).join('\n')}`
+    ? `      <section class="apps">\n${list(languages, entries)}\n      </section>`
     : empty(languages);
   // Machines find the same list in the site catalog.
-  const head = '\n    <link rel="alternate" type="application/ld+json" href="/apps.jsonld" />';
+  const head = `\n    <link rel="alternate" type="application/ld+json" href="/apps.jsonld" />${
+    entries.length ? forward(entries) : ''
+  }`;
   return page(languages, {
-    title,
+    titles,
     heading,
     intro,
     body,
@@ -564,7 +792,7 @@ export function renderOverview(entries, catalog) {
 export function renderNotFound(entries, catalog) {
   const languages = siteLanguages(catalog, entries);
   return page(languages, {
-    title: TEXT[languages[0]].missing,
+    titles: allTitles(languages, (language) => TEXT[language].missing),
     heading: word(languages, 'missing'),
     body: `      <p><a class="back" href="/">${BACK_ICON}${word(languages, 'back')}</a></p>`,
     theme: catalog?.theme,

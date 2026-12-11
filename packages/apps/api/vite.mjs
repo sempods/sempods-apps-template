@@ -120,10 +120,18 @@ export function sempodsPage({
  * The vite-plugin-pwa options of an installable app: its manifest with the
  * app's path as identity, start and scope, and a service worker that the app
  * registers itself (src/pwa.ts) and that never takes over an open page: an
- * update applies once every window is closed.
+ * update applies once every window is closed. The manifest's screenshots stay
+ * out of the precache.
  */
 export function sempodsPwa({ base, manifest, addresses }) {
   const { background_color, theme_color, icons, ...about } = manifest;
+  // Screenshots are for install dialogs and stores, not for the app offline.
+  // A browser reads each src relative to the manifest, which lies at base.
+  const local = new URL(base, 'https://app.invalid');
+  const screenshots = (about.screenshots ?? [])
+    .map(({ src }) => new URL(src, local))
+    .filter(({ origin, pathname }) => origin === local.origin && pathname.startsWith(local.pathname))
+    .map(({ pathname }) => decodeURIComponent(pathname.slice(local.pathname.length)));
   return {
     registerType: 'prompt',
     injectRegister: false,
@@ -140,6 +148,7 @@ export function sempodsPwa({ base, manifest, addresses }) {
     workbox: {
       // Precache the built shell only; nothing is cached at runtime.
       globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+      globIgnores: ['**/node_modules/**/*', ...screenshots],
       runtimeCaching: [],
       // Serve the cached shell only for the app's own addresses, with any
       // query. The callback, Pod and login pages always go to the network.

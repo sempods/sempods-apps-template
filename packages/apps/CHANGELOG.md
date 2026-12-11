@@ -110,6 +110,31 @@ recipe: a GitHub Actions workflow that runs `build-site` and deploys
 fixed preview address from `preview`, with an API token limited to
 Cloudflare Pages: Edit (#212).
 
+Each app has a page in the catalog, `/apps/<id>/`, to share: its name,
+description, detail text, screenshots, facts, installation help, the launch
+action and a Share button that opens the device's share sheet or copies the
+address. Its head names the page as canonical and gives link previews Open
+Graph and summary-card tags in the catalog's first language, with the first
+wide screenshot or the icon as image. The page lies outside the app's scope;
+the launch address and identity stay. The overview's rows lead to these
+pages instead of the in-page detail view, and an old `/#<id>` link goes on
+to the page.
+
+`app.json` takes `screenshots` with `src` below the app's `public/`,
+`sizes`, `type`, `form_factor` (`narrow` or `wide`), `label` and
+`label_localized`. `check` and `build-site` refuse a file cut short,
+compare each file's format and pixel size with its entry and apply Chrome's
+limits for its install dialog.
+The manifest lists them below the app's path with one label, the service
+worker leaves them out of its precache, and `app.jsonld` and `apps.jsonld`
+describe them as `ImageObject`s with a caption per language, beside
+`mainEntityOfPage`, the app's page. Their `name`, `description` and detail
+texts carry every translation in `app.json`, also beyond the languages the
+app is shown in, and `inLanguage` still names those. An app shown in one
+language may have a detail text in the other. The app workflow shows how to
+capture screenshots from the visual check; the publish guide says where they
+and the app's page appear, and what a store reads (#220).
+
 An app opened on another origin than its callback's, such as a host's
 default address (`<project>.pages.dev`, `<site>.netlify.app`) or a
 per-deploy address serving the same build, moves to the callback's origin
@@ -239,6 +264,13 @@ after a confirmed write, as `src/examples/ListScreen.tsx` in the skeleton
 does, so the focus skips a box that is still saving. Check it by keyboard:
 tick two rows, focus the first and let only its write complete; the focus
 does not land on the second row's box.
+
+After the next `build-site`, the overview's rows open each app's page at
+`/apps/<id>/` instead of the detail view on the overview, and old `/#<id>`
+links lead there; nothing else changes for an app. Offer the owner
+screenshots for each app as the [app workflow](instructions/app-workflow.md#add-screenshots)
+describes: they appear in Chrome's install dialog, on the app's page, in
+its link previews and in a store.
 
 ## 0.11.0
 

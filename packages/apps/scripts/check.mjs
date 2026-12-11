@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import semver from 'semver';
 import { readApps } from './lib/apps.mjs';
-import { describedApp, readDescription } from './lib/describe.mjs';
+import { describedApp, readDescription, screenshotProblems } from './lib/describe.mjs';
 import { textCompleteness } from './lib/texts.mjs';
 import { staleGenerated } from './lib/generate.mjs';
 import { iconProblems, OWNER_ICON } from './lib/icon.mjs';
@@ -142,6 +142,7 @@ export function staticProblems(root, { tooling = TOOLING } = {}) {
     } catch {
       // textCompleteness reported why app.json cannot be read.
     }
+    if (app) problems.push(...screenshotProblems(root, app.id, app.about));
     // The generated files take their colours from the theme, so an unreadable
     // role is reported instead of comparing them.
     const theme = themeProblems(dir);

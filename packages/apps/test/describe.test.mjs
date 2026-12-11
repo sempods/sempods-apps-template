@@ -182,7 +182,7 @@ describe('texts of an app', () => {
     write('details.fr.md', '## Non\n');
     const problems = textCompleteness(root, app()).join('\n');
     assert.match(problems, /details\.de\.md: details\.md holds the text in de/);
-    assert.match(problems, /details\.fr\.md: the app is not shown in fr/);
+    assert.match(problems, /details\.fr\.md: texts can be in en and de, not fr/);
   });
   it('keeps detail texts to Markdown every reader can show', () => {
     const problems = (text) =>

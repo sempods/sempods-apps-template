@@ -99,7 +99,8 @@ export function markdownProblems(text, app, where) {
  * shape: the base language must be one the app shows, the description needs
  * a translation for each other language it shows, and detail texts must exist
  * for every such language once there is one, each within the Markdown rules.
- * Names need no translation.
+ * Names need no translation; texts in a language the app does not show are
+ * translations for its listing.
  */
 export function textCompleteness(root, app) {
   const where = `apps/${app.id}`;
@@ -127,11 +128,17 @@ export function textCompleteness(root, app) {
   const files = readdirSync(appDir(root, app.id)).filter((name) =>
     DETAILS.test(name),
   );
+  // A detail text in a language the app is not shown in is a translation
+  // for the catalog and the store, as description_localized can be.
   for (const name of files) {
     const language = name.match(DETAILS)[1];
-    if (language !== undefined && !others.includes(language))
+    if (language === lang)
       problems.push(
-        `${where}/${name}: ${language === lang ? `details.md holds the text in ${lang}` : `the app is not shown in ${language}`}; remove or rename it`,
+        `${where}/${name}: details.md holds the text in ${lang}; remove or rename it`,
+      );
+    else if (language !== undefined && !LANGUAGES.includes(language))
+      problems.push(
+        `${where}/${name}: texts can be in ${LANGUAGES.join(' and ')}, not ${language}; remove or rename it`,
       );
   }
   if (files.length > 0) {
