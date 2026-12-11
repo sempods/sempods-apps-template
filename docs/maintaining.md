@@ -104,13 +104,13 @@ files alone do not:
 - **Shared app behaviour as package exports**
   ([#177](https://github.com/sempods/sempods-apps-template/issues/177)).
   Behaviour every app needs the same way lives in `api/` of the tooling,
-  exported as `@sempods/apps/vite` (Node) and `@sempods/apps/browser-theme`
-  (browser code without imports); generated files hold the app's data and
-  call them. Each app declares the tooling at the root's exact version, like
-  the SDK, so it installs and builds alone. Generate code into an app only
-  where it is the app's data, and keep what must paint before any script
-  (startup markup, splash styles, palette tokens) as the app's own HTML and
-  CSS. The generated runtime's return-address logic is not shared yet.
+  exported as `@sempods/apps/vite` (Node), `@sempods/apps/browser-theme` and
+  `@sempods/apps/callback-origin` (browser code without imports); generated
+  files hold the app's data and call them. Each app declares the tooling at
+  the root's exact version, like the SDK, so it installs and builds alone.
+  Generate code into an app only where it is the app's data, and keep what
+  must paint before any script (startup markup, splash styles, palette
+  tokens) as the app's own HTML and CSS. The generated runtime's return-address logic is not shared yet.
 - **UI kit and routing from a package**
   ([#120](https://github.com/sempods/sempods-apps-template/issues/120),
   [#121](https://github.com/sempods/sempods-apps-template/issues/121)). The

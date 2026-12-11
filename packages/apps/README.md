@@ -79,8 +79,13 @@ Exports, which apps import; each app declares `@sempods/apps` in its
   `--background`, also when the system's appearance changes, and returns the
   function that stops it; `syncBrowserTheme()` does it once, after an
   explicit appearance choice.
+- `@sempods/apps/callback-origin`: browser code without imports.
+  `moveToCallbackOrigin(runtimeOptions)` moves a page opened on another
+  origin than its identity's callback to the callback's origin, with the
+  same path, query and fragment, and returns `true` then; the skeleton's
+  `src/main.tsx` calls it first and starts nothing else when it moved.
 
-Both ship TypeScript declarations next to them in `api/`.
+Each ships TypeScript declarations next to it in `api/`.
 
 `engines` names the Node and pnpm versions this package needs; read them with
 `npm view @sempods/apps@<version> engines` before installing a version.
