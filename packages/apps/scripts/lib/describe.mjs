@@ -3,7 +3,7 @@
 // optional detail text in Markdown, details.md and details.<lang>.md. The
 // generated configuration, the manifest and the overview are built from it;
 // apps.json keeps only where and how an app runs.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   appsFile,
@@ -13,10 +13,12 @@ import {
   invalidName,
   LANGUAGES,
   LEGACY_SCHEMA_VERSION,
+  localizedProblems,
   readApps,
   SCHEMA_VERSION,
   textProblems,
 } from './apps.mjs';
+import { imageInfo } from './image.mjs';
 import { ifPresent, readJson, writeJson } from './json.mjs';
 
 export const DESCRIPTION_FILE = 'app.json';
@@ -62,6 +64,7 @@ const TEXT_FIELDS = {
 const KEYS = new Set([
   'lang',
   'categories',
+  'screenshots',
   'publishDataContract',
   ...Object.keys(TEXT_FIELDS).flatMap((field) => [field, `${field}_localized`]),
 ]);
@@ -97,6 +100,138 @@ export function validateDescription(description, where = DESCRIPTION_FILE) {
           problems.push(`${where}.categories: ${category} is listed twice`);
       });
   }
+  problems.push(...screenshotShapeProblems(description, where));
+  return problems;
+}
+
+// A screenshot as the web app manifest describes one, with its file below the
+// app's public/ and its label's translations beside it.
+const SCREENSHOT_KEYS = new Set([
+  'src',
+  'sizes',
+  'type',
+  'form_factor',
+  'label',
+  'label_localized',
+]);
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+// Folders and a file name of plain characters, without a leading dot.
+const SCREENSHOT_PATH =
+  /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(png|jpe?g)$/i;
+export const FORM_FACTORS = ['narrow', 'wide'];
+
+const invalidLabel = (label) =>
+  typeof label !== 'string' || label.trim() === ''
+    ? 'a label is text that says what the screenshot shows'
+    : undefined;
+
+/** The media type a screenshot's file name stands for, or undefined. */
+const typeOf = (src) =>
+  IMAGE_TYPES[src.match(SCREENSHOT_PATH)?.[1].toLowerCase()];
+
+function screenshotShapeProblems(description, where) {
+  const { screenshots } = description;
+  if (screenshots === undefined) return [];
+  if (!Array.isArray(screenshots))
+    return [`${where}.screenshots must be a list`];
+  const problems = [];
+  screenshots.forEach((shot, i) => {
+    const field = `${where}.screenshots[${i}]`;
+    if (shot === null || typeof shot !== 'object' || Array.isArray(shot)) {
+      problems.push(`${field} must be an object with src, sizes, type, form_factor and label`);
+      return;
+    }
+    for (const key of Object.keys(shot))
+      if (!SCREENSHOT_KEYS.has(key))
+        problems.push(`${field}: ${key} is not a known field`);
+    const type = typeof shot.src === 'string' ? typeOf(shot.src) : undefined;
+    if (type === undefined)
+      problems.push(
+        `${field}.src must be a PNG or JPEG file below the app's public/ folder, written relative to it, such as screenshots/start-narrow.png`,
+      );
+    else if (shot.type !== type)
+      problems.push(`${field}.type must be ${type}, the format its file name says`);
+    if (typeof shot.sizes !== 'string' || !/^[1-9]\d*x[1-9]\d*$/.test(shot.sizes))
+      problems.push(`${field}.sizes must be the image's width and height in pixels, such as 1280x800`);
+    if (!FORM_FACTORS.includes(shot.form_factor))
+      problems.push(
+        `${field}.form_factor must be narrow (a phone) or wide (a desktop window)`,
+      );
+    const label = invalidLabel(shot.label);
+    if (label) problems.push(`${field}.label: ${label}`);
+    problems.push(
+      ...localizedProblems(
+        `${field}.label_localized`,
+        shot.label_localized,
+        description.lang,
+        invalidLabel,
+      ),
+    );
+  });
+  return problems;
+}
+
+// What Chrome shows in its richer install dialog (Chromium's
+// installable_data_fetcher.cc): wide screenshots on the desktop, the others
+// on Android, at most 8 of each, every side from 320 to 3840 pixels, the
+// longer side at most 2.3 times the shorter, all in the first one's aspect
+// ratio. It leaves out a screenshot that breaks a rule without saying so.
+export const SCREENSHOT_LIMITS = { count: 8, min: 320, max: 3840, ratio: 2.3 };
+
+/**
+ * The problems of the screenshot files an app.json names: each must exist
+ * below the app's public/, be the image its type and sizes say, and fit what
+ * Chrome shows. `description` is the valid app.json of app `id`.
+ */
+export function screenshotProblems(root, id, description) {
+  const problems = [];
+  const first = {};
+  const count = {};
+  for (const shot of description.screenshots ?? []) {
+    const file = `apps/${id}/public/${shot.src}`;
+    const bytes = ifPresent(() =>
+      readFileSync(join(appDir(root, id), 'public', shot.src)),
+    );
+    if (bytes === undefined) {
+      problems.push(`${file} is missing; app.json lists it as a screenshot`);
+      continue;
+    }
+    const info = imageInfo(bytes);
+    if (info === undefined) {
+      problems.push(`${file} is not a PNG or JPEG image`);
+      continue;
+    }
+    if (info.type !== shot.type)
+      problems.push(
+        `${file} is ${info.type === 'image/png' ? 'a PNG' : 'a JPEG'} image; give it a file name that says so`,
+      );
+    const actual = `${info.width}x${info.height}`;
+    if (actual !== shot.sizes)
+      problems.push(
+        `${file} is ${actual} pixels, but app.json says ${shot.sizes}; write sizes as "${actual}"`,
+      );
+    const { width, height } = info;
+    const { min, max, ratio, count: most } = SCREENSHOT_LIMITS;
+    const kind = shot.form_factor;
+    count[kind] = (count[kind] ?? 0) + 1;
+    if (count[kind] === most + 1)
+      problems.push(
+        `apps/${id}/app.json lists more than ${most} ${kind} screenshots; Chrome shows only the first ${most}`,
+      );
+    if (Math.min(width, height) < min || Math.max(width, height) > max)
+      problems.push(
+        `${file} is ${actual} pixels; Chrome shows screenshots only from ${min} to ${max} pixels on each side`,
+      );
+    else if (Math.max(width, height) > Math.min(width, height) * ratio)
+      problems.push(
+        `${file} is ${actual} pixels; Chrome shows no screenshot whose longer side is more than ${ratio} times its shorter side`,
+      );
+    else if (first[kind] === undefined) first[kind] = { file, width, height };
+    else if (width * first[kind].height !== height * first[kind].width)
+      problems.push(
+        `${file} is ${actual} pixels, another shape than ${first[kind].file} (${first[kind].width}x${first[kind].height}); Chrome shows only ${kind} screenshots of the first one's aspect ratio`,
+      );
+  }
   return problems;
 }
 
@@ -128,6 +263,16 @@ const trimmed = (map) =>
         Object.entries(map).map(([language, text]) => [language, text.trim()]),
       );
 
+/** A screenshot of app.json with its texts trimmed, as `about` keeps it. */
+const screenshot = ({ src, sizes, type, form_factor, label, label_localized }) => ({
+  src,
+  sizes,
+  type,
+  form_factor,
+  label: label.trim(),
+  ...(label_localized === undefined ? {} : { label_localized: trimmed(label_localized) }),
+});
+
 /**
  * One app of apps.json with its title and description from app.json: the
  * shape the generator, the icon and the overview work with. `about` holds
@@ -144,6 +289,9 @@ export function describedApp(root, app) {
     short_name: shortName.trim(),
     ...(description === undefined ? {} : { description: description.trim() }),
     ...(categories === undefined ? {} : { categories }),
+    ...(described.screenshots === undefined
+      ? {}
+      : { screenshots: described.screenshots.map(screenshot) }),
     ...(described.publishDataContract ? { publishDataContract: true } : {}),
   };
   const localized = {

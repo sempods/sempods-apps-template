@@ -195,6 +195,14 @@ function pwaSource(app, colours, icons) {
   const about = ABOUT_KEYS.filter((key) => app.about[key] !== undefined).map(
     (key) => `    ${key}: ${json(app.about[key])},`,
   );
+  // The manifest takes one label per screenshot, in the base language; the
+  // catalog and app.jsonld carry its translations.
+  const screenshots = (app.about.screenshots ?? []).map(
+    ({ src, sizes, type, form_factor, label }) =>
+      `      ${json({ src: `${app.path}${src}`, sizes, type, form_factor, label })},`,
+  );
+  if (screenshots.length > 0)
+    about.push(`    screenshots: [\n${screenshots.join('\n')}\n    ],`);
   return `sempodsPwa({
   base,
   // The installed app's manifest, from app.json and the app's theme.

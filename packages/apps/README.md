@@ -21,8 +21,9 @@ Create a repository with `pnpm create @sempods/apps <directory>`
   `apps.json`, for example after a tooling update.
 - `pnpm run configure-site --production <origin>` records where the apps are
   published and regenerates their configuration.
-- `pnpm run build-site` builds all apps and the overview into one static site,
-  `site-dist/`, with `_redirects` rewrites for the apps' resource addresses.
+- `pnpm run build-site` builds all apps, the overview and a page per app to
+  share into one static site, `site-dist/`, with `_redirects` rewrites for
+  the apps' resource addresses.
 - `pnpm run sdk-update <version>` moves all apps to one SDK release: the SDK
   packages and the UI kit.
 - `pnpm run update [<version>]` checks that Node and pnpm suit the target

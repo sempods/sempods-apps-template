@@ -688,12 +688,19 @@ field names of a web app manifest:
   supports them. `pnpm run build-site` also publishes them, with the detail
   text, as the app's description `app.jsonld`, which the overview, an app
   store and other sites read.
-- An optional longer text for the app's detail page goes into `details.md`
-  next to `app.json`, in `lang`, and into `details.en.md` or `details.de.md`
-  for the other language. Write plain Markdown: headings from `##`, links
-  only to `https://` addresses, images only from below the app's path (for
-  example `/konsum/screenshot.png` from its `public/` folder), no HTML. Ask
-  the owner what the app is for before writing it and keep it short.
+- An optional longer text for the app's page in the catalog
+  (`/apps/<id>/`) goes into `details.md` next to `app.json`, in `lang`, and
+  into `details.en.md` or `details.de.md` for the other language. Write
+  plain Markdown: headings from `##`, links only to `https://` addresses,
+  images only from below the app's path (for example `/konsum/screenshot.png`
+  from its `public/` folder), no HTML. Ask the owner what the app is for
+  before writing it and keep it short.
+- An app shown in one language may still carry the other language's
+  `name_localized`, `description_localized` and detail text. The app itself
+  stays in its language; its page in the catalog, `app.jsonld` and a store
+  can list it in both.
+- `screenshots` shows the app in a browser's install dialog, on its page in
+  the catalog and in a store; see [Add screenshots](#add-screenshots).
 
 Describe a useful moment in the app. A data explorer's texts could read:
 
@@ -713,6 +720,56 @@ technical term only where the reader needs it to act. Do not promise more
 than the app does: say where data is stored or who can see it only as the
 app actually provides it. Match the
 app's own tone: a shopping list can simply say "Your shopping list."
+
+#### Add screenshots
+
+Offer screenshots once a screen has passed the [visual check](visual-check.md):
+its 375px view becomes a `narrow` screenshot for phones, its desktop view a
+`wide` one. Show a useful moment with synthetic records in the test context,
+never real data or a person's name, and capture only the viewport, in light
+mode unless the owner prefers dark. Two to four of each form factor are
+enough; ask the owner which moments to show.
+
+Save each as PNG, or JPEG for photos, below the app's `public/` folder and
+list it in `app.json` in the order to show:
+
+```json
+"screenshots": [
+  {
+    "src": "screenshots/list-narrow.png",
+    "sizes": "750x1334",
+    "type": "image/png",
+    "form_factor": "narrow",
+    "label": "Die Einkaufsliste mit drei offenen Einträgen",
+    "label_localized": { "en": "The shopping list with three open items" }
+  },
+  {
+    "src": "screenshots/list-wide.png",
+    "sizes": "1280x800",
+    "type": "image/png",
+    "form_factor": "wide",
+    "label": "Die Einkaufsliste neben dem Vorrat"
+  }
+]
+```
+
+- `src` is the file's path below `public/`; the build publishes it below the
+  app's path, `/<id>/screenshots/list-narrow.png`.
+- `sizes` is the image's width and height in pixels. A 375px view captured
+  at twice the resolution is 750 pixels wide.
+- `form_factor` is `narrow` (a phone) or `wide` (a desktop window).
+- `label` says what the screenshot shows, in `lang`, as alt text does;
+  `label_localized` holds the other language. The installed app's manifest
+  takes `label` only; the app's page and `app.jsonld` take both.
+
+`pnpm run check` compares each file with its entry and with what Chrome's
+install dialog shows: every side from 320 to 3840 pixels, the longer side
+at most 2.3 times the shorter, all screenshots of one form factor in the same
+aspect ratio and at most eight of them. Capturing every view of a form factor
+at the same window size keeps them in one shape. Screenshots are not cached
+for offline use; keep each file small, a few hundred kilobytes at most. Run
+`pnpm run regenerate` after changing them. The [publish guide](publish.md#where-screenshots-and-the-apps-page-appear)
+says where they appear.
 
 `pnpm run check` reports a missing translation or a detail text outside these
 rules. Do not hand-edit `apps/<id>/src/sempods.generated.ts` or

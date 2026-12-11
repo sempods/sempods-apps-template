@@ -93,7 +93,7 @@ describe('build-site', () => {
       assert.match(index, /Hier erscheinen bald Apps\./);
       assert.match(index, /navigator\.languages/);
       assert.doesNotMatch(index, /class="app-list"|<footer>/);
-      assert.match(file('404.html'), /<title>Page not found<\/title>/);
+      assert.match(file('404.html'), /<title data-titles="[^"]*">Page not found<\/title>/);
       assert.match(file('favicon.svg'), /<svg /);
       const catalog = JSON.parse(file('apps.jsonld'));
       assert.equal(catalog['@id'], 'https://apps.example.org/');
@@ -230,6 +230,7 @@ describe('build-site', () => {
         {
           name: { '@container': '@language' },
           description: { '@container': '@language' },
+          caption: { '@container': '@language' },
         },
       ],
       '@id': iri,
@@ -247,6 +248,7 @@ describe('build-site', () => {
       applicationCategory: ['shopping'],
       inLanguage: ['de'],
       url: iri,
+      mainEntityOfPage: { '@id': 'https://apps.example.org/apps/konsum/' },
       image: `${iri}icon-512.png`,
       isPartOf: { '@id': 'https://apps.example.org/' },
       publisher: { '@id': 'https://pod.example.org/profile/card#me' },
@@ -278,6 +280,9 @@ describe('build-site', () => {
       ],
     );
     assert.equal('subjectOf' in catalog.itemListElement[0].item, false);
+    assert.deepEqual(catalog.itemListElement[0].item.mainEntityOfPage, {
+      '@id': 'https://apps.example.org/apps/konsum/',
+    });
     assert.match(read('index.html'), /<link rel="alternate" type="application\/ld\+json" href="\/apps\.jsonld" \/>/);
   });
 
@@ -519,15 +524,17 @@ describe('build-site', () => {
     const html = read('index.html');
     // The apps are shown in German and English, English first.
     assert.match(html, /<html lang="en" data-languages="en de">/);
-    assert.match(html, /<a class="launch" href="\/konsum\/" target="_blank" rel="noopener noreferrer">/);
+    assert.match(html, /<a class="listing" href="\/apps\/konsum\/">/);
     assert.match(html, /<h2><span lang="de">Einkauf<\/span><\/h2>/);
     assert.match(html, /<img class="icon" src="\/konsum\/icon-192\.png" alt=""/);
     assert.match(html, /<a class="open" href="\/konsum\/" target="_blank" rel="noopener noreferrer">/);
-    assert.match(html, /<article class="detail" id="konsum">/);
-    assert.match(html, /<div class="text" lang="de"><h2>Wofür<\/h2>/);
+    // Each app has its page, in the overview's languages.
+    const konsum = read('apps/konsum/index.html');
+    assert.match(konsum, /<html lang="en" data-languages="en de">/);
+    assert.match(konsum, /<div class="text" lang="de"><h2>Wofür<\/h2>/);
     // Only a PWA can be installed.
-    assert.match(html, /<article class="detail" id="konsum">[\s\S]*<details class="install">[\s\S]*<article class="detail" id="notes">/);
-    assert.doesNotMatch(html.split('<article class="detail" id="notes">')[1], /class="install"/);
+    assert.match(konsum, /<details class="install">/);
+    assert.doesNotMatch(read('apps/notes/index.html'), /class="install"/);
     // Without an icon, a letter stands in.
     assert.match(html, /<span class="icon letter" aria-hidden="true">N<\/span>/);
   });
@@ -555,6 +562,159 @@ describe('build-site', () => {
     const html = read('index.html');
     assert.match(html, /<h2><span lang="de">Einkauf<\/span><\/h2>/);
     assert.doesNotMatch(html, /<span[^>]* lang="en">Einkauf</);
+  });
+
+  // A PNG's header, as check and build-site read it.
+  const png = (width, height) => {
+    const bytes = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
+    bytes.writeUInt32BE(13, 8);
+    bytes.write('IHDR', 12, 'latin1');
+    bytes.writeUInt32BE(width, 16);
+    bytes.writeUInt32BE(height, 20);
+    return bytes;
+  };
+  const SHOTS = [
+    {
+      src: 'shots/list.png',
+      sizes: '400x800',
+      type: 'image/png',
+      form_factor: 'narrow',
+      label: 'Die Einkaufsliste',
+      label_localized: { en: 'The shopping list' },
+    },
+    {
+      src: 'shots/wide.png',
+      sizes: '1280x800',
+      type: 'image/png',
+      form_factor: 'wide',
+      label: 'Liste und Vorrat',
+    },
+  ];
+  const withScreenshots = (about = {}) => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const dir = join(root, 'apps', 'konsum');
+    mkdirSync(join(dir, 'public', 'shots'), { recursive: true });
+    writeFileSync(join(dir, 'public', 'shots', 'list.png'), png(400, 800));
+    writeFileSync(join(dir, 'public', 'shots', 'wide.png'), png(1280, 800));
+    writeFileSync(
+      join(dir, 'app.json'),
+      JSON.stringify({
+        lang: 'de',
+        name: 'Einkauf',
+        description: 'Was fehlt.',
+        screenshots: SHOTS,
+        ...about,
+      }),
+    );
+    regenerate(root);
+  };
+
+  it('describes screenshots in the manifest, app.jsonld and the site catalog', () => {
+    withScreenshots();
+    const vite = readFileSync(join(root, 'apps', 'konsum', 'vite.sempods.generated.ts'), 'utf8');
+    // The manifest takes the app's path and one label, without translations.
+    assert.match(
+      vite,
+      /screenshots: \[\n {6}\{"src":"\/konsum\/shots\/list\.png","sizes":"400x800","type":"image\/png","form_factor":"narrow","label":"Die Einkaufsliste"\},\n {6}\{"src":"\/konsum\/shots\/wide\.png"/,
+    );
+    assert.doesNotMatch(vite, /label_localized/);
+    buildSite(root, { build });
+    const iri = 'https://apps.example.org/konsum/';
+    const screenshot = [
+      {
+        '@type': 'ImageObject',
+        contentUrl: `${iri}shots/list.png`,
+        encodingFormat: 'image/png',
+        width: 400,
+        height: 800,
+        caption: { de: 'Die Einkaufsliste', en: 'The shopping list' },
+      },
+      {
+        '@type': 'ImageObject',
+        contentUrl: `${iri}shots/wide.png`,
+        encodingFormat: 'image/png',
+        width: 1280,
+        height: 800,
+        caption: { de: 'Liste und Vorrat' },
+      },
+    ];
+    assert.deepEqual(JSON.parse(read('konsum/app.jsonld')).screenshot, screenshot);
+    const card = JSON.parse(read('apps.jsonld')).itemListElement[0].item;
+    assert.deepEqual(card.screenshot, screenshot);
+    // The screenshots are published with the app.
+    assert.ok(exists('konsum/shots/list.png'));
+    const page = read('apps/konsum/index.html');
+    assert.match(page, /<img lang="de" src="\/konsum\/shots\/wide\.png" alt="Liste und Vorrat" width="1280" height="800"/);
+    assert.match(page, /<meta property="og:image" content="https:\/\/apps\.example\.org\/konsum\/shots\/wide\.png" \/>/);
+    assert.match(page, /<meta property="og:image:width" content="1280" \/>/);
+    assert.match(page, /<meta name="twitter:card" content="summary_large_image" \/>/);
+  });
+
+  it("gives each app a page to share outside the app's scope", () => {
+    withScreenshots();
+    buildSite(root, { build });
+    const page = read('apps/konsum/index.html');
+    const address = 'https://apps.example.org/apps/konsum/';
+    assert.match(page, new RegExp(`<link rel="canonical" href="${address}" />`));
+    assert.match(page, new RegExp(`<meta property="og:url" content="${address}" />`));
+    assert.match(page, /data-url="https:\/\/apps\.example\.org\/apps\/konsum\/"/);
+    assert.match(page, /<link rel="alternate" type="application\/ld\+json" href="\/konsum\/app\.jsonld" \/>/);
+    assert.equal(page.match(/<h1\b/g).length, 1);
+    // The app's identity and launch address stay its own path, and the page
+    // lies outside every installed app's scope.
+    const { scope } = manifestAddresses(
+      JSON.parse(read('konsum/manifest.webmanifest')),
+      'https://apps.example.org/konsum/manifest.webmanifest',
+    );
+    assert.equal(scope, 'https://apps.example.org/konsum/');
+    for (const id of ['konsum', 'notes'])
+      assert.ok(!`https://apps.example.org/apps/${id}/`.startsWith(scope));
+    assert.match(page, /<a class="open primary" href="\/konsum\/" target="_blank"/);
+    // Old /#<id> links on the overview go on to the page.
+    const overview = read('index.html');
+    assert.match(overview, /const ids = \["konsum","notes"\];/);
+    assert.match(overview, /<li class="app-row" id="konsum">/);
+  });
+
+  it('keeps translations of a monolingual app for its listing', () => {
+    withScreenshots({
+      name_localized: { en: 'Shopping' },
+      description_localized: { en: 'What is missing.' },
+    });
+    writeFileSync(join(root, 'apps', 'konsum', 'details.md'), '## Wofür\n\nFür alle.\n');
+    writeFileSync(join(root, 'apps', 'konsum', 'details.en.md'), '## What for\n\nFor everyone.\n');
+    buildSite(root, { build });
+    const description = JSON.parse(read('konsum/app.jsonld'));
+    // The app shows German only; its listing keeps the English texts.
+    assert.deepEqual(description.inLanguage, ['de']);
+    assert.deepEqual(description.name, { de: 'Einkauf', en: 'Shopping' });
+    assert.deepEqual(description.description, { de: 'Was fehlt.', en: 'What is missing.' });
+    assert.deepEqual(
+      description.subjectOf.map((text) => text.inLanguage),
+      ['de', 'en'],
+    );
+    // The page shows them in the site's languages, English first as the
+    // other app's, and previews in English.
+    const page = read('apps/konsum/index.html');
+    assert.match(page, /<html lang="en" data-languages="en de">/);
+    assert.match(page, /<title data-titles="[^"]*">Shopping · Apps<\/title>/);
+    assert.match(page, /<div class="text" data-l="en" lang="en"><h2>What for<\/h2>[\s\S]*<div class="text" data-l="de" lang="de"><h2>Wofür<\/h2>/);
+    assert.match(page, /<meta property="og:title" content="Shopping" \/>/);
+    assert.match(page, /<meta property="og:locale" content="en_US" \/>/);
+    assert.match(page, /<meta property="og:locale:alternate" content="de_DE" \/>/);
+    // German is the only language the app itself is shown in.
+    assert.match(page, /<dd><span lang="de">Deutsch<\/span><\/dd>/);
+  });
+
+  it('refuses screenshots that do not match their files', () => {
+    withScreenshots();
+    writeFileSync(join(root, 'apps', 'konsum', 'public', 'shots', 'wide.png'), png(1200, 800));
+    assert.throws(
+      () => buildSite(root, { build }),
+      /apps\/konsum\/public\/shots\/wide\.png is 1200x800 pixels, but app\.json says 1280x800[\s\S]*pnpm run check/,
+    );
+    assert.equal(builds.length, 0);
   });
 
   it('replaces a did.json the app ships with the site identity', () => {

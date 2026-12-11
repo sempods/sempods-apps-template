@@ -2,9 +2,10 @@
 
 All apps of the repository are published together as one static site. Each
 app lives under its own path (`https://<host>/<id>/`), and an overview at `/`
-lists them in the order of `apps.json`. An app's name/icon and "Open" launch
-it in a new tab. "Details" opens `/#<id>` with its description, languages
-and installation help, in the catalog's languages. Read this guide before
+lists them in the order of `apps.json`. "Open" launches an app in a new tab.
+An app's name and icon lead to its page, `/apps/<id>/`, with its description,
+screenshots, languages, installation help and a Share button, in the
+catalog's languages; that page is the address to share. Read this guide before
 the first deployment, together with the
 installed SDK's `deployment.md` and `pwa.md`
 (`node_modules/@sempods/app-sdk/docs/`). The site can go online before the
@@ -43,7 +44,7 @@ pnpm run build-site --profile preview  # the fixed preview address
 ```
 
 It builds every app into `site-dist/<id>/` with the published identity and
-writes the overview, `did.json` per app (`/<id>/did.json`, needed by some
+writes the overview, each app's page `apps/<id>/index.html`, `did.json` per app (`/<id>/did.json`, needed by some
 Pods), the SDK's licence notices, `<id>/callback.html` for each callback,
 `<id>/<route>.html` for each route an app lists in `apps.json` (in subfolders
 for a route such as `tasks/add`), a top-level `404.html` for unknown paths,
@@ -74,6 +75,37 @@ A build only works on the origin it was made for: opened anywhere else, the SDK
 stops with a configuration error. Previews on other addresses, such as one per
 pull request or per commit, therefore show no working sign-in. Turn them off
 or treat them as unusable.
+
+### Where screenshots and the app's page appear
+
+- **The app's page**, `https://<host>/apps/<id>/`, is the address to share.
+  Its Share button opens the device's share sheet where the browser has one
+  and otherwise copies the address. Messengers and social sites build their
+  link preview from the page's Open Graph tags: the app's name, description
+  and first `wide` screenshot (else its icon), in the catalog's first
+  language. The page lies outside the app's path, so an installed app never
+  takes it over, and the app's launch address and identity stay
+  `https://<host>/<id>/`. An old link to `/#<id>` on the overview leads to
+  the page.
+- **Chrome** shows a larger install dialog with the description and
+  screenshots once the manifest has at least one screenshot for the device:
+  on Android from Chrome 94 the ones that are not `wide`, on the desktop from
+  Chrome 108 the `wide` ones
+  ([Chrome's announcement](https://developer.chrome.com/blog/richer-pwa-installation)).
+  Chrome calls the dialog experimental and leaves out a screenshot outside
+  the limits `pnpm run check` applies, without a message.
+- **Safari** on iPhone, iPad (Add to Home Screen) and the Mac (Add to Dock)
+  installs a web app by its icon and name; Apple does not document a use of
+  manifest screenshots. Do not promise the owner screenshots there.
+- **A store or another site** reads the site's list `/apps.jsonld`, one card
+  per app, or an app's `/<id>/app.jsonld`, which adds the detail texts; both
+  may be read from any origin. Each card has `url`, the launch address and
+  identity; `mainEntityOfPage`, the app's page to link and share; `image`,
+  the largest icon; and `screenshot`, one `ImageObject` per screenshot with
+  `contentUrl`, `width`, `height`, `encodingFormat` and a `caption` per
+  language. `inLanguage` lists the languages the app is shown in; `name`,
+  `description` and `caption` may hold translations beyond them, for a
+  listing in that language.
 
 ## 3. What the host must provide
 
@@ -334,6 +366,9 @@ SDK's `deployment.md`.
    - `curl -s -D - 'https://<host>/<id>/app.jsonld'` returns the JSON with
      `"@id": "https://<host>/<id>/"` and the header
      `access-control-allow-origin: *`;
+   - `curl -s 'https://<host>/apps/<id>/' | grep 'og:'` shows the app's
+     page with `og:url` `https://<host>/apps/<id>/` and an `og:image` that
+     loads;
    - for an app with `"pwa": true`, `curl -s -o /dev/null -D - 'https://<host>/<id>/sw.js'`
      returns `200` with `cache-control: public, max-age=0, must-revalidate`;
    - each route, `curl -s -o /dev/null -D - 'https://<host>/<id>/<route>'`,

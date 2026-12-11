@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   renderMarkdown,
+  renderAppPage,
   renderNotFound,
   renderOverview,
   SITE_THEME,
@@ -33,6 +34,7 @@ function contrast(a, b) {
 const entry = (id, name, { lang = 'de', languages = [lang], ...rest } = {}) => ({
   id,
   href: `/${id}/`,
+  page: `https://apps.example.org/apps/${id}/`,
   lang,
   name: Object.fromEntries(languages.map((language) => [language, name])),
   languages,
@@ -72,7 +74,7 @@ describe('overview page', () => {
     );
     assert.deepEqual(siteLanguages(catalog, []), ['de', 'en']);
     assert.match(html, /<html lang="de" data-languages="de en">/);
-    assert.match(html, /<title>Danilos Apps<\/title>/);
+    assert.match(html, /<title data-titles="\{&#34;de&#34;:&#34;Danilos Apps&#34;,&#34;en&#34;:&#34;Danilo&#39;s apps&#34;\}">Danilos Apps<\/title>/);
     assert.match(html, /<span data-l="de" lang="de">Danilos Apps<\/span><span data-l="en" lang="en">Danilo&#39;s apps<\/span>/);
     assert.match(html, /<p data-l="en" lang="en">Small apps\.<\/p>/);
     // The switch appears only with script, which also picks the language.
@@ -95,8 +97,11 @@ describe('overview page', () => {
   it('takes one language without a catalog when all apps share it', () => {
     const html = renderOverview([entry('a', 'A'), entry('b', 'B')]);
     assert.match(html, /<html lang="de" data-languages="de">/);
-    // Neither script nor switch, in any spelling.
-    assert.doesNotMatch(html, /<script\b|class="switch"/i);
+    // Neither switch nor its script, in any spelling; one script forwards
+    // old /#<id> links.
+    assert.doesNotMatch(html, /class="switch"|navigator\.languages|data-titles/i);
+    assert.equal(html.match(/<script\b/gi).length, 1);
+    assert.match(html, /<title>Apps<\/title>/);
     assert.deepEqual(
       siteLanguages(undefined, [entry('a', 'A'), entry('b', 'B', { lang: 'en' })]),
       ['en', 'de'],
@@ -105,41 +110,139 @@ describe('overview page', () => {
       siteLanguages(undefined, [entry('a', 'A', { languages: ['en', 'de'] })]),
       ['en', 'de'],
     );
+    // A translation of the listing offers its language, though the app's
+    // own pages do not show it.
+    assert.deepEqual(
+      siteLanguages(undefined, [
+        entry('a', 'A', { description: { de: 'Was fehlt.', en: 'What is missing.' } }),
+      ]),
+      ['de', 'en'],
+    );
   });
 
-  it('opens apps directly and keeps metadata in the secondary detail view', () => {
+  it('opens apps directly and links each row to the app page', () => {
     const html = renderOverview(
       [
         entry('konsum', 'Konsum', {
           icon: '/konsum/icon-192.png',
           categories: ['shopping', 'lifestyle'],
           installable: true,
-          details: { de: '## Wofür\n\nFür [alle](https://example.org).\n' },
         }),
         entry('notes', 'Notes', { lang: 'en' }),
       ],
       catalog,
     );
-    assert.match(html, /<a class="launch" href="\/konsum\/" target="_blank" rel="noopener noreferrer">/);
-    assert.match(html, /<a class="details-link" href="#konsum">/);
+    assert.match(html, /<li class="app-row" id="konsum">\s*<a class="listing" href="\/apps\/konsum\/">/);
     assert.match(html, /<a class="open" href="\/konsum\/" target="_blank" rel="noopener noreferrer">/);
-    assert.match(html, /<a class="open primary" href="\/konsum\/" target="_blank" rel="noopener noreferrer">/);
     assert.match(html, /<img class="icon" src="\/konsum\/icon-192\.png" alt="" width="52" height="52" \/>/);
-    const [list, details] = html.split('<article class="detail" id="konsum">');
-    assert.ok(details);
-    // The list is for launching; metadata stays in the detail view.
-    assert.doesNotMatch(list, />Einkaufen<|>Lifestyle<|Installierbar/);
-    assert.match(details, />Einkaufen<[\s\S]*>Lifestyle</);
+    // The list is for launching; metadata stays on the app's page.
+    assert.doesNotMatch(html, />Einkaufen<|>Lifestyle<|class="detail"|class="install"|#konsum"/);
+    assert.match(html, /Apps öffnen in einem neuen Tab\./);
+    assert.match(html, /<span class="vh"> <span data-l="de" lang="de">\(öffnet in einem neuen Tab\)<\/span>/);
+    // Old /#<id> links go on to the app's page.
+    assert.match(html, /const ids = \["konsum","notes"\];[\s\S]*location\.replace\('\/apps\/' \+ id \+ '\/'\)/);
+  });
+
+  it("shows an app's page with its texts, facts and launch action", () => {
+    const konsum = entry('konsum', 'Konsum', {
+      icon: '/konsum/icon-192.png',
+      categories: ['shopping', 'lifestyle'],
+      installable: true,
+      description: { de: 'Was fehlt.' },
+      details: { de: '## Wofür\n\nFür [alle](https://example.org).\n' },
+    });
+    const html = renderAppPage(konsum, [konsum, entry('notes', 'Notes', { lang: 'en' })], catalog);
+    assert.match(html, /<title data-titles="[^"]*">Konsum · Danilos Apps<\/title>/);
+    assert.match(html, /&#34;en&#34;:&#34;Konsum · Danilo&#39;s apps&#34;/);
+    // One heading, the app's name; no catalog intro.
+    assert.equal(html.match(/<h1\b/g).length, 1);
+    assert.match(html, /<h1><span lang="de">Konsum<\/span><\/h1>/);
+    assert.doesNotMatch(html, /class="intro"/);
+    assert.match(html, />Einkaufen<[\s\S]*>Lifestyle</);
     assert.match(html, /<h2>Wofür<\/h2>\n<p>Für <a href="https:\/\/example\.org">alle<\/a>\.<\/p>/);
     assert.match(html, /<a href="https:\/\/pod\.example\.org\/profile\/card#me">/);
-    // The install hint only for an app that can be installed.
-    assert.equal(html.match(/<details class="install">/g).length, 1);
-    assert.match(details, /<summary><span data-l="de" lang="de">Auf dem Gerät installieren<\/span>/);
+    assert.match(html, /<details class="install">\s*<summary><span data-l="de" lang="de">Auf dem Gerät installieren<\/span>/);
     assert.doesNotMatch(html, /<details class="install" open/);
-    assert.match(html, /Apps öffnen in einem neuen Tab\./);
-    // Link names say so too, and name the app on the detail view's action.
-    assert.match(html, /<span class="vh"> <span data-l="de" lang="de">\(öffnet in einem neuen Tab\)<\/span>/);
-    assert.match(details, /<span data-l="de" lang="de">Konsum öffnen<\/span><span data-l="en" lang="en">Open Konsum<\/span>/);
+    assert.match(html, /<a class="back" href="\/">/);
+    assert.match(html, /<a class="open primary" href="\/konsum\/" target="_blank" rel="noopener noreferrer">/);
+    assert.match(html, /<span data-l="de" lang="de">Konsum öffnen<\/span><span data-l="en" lang="en">Open Konsum<\/span>/);
+    // Machines find the app's description beside it.
+    assert.match(html, /<link rel="alternate" type="application\/ld\+json" href="\/konsum\/app\.jsonld" \/>/);
+  });
+
+  it('shares the canonical address, only with script', () => {
+    const html = renderAppPage(entry('a', 'A'), [entry('a', 'A')]);
+    assert.match(html, /<link rel="canonical" href="https:\/\/apps\.example\.org\/apps\/a\/" \/>/);
+    assert.match(html, /<button type="button" class="share" hidden data-url="https:\/\/apps\.example\.org\/apps\/a\/" data-copied="\{&#34;de&#34;:&#34;Link kopiert&#34;\}"/);
+    assert.match(html, /<p class="share-status" role="status"><\/p>/);
+    assert.match(html, /navigator\.share\(\{ title: document\.title, url \}\)/);
+    assert.match(html, /error\.name === 'AbortError'/);
+    assert.match(html, /navigator\.clipboard\.writeText\(url\)/);
+    assert.match(html, /button\.hidden = false/);
+  });
+
+  it('previews the page with the first wide screenshot in the first language', () => {
+    const shots = [
+      {
+        src: '/konsum/shots/narrow.png',
+        url: 'https://apps.example.org/konsum/shots/narrow.png',
+        sizes: '400x800',
+        type: 'image/png',
+        form_factor: 'narrow',
+        label: { de: 'Liste', en: 'List' },
+      },
+      {
+        src: '/konsum/shots/wide.jpg',
+        url: 'https://apps.example.org/konsum/shots/wide.jpg',
+        sizes: '1280x800',
+        type: 'image/jpeg',
+        form_factor: 'wide',
+        label: { de: 'Liste & <Filter>' },
+      },
+    ];
+    const konsum = entry('konsum', 'Konsum', {
+      languages: ['de', 'en'],
+      description: { de: 'Was fehlt.', en: 'What is missing.' },
+      image: 'https://apps.example.org/konsum/icon-512.png',
+      screenshots: shots,
+    });
+    const html = renderAppPage(konsum, [konsum], catalog);
+    const head = html.slice(0, html.indexOf('</head>'));
+    for (const [key, value] of [
+      ['og:type', 'website'],
+      ['og:url', 'https://apps.example.org/apps/konsum/'],
+      ['og:title', 'Konsum'],
+      ['og:description', 'Was fehlt.'],
+      ['og:site_name', 'Danilos Apps'],
+      ['og:locale', 'de_DE'],
+      ['og:locale:alternate', 'en_US'],
+      ['og:image', 'https://apps.example.org/konsum/shots/wide.jpg'],
+      ['og:image:alt', 'Liste &#38; &#60;Filter&#62;'],
+      ['og:image:type', 'image/jpeg'],
+      ['og:image:width', '1280'],
+      ['og:image:height', '800'],
+    ])
+      assert.match(head, new RegExp(`<meta property="${key}" content="${value.replace(/[.+?()[\]\\/]/g, '\\$&')}" />`), key);
+    assert.match(head, /<meta name="twitter:card" content="summary_large_image" \/>/);
+    assert.match(head, /<meta name="description" content="Was fehlt\." \/>/);
+    // Every screenshot shows, its label as alternative text per language.
+    assert.match(html, /<h2 class="vh" id="screenshots"><span data-l="de" lang="de">Bildschirmfotos<\/span><span data-l="en" lang="en">Screenshots<\/span><\/h2>\s*<ul class="shots" aria-labelledby="screenshots">/);
+    assert.match(html, /<li class="narrow"><img data-l="de" lang="de" src="\/konsum\/shots\/narrow\.png" alt="Liste" width="400" height="800" loading="lazy" decoding="async" \/><img data-l="en" lang="en" src="\/konsum\/shots\/narrow\.png" alt="List"/);
+    assert.match(html, /<li class="wide"><img lang="de" src="\/konsum\/shots\/wide\.jpg" alt="Liste &#38; &#60;Filter&#62;" width="1280" height="800"/);
+    assert.doesNotMatch(html, /<Filter>/);
+  });
+
+  it('previews the icon without a wide screenshot', () => {
+    const plain = entry('a', 'A', { image: 'https://apps.example.org/a/icon-512.png' });
+    const head = renderAppPage(plain, [plain]);
+    assert.match(head, /<meta property="og:image" content="https:\/\/apps\.example\.org\/a\/icon-512\.png" \/>/);
+    assert.match(head, /<meta property="og:image:alt" content="A" \/>/);
+    assert.match(head, /<meta name="twitter:card" content="summary" \/>/);
+    assert.doesNotMatch(head, /og:locale:alternate|og:image:width|class="shots"/);
+    // Without any image, the card still names the page.
+    const bare = renderAppPage(entry('b', 'B'), [entry('b', 'B')]);
+    assert.doesNotMatch(bare, /og:image/);
+    assert.match(bare, /<meta property="og:title" content="B" \/>/);
   });
 
   it("takes its one colour from the site theme's palette", () => {
@@ -148,7 +251,7 @@ describe('overview page', () => {
     // The default sage theme's checked roles, with no separate band palette.
     assert.match(html, /--primary: light-dark\(#3e6b56, #a2cbb4\);/);
     assert.match(html, /<header class="bar">/);
-    assert.match(html, /<li class="app-row">/);
+    assert.match(html, /<li class="app-row" id="a">/);
   });
 
   it("uses the catalog's theme on the overview and the not-found page", () => {
@@ -196,14 +299,13 @@ describe('overview page', () => {
       entry(`app-${i}`, `App ${i}`, i === 0 ? {} : { categories: [i % 2 ? 'games' : 'shopping'] }),
     );
     const html = renderOverview(many);
-    const ids = [...html.matchAll(/<a class="details-link" href="#([^"]+)">/g)].map(([, id]) => id);
+    const ids = [...html.matchAll(/<a class="listing" href="\/apps\/([^/]+)\/">/g)].map(([, id]) => id);
     assert.deepEqual(ids, many.map(({ id }) => id));
     assert.equal(html.match(/<ul class="app-list">/g).length, 1);
   });
 
   it('keeps an app with no summary or Markdown usable without an empty text column', () => {
-    const html = renderOverview([entry('plain', 'Plain')]);
-    assert.match(html, /<a class="launch" href="\/plain\/"/);
+    const html = renderAppPage(entry('plain', 'Plain'), [entry('plain', 'Plain')]);
     assert.match(html, /<div class="about no-text">/);
     assert.match(html, /<dl class="facts">/);
     assert.doesNotMatch(html, /<div class="text"|<details class="install">/);
@@ -220,7 +322,7 @@ describe('overview page', () => {
     assert.match(renderOverview([], catalog), /<html lang="de" data-languages="de en">/);
     assert.match(renderNotFound([]), /<html lang="en" data-languages="en de">/);
     const missing = renderNotFound([entry('a', 'A')], catalog);
-    assert.match(missing, /<title>Seite nicht gefunden<\/title>/);
+    assert.match(missing, /<title data-titles="[^"]*">Seite nicht gefunden<\/title>/);
     assert.match(missing, /<a class="back" href="\/"><svg [^>]*>.*<\/svg><span data-l="de" lang="de">Alle Apps<\/span><span data-l="en" lang="en">All apps<\/span><\/a>/);
   });
 });

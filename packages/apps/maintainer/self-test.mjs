@@ -29,7 +29,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 import semver from 'semver';
 import { readJson, writeJson } from '../scripts/lib/json.mjs';
 import { TOOLING } from '../scripts/lib/paths.mjs';
@@ -312,6 +312,52 @@ function themeCheck(repo) {
 const OWNER_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="30" fill="#c2410c"/></svg>\n';
 
+/** A small real PNG: a bar of `top` above `rest`, as a screen with a header. */
+function screenshotPng(width, height, top, rest) {
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, 'latin1');
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+    return Buffer.concat([head, data, sum]);
+  };
+  const rows = Buffer.alloc(height * (width * 3 + 1));
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++)
+      rows.set(y < height / 8 ? top : rest, y * (width * 3 + 1) + 1 + x * 3);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8); // 8 bits, RGB, no interlace
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// The generated app's screenshots: a phone and a desktop view.
+const SCREENSHOTS = [
+  {
+    src: 'screenshots/start-narrow.png',
+    sizes: '400x800',
+    type: 'image/png',
+    form_factor: 'narrow',
+    label: 'The start screen',
+    label_localized: { de: 'Der Startbildschirm' },
+  },
+  {
+    src: 'screenshots/start-wide.png',
+    sizes: '1280x800',
+    type: 'image/png',
+    form_factor: 'wide',
+    label: 'The start screen on a desktop',
+    label_localized: { de: 'Der Startbildschirm am Desktop' },
+  },
+];
+
 /**
  * Draws an owner's icon.svg in the tooling's browser and gives the app texts
  * the manifest carries: a translated name and a category.
@@ -347,16 +393,34 @@ function ownerIcon(repo) {
     assert.equal(readFileSync(join(dir, 'icon-maskable.svg'), 'utf8'), maskable);
   }
   const about = join(dir, 'app.json');
+  mkdirSync(pub('screenshots'), { recursive: true });
+  writeFileSync(pub(SCREENSHOTS[0].src), screenshotPng(400, 800, [62, 107, 86], [247, 249, 247]));
+  writeFileSync(pub(SCREENSHOTS[1].src), screenshotPng(1280, 800, [62, 107, 86], [247, 249, 247]));
   writeJson(about, {
     ...readJson(about),
     name_localized: { de: 'Selbsttest' },
     categories: ['utilities'],
     description: 'A small test app.',
     description_localized: { de: 'Eine kleine Test-App.' },
+    screenshots: [{ ...SCREENSHOTS[0], sizes: '800x400' }, SCREENSHOTS[1]],
   });
+  // check compares each screenshot with its file.
+  const wrong = spawnSync('pnpm', ['run', '--silent', 'check'], {
+    cwd: repo,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
+  if (
+    wrong.status === 0 ||
+    !`${wrong.stdout}${wrong.stderr}`.includes(
+      `apps/${FIXTURE}/public/screenshots/start-narrow.png is 400x800 pixels, but app.json says 800x400`,
+    )
+  )
+    throw new Error(`check did not compare a screenshot with its file:\n${wrong.stdout}${wrong.stderr}`);
+  writeJson(about, { ...readJson(about), screenshots: SCREENSHOTS });
   pnpmRun(repo, 'regenerate');
   pnpmRun(repo, 'check', '--standalone', FIXTURE);
-  console.log("✓ owner's icon drawn in the browser; texts and category in app.json");
+  console.log("✓ owner's icon drawn in the browser; texts, category and screenshots in app.json");
 }
 
 // Exercise the shipped app, including CSS and JavaScript, without a real Pod.
@@ -556,9 +620,11 @@ async function appThemeCheck(repo) {
 }
 
 /**
- * Opens the built overview in Chromium, as a visitor with a German browser:
- * the list launches apps directly, Details opens the secondary view, and
- * language choice, narrow screens and no-script navigation keep working.
+ * Opens the built site in Chromium, served at http://localhost as a static
+ * host serves it, as a visitor with a German browser: the list launches apps
+ * directly and leads to each app's page, whose language switch, screenshots,
+ * install help and Share button work, also on narrow screens, in dark mode
+ * and, apart from sharing, without script. Old /#<id> links lead to the page.
  */
 async function overviewCheck(repo) {
   const require = createRequire(
@@ -566,58 +632,135 @@ async function overviewCheck(repo) {
   );
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
+  const site = join(repo, 'site-dist');
+  const mime = {
+    '.html': 'text/html',
+    '.js': 'text/javascript',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jsonld': 'application/ld+json',
+  };
+  const serve = async (context) => {
+    await context.route('**/*', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const file = join(site, path.endsWith('/') ? `${path}index.html` : path);
+      if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      await route.fulfill({
+        body: readFileSync(file),
+        contentType: mime[extname(file)] ?? 'application/octet-stream',
+      });
+    });
+  };
+  const origin = 'http://localhost';
+  const appPage = `${origin}/apps/${FIXTURE}/`;
+  const fits = (page) =>
+    page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   try {
-    const url = pathToFileURL(join(repo, 'site-dist', 'index.html')).href;
-    const page = await browser.newPage({ locale: 'de-DE' });
-    await page.goto(url);
+    const context = await browser.newContext({
+      locale: 'de-DE',
+      serviceWorkers: 'block',
+      permissions: ['clipboard-read', 'clipboard-write'],
+    });
+    await serve(context);
+    // A share sheet that records what it was given.
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: async (data) => { window.shared = data; },
+      });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(`${origin}/`);
     const row = page.locator('.app-row').first();
     if ((await row.locator('h2').innerText()) !== 'Selbsttest')
       throw new Error('the overview does not show the German name');
-    for (const selector of ['.launch', '.open']) {
-      const link = row.locator(selector);
-      if ((await link.getAttribute('href')) !== `/${FIXTURE}/` ||
-          (await link.getAttribute('target')) !== '_blank')
-        throw new Error('the overview does not launch the app in a new tab');
-    }
-    await row.locator('.details-link').click();
-    const detail = page.locator(`#${FIXTURE}`);
-    if (!(await detail.isVisible()) || await page.locator('.apps').isVisible())
-      throw new Error('Details does not replace the list with the detail view');
+    const open = row.locator('.open');
+    if ((await open.getAttribute('href')) !== `/${FIXTURE}/` ||
+        (await open.getAttribute('target')) !== '_blank')
+      throw new Error('the overview does not launch the app in a new tab');
+    await row.locator('.listing').click();
+    await page.waitForURL(appPage);
+    if ((await page.locator('h1').innerText()) !== 'Selbsttest' ||
+        (await page.title()) !== 'Selbsttest · Apps')
+      throw new Error("the app's page does not show the German name");
+    // The screenshots load, with the German label as alternative text.
+    const shots = page.locator('.shots img:visible');
+    await shots.last().scrollIntoViewIfNeeded();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('.shots img')]
+        .filter((image) => image.checkVisibility())
+        .every((image) => image.complete),
+    );
+    if ((await shots.count()) !== 2 ||
+        (await shots.first().getAttribute('alt')) !== SCREENSHOTS[0].label_localized.de ||
+        !(await shots.evaluateAll((images) => images.every((image) => image.complete && image.naturalWidth > 0))))
+      throw new Error("the app's page does not show its screenshots");
     await page.getByRole('button', { name: 'English', exact: true }).click();
-    if ((await detail.locator('h1').innerText()) !== 'Self test')
+    if ((await page.locator('h1').innerText()) !== 'Self test' ||
+        (await page.title()) !== 'Self test · Apps' ||
+        (await shots.first().getAttribute('alt')) !== SCREENSHOTS[0].label)
       throw new Error('the switch does not change the language');
-    const install = detail.locator('.install');
+    const install = page.locator('.install');
     if (await install.evaluate((el) => el.open))
       throw new Error('installation help should start collapsed');
     await install.locator('summary').click();
     if (!(await install.evaluate((el) => el.open)))
       throw new Error('installation help does not expand');
-    for (const width of [375, 320]) {
-      await page.setViewportSize({ width, height: 800 });
-      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
-        throw new Error(`the detail view overflows at ${width}px`);
-      await detail.locator('.back').click();
-      if (!(await page.locator('.apps').isVisible()) ||
-          await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
-        throw new Error(`the app list does not fit at ${width}px`);
-      await row.locator('.details-link').click();
-    }
-    await page.reload();
-    if ((await page.locator('html').getAttribute('lang')) !== 'en')
-      throw new Error('the language choice was not remembered');
-    await page.close();
-    const plain = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 320, height: 800 } });
-    await plain.goto(`${url}#${FIXTURE}`);
-    if (!(await plain.locator(`#${FIXTURE}`).isVisible()))
-      throw new Error('a direct detail link fails without script');
-    await plain.locator(`#${FIXTURE} .install summary`).click();
-    if (!(await plain.locator(`#${FIXTURE} .install`).evaluate((el) => el.open)))
+    // Share hands the canonical address to the share sheet, else copies it.
+    const share = page.getByRole('button', { name: 'Share' });
+    await share.click();
+    const shared = await page.evaluate(() => window.shared);
+    if (shared?.url !== `https://apps.example.org/apps/${FIXTURE}/` || shared.title !== 'Self test · Apps')
+      throw new Error(`Share handed over ${JSON.stringify(shared)}`);
+    await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined }));
+    await share.click();
+    await page.getByRole('status').filter({ hasText: 'Link copied' }).waitFor();
+    if ((await page.evaluate(() => navigator.clipboard.readText())) !== `https://apps.example.org/apps/${FIXTURE}/`)
+      throw new Error('Share did not copy the address');
+    for (const scheme of ['light', 'dark'])
+      for (const width of [375, 320, 1280]) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.setViewportSize({ width, height: 800 });
+        if (!(await fits(page)))
+          throw new Error(`the app's page overflows at ${width}px in ${scheme} mode`);
+      }
+    await page.locator('.back').click();
+    await page.waitForURL(`${origin}/`);
+    if ((await page.locator('html').getAttribute('lang')) !== 'en' || !(await fits(page)))
+      throw new Error('the overview forgot the language or overflows');
+    // An old link to the detail view leads to the app's page.
+    await page.goto(`${origin}/#${FIXTURE}`);
+    await page.waitForURL(appPage);
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    const plain = await browser.newContext({
+      javaScriptEnabled: false,
+      viewport: { width: 375, height: 800 },
+    });
+    await serve(plain);
+    const still = await plain.newPage();
+    still.setDefaultTimeout(5000);
+    await still.goto(`${origin}/#${FIXTURE}`);
+    if (!(await still.locator(`#${FIXTURE}`).isVisible()))
+      throw new Error('an old detail link does not reach the app without script');
+    await still.goto(appPage);
+    if ((await still.locator('h1').innerText()) !== 'Self test' ||
+        (await still.locator('.share').isVisible()) ||
+        (await still.locator('.shots img:visible').count()) !== 2 ||
+        !(await fits(still)))
+      throw new Error("the app's page does not work without script");
+    await still.locator('.install summary').click();
+    if (!(await still.locator('.install').evaluate((el) => el.open)))
       throw new Error('installation help fails without script');
-    await plain.locator(`#${FIXTURE} .back`).click();
-    if (!(await plain.locator('.apps').isVisible()))
+    await still.locator('.back').click();
+    if (!(await still.locator('.apps').isVisible()))
       throw new Error('returning to the list fails without script');
     await plain.close();
-    console.log('✓ overview launches apps, opens details and works on mobile without script');
+    console.log("✓ overview launches apps; each app's page shows, shares and works on mobile without script");
   } finally {
     await browser.close();
   }
@@ -1093,6 +1236,8 @@ function publish(repo) {
     `${FIXTURE}/app.jsonld`,
     `${FIXTURE}/client.json`,
     `${FIXTURE}/build.json`,
+    `${FIXTURE}/${SCREENSHOTS[0].src}`,
+    `apps/${FIXTURE}/index.html`,
     'apps.jsonld',
     '_headers',
     `${FIXTURE}/licenses/app-sdk/NOTICE`,
@@ -1122,6 +1267,17 @@ function publish(repo) {
       );
   if (!manifest.icons?.some((icon) => icon.purpose === 'maskable'))
     throw new Error('the built manifest names no maskable icon');
+  // The manifest lists the screenshots below the app's path with one label;
+  // the service worker does not precache them.
+  const shots = SCREENSHOTS.map(({ label_localized, ...shot }) => ({
+    ...shot,
+    src: `/${FIXTURE}/${shot.src}`,
+  }));
+  if (JSON.stringify(manifest.screenshots) !== JSON.stringify(shots))
+    throw new Error(`the built manifest has the screenshots ${JSON.stringify(manifest.screenshots)}`);
+  const worker = readFileSync(join(site, FIXTURE, 'sw.js'), 'utf8');
+  if (!worker.includes('icon-512') || worker.includes('screenshots/'))
+    throw new Error('the service worker precaches the screenshots or no icons');
   if (!existsSync(join(site, FIXTURE, 'icon-maskable-512.png')))
     throw new Error('build-site wrote no maskable icon');
   const did = readJson(join(site, FIXTURE, 'did.json'));
@@ -1134,7 +1290,11 @@ function publish(repo) {
   if (
     description['@id'] !== iri ||
     description.name?.de !== 'Selbsttest' ||
-    !description.identifier?.includes(did.id)
+    !description.identifier?.includes(did.id) ||
+    description.mainEntityOfPage?.['@id'] !== `${production}/apps/${FIXTURE}/` ||
+    description.screenshot?.[1]?.contentUrl !== `${iri}${SCREENSHOTS[1].src}` ||
+    description.screenshot[1].width !== 1280 ||
+    description.screenshot[1].caption?.de !== SCREENSHOTS[1].label_localized.de
   )
     throw new Error(`unexpected app.jsonld ${JSON.stringify(description)}`);
   if (readJson(join(site, FIXTURE, 'client.json')).client_uri !== iri)
@@ -1145,12 +1305,20 @@ function publish(repo) {
   const overview = readFileSync(join(site, 'index.html'), 'utf8');
   for (const part of [
     '<html lang="en" data-languages="en de">',
-    `<a class="details-link" href="#${FIXTURE}">`,
+    `<a class="listing" href="/apps/${FIXTURE}/">`,
     `<a class="open" href="/${FIXTURE}/" target="_blank" rel="noopener noreferrer">`,
-    `<article class="detail" id="${FIXTURE}">`,
-    '<details class="install">',
   ])
     if (!overview.includes(part)) throw new Error(`the overview has no ${part}`);
+  // The app's page: the address to share, with a link preview.
+  const appPage = readFileSync(join(site, 'apps', FIXTURE, 'index.html'), 'utf8');
+  for (const part of [
+    `<link rel="canonical" href="${production}/apps/${FIXTURE}/" />`,
+    `<meta property="og:image" content="${iri}${SCREENSHOTS[1].src}" />`,
+    `<meta property="og:image:alt" content="${SCREENSHOTS[1].label}" />`,
+    '<meta name="twitter:card" content="summary_large_image" />',
+    '<details class="install">',
+  ])
+    if (!appPage.includes(part)) throw new Error(`the app's page has no ${part}`);
   const listed = readJson(join(site, FIXTURE, 'build.json')).files;
   const built = readdirSync(join(site, FIXTURE), { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name !== 'build.json')

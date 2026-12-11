@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Builds every app with a published profile into its path of one static site
-// folder, site-dist/, with a page for each route, and writes the overview and
-// the host's routing files: 404.html, and _redirects for resource patterns.
+// folder, site-dist/, with a page for each route, and writes the overview, a
+// page per app at /apps/<id>/ to share, and the host's routing files:
+// 404.html, and _redirects for resource patterns.
 // Beside each app it publishes the app's descriptions (app.jsonld,
 // client.json, did.json) and the list of its files (build.json), and at the
 // root the site catalog (apps.jsonld) and _headers. Without apps it publishes
@@ -22,12 +23,18 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { SITE_PROFILES, siteIdentity } from './lib/apps.mjs';
 import { publishContract } from './lib/data-contract.mjs';
-import { describedApps } from './lib/describe.mjs';
+import { describedApps, screenshotProblems } from './lib/describe.mjs';
 import { PROFILE_MODES, staleGenerated } from './lib/generate.mjs';
 import { PNG_ICONS } from './lib/icon.mjs';
 import { builtPageProblems } from './lib/page.mjs';
 import { ifPresent, readJson, writeJson } from './lib/json.mjs';
-import { catalogIcon, renderNotFound, renderOverview } from './lib/overview.mjs';
+import {
+  catalogIcon,
+  detailPath,
+  renderAppPage,
+  renderNotFound,
+  renderOverview,
+} from './lib/overview.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { pnpm, scriptArgs } from './lib/pnpm.mjs';
 import {
@@ -117,9 +124,18 @@ function copyLicences(roots, appOut, appId) {
  */
 function overviewEntry(app, description, outDir) {
   const details = description.subjectOf?.map((text) => [text.inLanguage, text.text]);
+  const screenshots = app.about.screenshots?.map((shot, i) => ({
+    src: `${app.path}${shot.src}`,
+    url: description.screenshot[i].contentUrl,
+    sizes: shot.sizes,
+    type: shot.type,
+    form_factor: shot.form_factor,
+    label: description.screenshot[i].caption,
+  }));
   return {
     id: app.id,
     href: app.path,
+    page: description.mainEntityOfPage['@id'],
     lang: app.about.lang,
     name: { ...app.about.name_localized, [app.about.lang]: app.about.name },
     ...(description.description ? { description: description.description } : {}),
@@ -130,6 +146,9 @@ function overviewEntry(app, description, outDir) {
     // The overview's cards are small: the smaller icon, by path, so the
     // overview also works on another origin, such as a local preview.
     ...(existsSync(join(outDir, PNG_ICONS[0])) ? { icon: `${app.path}${PNG_ICONS[0]}` } : {}),
+    // A link preview loads the largest icon from the published address.
+    ...(description.image ? { image: description.image } : {}),
+    ...(screenshots ? { screenshots } : {}),
   };
 }
 
@@ -153,11 +172,15 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
       throw new Error(
         `apps/${app.id}/${stale[0]} does not match apps.json, apps/${app.id}/app.json or the app's theme; run pnpm run regenerate.`,
       );
-    // Readers get every text in every language the app is shown in.
-    const problems = textCompleteness(root, app);
+    // Readers get every text in every language the app is shown in, and
+    // every screenshot as app.json describes it.
+    const problems = [
+      ...textCompleteness(root, app),
+      ...screenshotProblems(root, app.id, app.about),
+    ];
     if (problems.length > 0)
       throw new Error(
-        `${problems.join('; ')}. Fix the texts as pnpm run check explains, then build again.`,
+        `${problems.join('; ')}. Fix them as pnpm run check explains, then build again.`,
       );
   }
   const origin = site[profile];
@@ -252,6 +275,13 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
   else writeFileSync(iconOut, catalogIcon(catalog?.theme));
 
   writeFileSync(join(out, 'index.html'), renderOverview(entries, catalog));
+  // Each app's page in the catalog, the address to share: outside every
+  // app's path, so no app's service worker or scope reaches it.
+  for (const entry of entries) {
+    const dir = join(out, ...detailPath(entry).split('/').filter(Boolean));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.html'), renderAppPage(entry, entries, catalog));
+  }
   // Hosts serve it for unknown paths; without it, Cloudflare Pages would serve
   // the overview for every unknown path.
   writeFileSync(join(out, '404.html'), renderNotFound(entries, catalog));

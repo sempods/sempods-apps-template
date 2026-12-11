@@ -226,7 +226,7 @@ const CATALOG_KEYS = new Set([
 ]);
 
 /** Why `value` is not a map from another UI language to valid text. */
-function localizedProblems(where, value, base, invalid) {
+export function localizedProblems(where, value, base, invalid) {
   if (value === undefined) return [];
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     return [`${where} must be an object from language to text`];
