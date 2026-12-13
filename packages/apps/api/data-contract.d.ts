@@ -47,9 +47,10 @@ export interface FieldComparison {
 
 /**
  * Compares fields() definitions, by a name for messages, with the active
- * shapes in `shapesFile` for the same rdf:type.
+ * shapes in `shapesFile` for the same rdf:type, by validating sample records
+ * as fields() writes them with a SHACL engine.
  */
 export function compareFields(
   definitions: { readonly [name: string]: unknown },
   shapesFile: string,
-): FieldComparison;
+): Promise<FieldComparison>;

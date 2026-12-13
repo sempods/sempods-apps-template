@@ -280,10 +280,12 @@ yet gets `sh:deactivated true` and no read or write; keep a planned model
 under Vocabulary in `NOTES.md` until the code lands.
 
 Keep every `fields()` definition in a module without React, as `src/note.ts`
-does. The skeleton's `src/contract.test.ts` compares each one with the shape
-for the same `rdf:type`: predicate, kind, optionality, language and empty
-text. Multi-valued properties and optional links the app writes as JSON-LD
-are listed, not checked. A definition in `src/examples/` is compared once it
+does. The skeleton's `src/contract.test.ts` checks each one against the shape
+for the same `rdf:type`: records as `fields()` writes them must match it,
+and a missing required value, rejected empty text or a second value must
+not. Rules on what a person types, such as `sh:pattern`, stay the app's.
+Multi-valued properties and optional links the app writes as JSON-LD are
+listed, not checked. A definition in `src/examples/` is compared once it
 moves out with the layout you adopt.
 
 Adding an optional property is compatible: raise the minor version. A

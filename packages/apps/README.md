@@ -83,7 +83,8 @@ Exports, which apps import; each app declares `@sempods/apps` in its
 - `@sempods/apps/data-contract`: `fieldModules(src)` and
   `compareFields(definitions, shapesFile)`, which the skeleton's
   `src/contract.test.ts` uses to compare the app's `fields()` definitions
-  with its `data/shapes.ttl`. Node only.
+  with its `data/shapes.ttl`: a SHACL engine checks sample records as
+  `fields()` writes them. Node only.
 - `@sempods/apps/browser-theme`: browser code without imports.
   `followBrowserTheme()` keeps every
   `<meta name="theme-color" data-sempods-theme>` at the page's resolved

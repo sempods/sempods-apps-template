@@ -1,14 +1,16 @@
 // @sempods/apps/data-contract: compares an app's fields() definitions with
-// its data contract, data/shapes.ttl. An app's test imports its definitions
-// and calls it; runs in Node, inside the test runner.
+// its data contract, data/shapes.ttl, by validating sample records with a
+// SHACL engine. An app's test imports its definitions and calls it; runs in
+// Node, inside the test runner.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { DataFactory, Store } from 'n3';
+import SHACLValidator from 'rdf-validate-shacl';
 import { contractUse, RDF_TYPE, SH, shown, turtle } from '../scripts/lib/data-contract.mjs';
+import { explained } from '../scripts/lib/shacl-report.mjs';
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
-const LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
-const RDF_NIL = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#nil';
 const CALLS_FIELDS = /\bfields\s*\(/;
 
 /**
@@ -38,125 +40,53 @@ export function fieldModules(src) {
   return { modules: modules.sort(), components: components.sort() };
 }
 
-/** The items of an RDF list. */
-function list(store, node) {
-  const items = [];
-  while (node && node.value !== RDF_NIL) {
-    const item = store.getObjects(node, 'http://www.w3.org/1999/02/22-rdf-syntax-ns#first', null)[0];
-    if (!item) break;
-    items.push(item.value);
-    node = store.getObjects(node, 'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest', null)[0];
-  }
-  return items;
-}
+const XSD_DATE = `${XSD}date`;
+const XSD_DATE_TIME = `${XSD}dateTime`;
+const SAMPLE = 'https://pod.example.org/sample/';
+const { literal, namedNode, quad } = DataFactory;
+
+// Constraints on what a value says rather than on its form. fields() does not
+// fix what a person types, so a sample value cannot answer them, except for
+// the values fields() writes itself: a flag's two IRIs and empty text.
+const CONTENT = new Set(
+  ['Class', 'Node', 'In', 'HasValue', 'Pattern', 'MinLength', 'MaxLength', 'MinInclusive',
+    'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint', 'LessThan',
+    'LessThanOrEquals'].map((name) => `${SH}${name}ConstraintComponent`),
+);
+
+const isDeactivated = (store, shape) =>
+  store.getObjects(shape, `${SH}deactivated`, null).some((term) => term.value === 'true');
+
+/** Whether the app writes a value for `field` whenever it saves a record. */
+const alwaysWritten = (field) =>
+  field.kind === 'flag' ? field.absent === undefined
+    : field.kind === 'iri' ? true
+      : !field.optional && !(field.kind === 'text' && field.empty === 'allow');
+
+/** Whether `field` holds one value (per language for tagged text). */
+const single = (field) => field.kind !== 'text' || field.language === null;
 
 /**
- * Two sets of constraints on one predicate, as SHACL applies them: both
- * hold, so the stricter value of each wins.
+ * One value fields() may write for `field`: `variant` 0 is the ordinary
+ * one, 1 the other form (a flag off, an instant for orDateTime, empty text
+ * where allowed), 2 a second, different value for the probe of one value.
  */
-function both(a, b) {
-  if (!a) return b;
-  const meet = (x, y) => (x && y ? x.filter((value) => y.includes(value)) : (x ?? y));
-  const lower = (x, y) => (x === undefined ? y : y === undefined ? x : Math.min(x, y));
-  return {
-    datatype: a.datatype ?? b.datatype,
-    nodeKind: a.nodeKind ?? b.nodeKind,
-    minCount: Math.max(a.minCount, b.minCount),
-    maxCount: lower(a.maxCount, b.maxCount),
-    minLength: Math.max(a.minLength, b.minLength),
-    uniqueLang: a.uniqueLang || b.uniqueLang,
-    // Each sh:languageIn holds on its own: a tag must match one range of each.
-    languageIn: [...a.languageIn, ...b.languageIn],
-    in: meet(a.in, b.in),
-    class: a.class ?? b.class,
-  };
-}
-
-/**
- * The constraints on each predicate of `shapes`, from every property shape
- * with that path, combined.
- */
-function properties(store, shapes) {
-  const result = new Map();
-  for (const shape of shapes)
-    for (const property of store.getObjects(shape, `${SH}property`, null)) {
-      const path = store.getObjects(property, `${SH}path`, null)[0];
-      // Only a predicate path can be a field's.
-      if (path?.termType !== 'NamedNode') continue;
-      const value = (key) => store.getObjects(property, `${SH}${key}`, null)[0];
-      const number = (key) => (value(key) ? Number(value(key).value) : undefined);
-      result.set(path.value, both(result.get(path.value), {
-        datatype: value('datatype')?.value,
-        nodeKind: value('nodeKind')?.value,
-        minCount: number('minCount') ?? 0,
-        maxCount: number('maxCount'),
-        minLength: number('minLength') ?? 0,
-        uniqueLang: value('uniqueLang')?.value === 'true',
-        languageIn: value('languageIn') ? [list(store, value('languageIn'))] : [],
-        in: value('in') && list(store, value('in')),
-        class: value('class')?.value,
-      }));
-    }
-  return result;
-}
-
-/**
- * Whether a language tag matches a basic language range, as SPARQL's
- * langMatches and so sh:languageIn compare them: case-insensitively, the
- * range itself or the range followed by a subtag, and "*" any tag.
- */
-function matchesRange(tag, range) {
-  const t = tag.toLowerCase();
-  const r = range.toLowerCase();
-  return r === '*' ? t !== '' : t === r || t.startsWith(`${r}-`);
-}
-
-const SINGLE = new Set(['flag', 'iri', 'date', 'dateTime']);
-
-/** What a field implies that its property shape does not state. */
-function fieldProblems(field, p) {
-  const problems = [];
-  const required =
-    field.kind === 'flag' ? field.absent === undefined : field.kind === 'iri' ? true : !field.optional;
-  if (required && p.minCount < 1)
-    problems.push('is required in fields() but optional in the shape: add sh:minCount 1');
-  if (!required && p.minCount > 0)
-    problems.push('is optional in fields() but required in the shape: remove sh:minCount or make the field required');
-  const single = SINGLE.has(field.kind) || (field.kind === 'text' && field.language === null);
-  if (single && p.maxCount !== 1)
-    problems.push('holds one value in fields(): add sh:maxCount 1');
-  if (field.kind === 'text') {
-    if (field.language === null) {
-      if (p.datatype !== `${XSD}string`)
-        problems.push('is untagged text in fields(): use sh:datatype xsd:string');
-    } else {
-      if (p.datatype !== LANG_STRING)
-        problems.push(`is text tagged ${field.language} in fields(): use sh:datatype rdf:langString`);
-      if (!p.languageIn.every((ranges) => ranges.some((range) => matchesRange(field.language, range))))
-        problems.push(`is text tagged ${field.language} in fields(), which sh:languageIn does not allow`);
-      if (p.maxCount !== 1 && !p.uniqueLang)
-        problems.push('holds one value per language in fields(): add sh:uniqueLang true');
-    }
-    if (field.empty !== 'allow' && p.minLength < 1)
-      problems.push('rejects empty text in fields(): add sh:minLength 1');
-    if (field.empty === 'allow' && p.minLength > 0)
-      problems.push('allows empty text in fields(), which sh:minLength forbids');
+function sampleValue(key, field, variant) {
+  const text = (value) => (field.language === null ? literal(value) : literal(value, field.language));
+  switch (field.kind) {
+    case 'text':
+      return text(variant === 1 && field.empty === 'allow' ? '' : variant === 2 ? 'Another sample' : 'Sample');
+    case 'flag':
+      return namedNode(variant === 1 ? field.off : variant === 2 ? field.off : field.on);
+    case 'iri':
+      return namedNode(`${SAMPLE}linked/${encodeURIComponent(key)}${variant === 2 ? '-2' : ''}`);
+    case 'dateTime':
+      return literal(variant === 2 ? '2026-10-06T09:30:00+02:00' : '2026-10-05T09:30:00+02:00', namedNode(XSD_DATE_TIME));
+    case 'date':
+      return variant === 1 && field.orDateTime
+        ? literal('2026-10-05T09:30:00+02:00', namedNode(XSD_DATE_TIME))
+        : literal(variant === 2 ? '2026-10-06' : '2026-10-05', namedNode(XSD_DATE));
   }
-  if (field.kind === 'date' && !field.orDateTime && p.datatype !== `${XSD}date`)
-    problems.push('is a calendar day in fields(): use sh:datatype xsd:date');
-  if (field.kind === 'date' && field.orDateTime && p.datatype !== undefined)
-    problems.push('is a day or an instant in fields(): describe both instead of one sh:datatype, for example with sh:or');
-  if (field.kind === 'dateTime' && p.datatype !== `${XSD}dateTime`)
-    problems.push('is a point in time in fields(): use sh:datatype xsd:dateTime');
-  if (field.kind === 'flag' || field.kind === 'iri') {
-    if (p.nodeKind !== `${SH}IRI` && !p.class)
-      problems.push('is a link in fields(): add sh:nodeKind sh:IRI');
-  }
-  if (field.kind === 'flag')
-    for (const value of [field.on, field.off])
-      if (p.in && !p.in.includes(value))
-        problems.push(`can be ${value} in fields(), which sh:in does not list`);
-  return problems;
 }
 
 /**
@@ -164,22 +94,42 @@ function fieldProblems(field, p) {
  * the active shapes of `shapesFile` for the same rdf:type: a shape that
  * targets the type (sh:targetClass) or, for a type the app shares with
  * others and reaches through sh:node, a node shape with that sh:class.
- * `problems` lists what disagrees: predicate, kind, optionality, language and
- * empty text. `notCovered` lists the shapes' predicates that no definition
- * covers, such as multi-valued ones written as JSON-LD, and definitions of a
- * type only another app's shape describes; they are not checked.
+ *
+ * Each field's predicate must be the path of an active property shape there.
+ * The rest is left to a SHACL engine: records as fields() writes them (every
+ * field, the other forms of each field, only the fields always written) must
+ * conform, and records that break what fields() promises (a missing required
+ * value, empty text where it is rejected, a second value) must not. Only the
+ * paths the definition covers count, and constraints on what a person types,
+ * such as sh:pattern or the class of a linked record, are not compared.
+ * `problems` lists what disagrees. `notCovered` lists the shapes' predicates
+ * that no definition covers, such as multi-valued ones written as JSON-LD,
+ * and definitions of a type only another app's shape describes; they are not
+ * checked.
  */
-export function compareFields(definitions, shapesFile) {
+export async function compareFields(definitions, shapesFile) {
   const base = pathToFileURL(shapesFile).href;
   const store = turtle(readFileSync(shapesFile, 'utf8'), base);
   const active = store
     .getSubjects(RDF_TYPE, `${SH}NodeShape`, null)
-    .filter((shape) => !store.getObjects(shape, `${SH}deactivated`, null).some((term) => term.value === 'true'));
+    .filter((shape) => !isDeactivated(store, shape));
   const shapesFor = (type) =>
     active.filter(
       (shape) =>
         store.countQuads(shape, `${SH}targetClass`, type, null) > 0 ||
         store.countQuads(shape, `${SH}class`, type, null) > 0,
+    );
+  // The predicates of the active property shapes of `shapes`.
+  const predicates = (shapes) =>
+    new Set(
+      shapes.flatMap((shape) =>
+        store
+          .getObjects(shape, `${SH}property`, null)
+          .filter((property) => !isDeactivated(store, property))
+          .map((property) => store.getObjects(property, `${SH}path`, null)[0])
+          .filter((path) => path?.termType === 'NamedNode')
+          .map((path) => path.value),
+      ),
     );
   const { reads, writes } = contractUse(store, base);
   const external = [...reads, ...writes].some((iri) => iri.split('#')[0] !== base);
@@ -203,32 +153,113 @@ export function compareFields(definitions, shapesFile) {
       else problems.push(`${name}: no active shape in data/shapes.ttl describes ${definition.type}`);
       continue;
     }
-    const props = properties(store, shapes);
+    const inShape = predicates(shapes);
     const seen = covered.get(definition.type) ?? new Set();
     covered.set(definition.type, seen);
-    for (const [key, field] of Object.entries(definition.fields)) {
+    const fields = Object.entries(definition.fields);
+    for (const [key, field] of fields) {
       seen.add(field.predicate);
-      const p = props.get(field.predicate);
-      if (!p) {
+      if (!inShape.has(field.predicate))
         problems.push(`${name}.${key}: ${field.predicate} is not in the shape for ${definition.type}`);
-        continue;
-      }
-      for (const problem of fieldProblems(field, p))
-        problems.push(`${name}.${key} (${field.predicate}) ${problem}`);
     }
-    for (const [instant, predicates] of Object.entries(definition.timestamps ?? {})) {
-      const predicate = predicates[0];
-      if (!predicate) continue;
+    const instants = Object.entries(definition.timestamps ?? {})
+      .map(([instant, list]) => [instant, list[0]])
+      .filter(([, predicate]) => predicate);
+    for (const [instant, predicate] of instants) {
       seen.add(predicate);
-      const p = props.get(predicate);
-      if (!p || p.datatype !== `${XSD}dateTime`)
-        problems.push(`${name}: the ${instant} instant ${predicate} needs a property with sh:datatype xsd:dateTime in the shape for ${definition.type}`);
+      if (!inShape.has(predicate))
+        problems.push(`${name}: the ${instant} instant ${predicate} is not in the shape for ${definition.type}`);
     }
+    problems.push(...(await probe(store, shapes, name, definition, fields, instants, inShape)));
   }
   for (const [type, seen] of covered)
     for (const shape of shapesFor(type))
-      for (const predicate of properties(store, [shape]).keys())
+      for (const predicate of predicates([shape]))
         if (!seen.has(predicate))
           notCovered.push(`${shown(shape.value, base)} ${predicate}`);
-  return { problems, notCovered: [...new Set(notCovered)] };
+  return { problems: [...new Set(problems)], notCovered: [...new Set(notCovered)] };
+}
+
+/**
+ * Validates sample records of `definition` against `shapes` and lists what
+ * the results say about the fields.
+ */
+async function probe(store, shapes, name, definition, fields, instants, inShape) {
+  const data = new Store();
+  const samples = [];
+  const sample = (label, values, expect) => {
+    const subject = namedNode(`${SAMPLE}${samples.length}`);
+    data.addQuad(quad(subject, namedNode(RDF_TYPE), namedNode(definition.type)));
+    for (const [predicate, object] of values)
+      data.addQuad(quad(subject, namedNode(predicate), object));
+    samples.push({ subject, label, expect });
+  };
+  const stamps = instants.map(([, predicate]) => [predicate, sampleValue('', { kind: 'dateTime' }, 0)]);
+  const record = (variant, keep = () => true) => [
+    ...fields.filter(([, field]) => keep(field)).map(([key, field]) => [field.predicate, sampleValue(key, field, variant)]),
+    ...stamps,
+  ];
+  sample('a record with every field', record(0));
+  sample("a record with each field's other form: flag off, instant, empty text", record(1));
+  sample('a record with only the fields always written', record(0, alwaysWritten));
+  for (const [key, field] of fields) {
+    if (!inShape.has(field.predicate)) continue;
+    const at = `${name}.${key} (${field.predicate})`;
+    if (alwaysWritten(field))
+      sample(null, record(0).filter(([predicate]) => predicate !== field.predicate), {
+        path: field.predicate,
+        problem: `${at} is required in fields() but optional in the shape: add sh:minCount 1`,
+      });
+    if (field.kind === 'text' && field.empty !== 'allow')
+      sample(null, [...record(0, (other) => other !== field), [field.predicate, field.language === null ? literal('') : literal('', field.language)]], {
+        path: field.predicate,
+        problem: `${at} rejects empty text in fields(): add sh:minLength 1`,
+      });
+    sample(null, [...record(0), [field.predicate, sampleValue(key, field, 2)]], {
+      path: field.predicate,
+      problem: single(field)
+        ? `${at} holds one value in fields(): add sh:maxCount 1`
+        : `${at} holds one value per language in fields(): add sh:uniqueLang true`,
+    });
+  }
+
+  // The shapes, applied to every sample also where they reach the type
+  // through sh:class rather than sh:targetClass.
+  const graph = new Store([...store]);
+  for (const shape of shapes)
+    for (const { subject } of samples) graph.addQuad(quad(shape, namedNode(`${SH}targetNode`), subject));
+  const report = await new SHACLValidator(graph).validate(data);
+
+  const paths = new Set([...fields.map(([, field]) => field.predicate), ...instants.map(([, predicate]) => predicate)]);
+  const flagValues = new Set(fields.flatMap(([, field]) => (field.kind === 'flag' ? [field.on, field.off] : [])));
+  const counts = (result) =>
+    result.path?.termType === 'NamedNode' &&
+    paths.has(result.path.value) &&
+    (!CONTENT.has(result.sourceConstraintComponent?.value) ||
+      (result.value?.termType === 'Literal' && result.value.value === '') ||
+      (result.value?.termType === 'NamedNode' && flagValues.has(result.value.value)));
+  const bySubject = new Map(samples.map((item) => [item.subject.value, []]));
+  for (const result of report.results)
+    if (counts(result)) bySubject.get(result.focusNode?.value)?.push(result);
+
+  // The field keys, and instants, by predicate.
+  const keys = new Map();
+  for (const [key, predicate] of [...fields.map(([key, field]) => [key, field.predicate]), ...instants])
+    keys.set(predicate, [...(keys.get(predicate) ?? []), key]);
+  const problems = new Map();
+  const failing = new Set();
+  for (const item of samples.filter((each) => each.label))
+    for (const result of bySubject.get(item.subject.value)) {
+      const path = result.path.value;
+      const { reason } = explained(result, graph, 'en');
+      failing.add(path);
+      const at = `${name}.${keys.get(path).join('/')} (${path})`;
+      if (!problems.has(`${at} ${reason}`)) problems.set(`${at} ${reason}`, `${at} ${reason}, in ${item.label}`);
+    }
+  for (const item of samples.filter((each) => !each.label)) {
+    const { path, problem } = item.expect;
+    if (!failing.has(path) && !bySubject.get(item.subject.value).some((result) => result.path.value === path))
+      problems.set(problem, problem);
+  }
+  return [...problems.values()];
 }

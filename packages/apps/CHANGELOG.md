@@ -58,8 +58,11 @@ synthetic examples and a short guidance for other builders (#234).
 - New apps ship a contract for their notes and `src/contract.test.ts`,
   which compares every `fields()` definition outside `src/examples/` with
   the shape for the same `rdf:type` through the new export
-  `@sempods/apps/data-contract`. Multi-valued properties written as
-  JSON-LD are listed, not checked. A `.tsx` file that defines `fields()`
+  `@sempods/apps/data-contract`: a SHACL engine validates sample records
+  as `fields()` writes them, and records that break a field's promise
+  (a missing required value, rejected empty text, a second value) must
+  fail. Multi-valued properties written as JSON-LD are listed, not
+  checked. A `.tsx` file that defines `fields()`
   fails the test: definitions live in modules without React.
 - The app workflow adds the steps “Describe the data contract” and “Build
   an existing app differently”, the rules for compatible and breaking

@@ -26,6 +26,6 @@ describe('data contract', () => {
     }
     // Predicates the definitions do not cover, such as multi-valued ones the
     // app writes as JSON-LD, are listed by compareFields but not checked.
-    expect(compareFields(definitions, shapes).problems).toEqual([]);
+    expect((await compareFields(definitions, shapes)).problems).toEqual([]);
   });
 });
