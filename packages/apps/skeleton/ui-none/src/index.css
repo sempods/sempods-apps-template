@@ -13,15 +13,22 @@
 @layer base {
   /* The SDK's sign-in, dialogs, editor and notices read the --sempods-*
      tokens. Point each one at the design system's token instead of the
-     theme's role; the app workflow lists them. A theme that pins
+     theme's role; the app workflow lists them. A role the theme may leave
+     out falls back to one it must set. A theme that pins
      `color-scheme: light` outside a layer wins over this rule. */
   :root {
     color-scheme: light dark;
     --sempods-bg: var(--background);
     --sempods-text: var(--foreground);
-    --sempods-muted: var(--muted-foreground);
-    --sempods-line: var(--border);
-    --sempods-field-line: var(--input);
+    --sempods-muted: var(--muted-foreground, var(--foreground));
+    --sempods-line: var(
+      --border,
+      color-mix(in srgb, var(--foreground) 15%, var(--background))
+    );
+    --sempods-field-line: var(
+      --input,
+      color-mix(in srgb, var(--foreground) 60%, var(--background))
+    );
     --sempods-accent: var(--primary);
     --sempods-on-accent: var(--primary-foreground);
     --sempods-primary-bg: var(--primary);
@@ -30,7 +37,8 @@
     --sempods-secondary-bg: transparent;
     --sempods-secondary-text: var(--primary);
     --sempods-secondary-border: transparent;
-    --sempods-focus: var(--ring);
+    --sempods-focus: var(--ring, var(--primary));
+    /* Unset, the SDK's own danger colour. */
     --sempods-danger: var(--destructive);
     /* --sempods-warning: the design system's warning colour; unset, the
        SDK's own. */

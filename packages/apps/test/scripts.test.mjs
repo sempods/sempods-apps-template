@@ -40,6 +40,7 @@ import {
   manifestColours,
   PLAIN_COLOURS,
   themeCss,
+  THEME_ROLES,
   themeNames,
   tokenColours,
 } from '../scripts/lib/themes.mjs';
@@ -755,6 +756,14 @@ describe('new-app', () => {
     );
     const tokens = (source) => new Set(source.match(/--sempods-[a-z-]+(?=:)/g));
     for (const token of tokens(kit)) assert.ok(tokens(css).has(token), token);
+    // A role a theme may leave out falls back to one check requires, so the
+    // frame's focus outline and field borders stay with a minimal theme.
+    for (const token of ['muted', 'line', 'field-line', 'focus']) {
+      const value = css.match(new RegExp(`--sempods-${token}:([^;]*);`))[1];
+      const [, role, fallback] = value.match(/^\s*var\(\s*--([a-z-]+),([^]*)\)\s*$/);
+      assert.ok(!THEME_ROLES.includes(role), role);
+      assert.match(fallback, /var\(--(foreground|primary)\)/, token);
+    }
     const kitImports = [];
     const visit = (path) => {
       for (const entry of readdirSync(path, { withFileTypes: true })) {
