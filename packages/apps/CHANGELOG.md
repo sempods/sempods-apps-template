@@ -144,6 +144,18 @@ storage could not be opened". New apps call `moveToCallbackOrigin` from
 development and on the fixed preview address nothing changes. The publish
 guide says why a build works on one origin only (#215).
 
+A new instruction, public resource pages, shows how an app without sign-in
+gives a shared link to one of its resources, such as `/<id>/stories/<slug>`,
+the resource's title, description, image and canonical address in the first
+HTML, for link previews and search engines. A Netlify edge function adds the
+head to the generated page and keeps its body and headers; the app sets the
+same head when it shows a resource in the browser. `public-page.ts` beside
+the instructions holds both parts and escapes every value, also in optional
+JSON-LD. A missing resource answers `404`, a failing Pod the plain page,
+nothing is cached, and the preview address gets `noindex`. The app's own
+description and page stay apart. The app workflow and the publish guide link
+to it (#219).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.
