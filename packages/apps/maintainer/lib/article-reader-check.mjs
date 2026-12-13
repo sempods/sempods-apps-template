@@ -10,6 +10,8 @@ export async function articleReaderCheck({ repo, fixture, pnpmRun, chromium }) {
   const examples = join(repo, 'node_modules/@sempods/apps/instructions/examples');
   cpSync(join(examples, 'articles'), join(app, 'data'), { recursive: true });
   cpSync(join(examples, 'ArticleReader.tsx'), join(app, 'src/ArticleReader.tsx'));
+  // The public-pages recipe's module, type-checked by the app's build.
+  cpSync(join(examples, 'public-page.ts'), join(app, 'src/public-page.ts'));
   const about = join(app, 'app.json');
   writeJson(about, { ...readJson(about), publishDataContract: true });
   const origin = 'https://apps.example.org';

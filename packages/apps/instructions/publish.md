@@ -259,6 +259,10 @@ order:
 For a preview, enable branch deploys for the `preview` branch: its address is
 `https://preview--<name>.netlify.app`.
 
+An app without sign-in can give shared links to its public resources a
+preview of the resource with an edge function: see
+[public resource pages](public-pages.md).
+
 #### An address on the owner's own domain
 
 For a published origin such as `https://apps.example.org`, whose DNS the
