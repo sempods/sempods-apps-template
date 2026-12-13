@@ -1451,19 +1451,18 @@ function previewOriginCheck(repo) {
       .join('\n');
   // The preview origin's identity and callback; any other is one apps.json
   // records, which the bundler may leave in even though no mode selects it.
+  const hosts = ['pr-7.apps.example.org', 'apps.example.org', 'preview--apps.example.org'];
+  const IDENTITY = new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`, 'g');
+  const CALLBACK = new RegExp(`https://[a-z0-9.-]+/${FIXTURE}/callback`, 'g');
+  // Every name the pattern finds is one of `allowed`, and the first is there.
+  const namesOnly = (code, pattern, allowed) => {
+    const names = new Set(code.match(pattern));
+    if (!names.has(allowed[0]) || [...names].some((name) => !allowed.includes(name)))
+      throw new Error(`the preview bundle names ${[...names].join(' ')}, not ${allowed[0]}`);
+  };
   const signsIn = (code) => {
-    const found = (pattern) => new Set(code.match(pattern));
-    const hosts = ['pr-7.apps.example.org', 'apps.example.org', 'preview--apps.example.org'];
-    const checks = [
-      [`did:web:[a-z0-9.-]+:${FIXTURE}`, hosts.map((host) => `did:web:${host}:${FIXTURE}`)],
-      [`https://[a-z0-9.-]+/${FIXTURE}/callback`, hosts.map((host) => `https://${host}/${FIXTURE}/callback`)],
-    ];
-    for (const [pattern, [own, ...recorded]] of checks) {
-      const names = found(new RegExp(pattern, 'g'));
-      const other = [...names].filter((name) => name !== own && !recorded.includes(name));
-      if (!names.has(own) || other.length > 0)
-        throw new Error(`the preview bundle names ${[...names].join(' ')}, not ${own}`);
-    }
+    namesOnly(code, IDENTITY, hosts.map((host) => `did:web:${host}:${FIXTURE}`));
+    namesOnly(code, CALLBACK, hosts.map((host) => `https://${host}/${FIXTURE}/callback`));
   };
   signsIn(bundle());
   if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
