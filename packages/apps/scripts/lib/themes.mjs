@@ -87,18 +87,28 @@ const COLOUR = new RegExp(
 );
 
 /**
- * The value a theme's CSS gives a custom property in its first declaration,
- * or undefined. It reads the declarations as the browser does: a comment sets
- * nothing, and a custom property's name is case-sensitive.
+ * The value a theme's CSS gives a custom property, or undefined: of its
+ * declarations, the last with !important, otherwise the last, as the cascade
+ * picks between declarations of equal specificity, without the priority. A
+ * comment sets nothing, and a custom property's name is case-sensitive.
+ * Selectors and at-rules are not told apart: a theme declares its roles in
+ * :root.
  */
 function declaredValue(css, property) {
   const name = `--${property}`;
-  const declarations = css
-    .replace(/\/\*[^]*?\*\//g, ' ')
-    .matchAll(/(?:^|[;{}])\s*(--[\w-]+)\s*:([^;{}]*)/g);
-  for (const [, declared, value] of declarations)
-    if (declared === name) return value.trim();
-  return undefined;
+  const declarations = [
+    ...css
+      .replace(/\/\*[^]*?\*\//g, ' ')
+      .matchAll(/(?:^|[;{}])\s*(--[\w-]+)\s*:([^;{}]*)/g),
+  ]
+    .filter(([, declared]) => declared === name)
+    .map(([, , text]) => {
+      const value = text.replace(/!\s*important\s*$/i, '');
+      return { value: value.trim(), important: value !== text };
+    });
+  const winner =
+    declarations.findLast(({ important }) => important) ?? declarations.at(-1);
+  return winner?.value;
 }
 
 /**

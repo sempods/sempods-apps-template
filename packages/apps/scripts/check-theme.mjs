@@ -132,8 +132,9 @@ const TYPES = { '.css': 'text/css', '.js': 'text/javascript' };
 /**
  * The reports of one built app under each colour preference: `{ scheme:
  * report }`, with `error` for a scheme whose check threw; null when the
- * app's stylesheets, as the browser loaded them, do not declare the UI kit's
- * action roles that the check measures: the app is on its own design system.
+ * app's stylesheets, as the browser loaded them, do not bridge the UI kit's
+ * action roles, which the check measures, to the SDK's tokens: the app is
+ * on its own design system.
  * Throws when a stylesheet the page links does not load.
  */
 export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
@@ -178,18 +179,23 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
       throw new Error(
         `the built page links a stylesheet that does not load: ${unloaded.join(', ')}`,
       );
-    // The declarations as the browser parsed them, through imports, layers
-    // and media rules; not the computed value, which a role the theme
-    // leaves unset would empty.
+    // The kit's stylesheet bridges its action roles to the SDK's tokens on
+    // the root (part 3 of @sempods/app-ui/styles.css); an app on its own
+    // design system maps them to its own, and may use an action token of
+    // its own on a component. Read from the declarations as the browser
+    // parsed them, through imports, layers and media rules.
     const kit = await page.evaluate(() => {
-      const declares = (rules) =>
+      const bridges = (rules) =>
         [...rules].some(
           (rule) =>
-            rule.style?.getPropertyValue('--action-secondary') ||
-            (rule.cssRules && declares(rule.cssRules)) ||
-            (rule.styleSheet && declares(rule.styleSheet.cssRules)),
+            (/:root\b/.test(rule.selectorText ?? '') &&
+              rule.style
+                .getPropertyValue('--sempods-primary-bg')
+                .replace(/\s+/g, '') === 'var(--action)') ||
+            (rule.cssRules && bridges(rule.cssRules)) ||
+            (rule.styleSheet && bridges(rule.styleSheet.cssRules)),
         );
-      return [...document.styleSheets].some((sheet) => declares(sheet.cssRules));
+      return [...document.styleSheets].some((sheet) => bridges(sheet.cssRules));
     });
     if (!kit) return null;
     const reports = {};

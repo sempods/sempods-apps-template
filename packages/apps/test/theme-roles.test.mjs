@@ -108,6 +108,27 @@ describe('theme roles of one app', () => {
     assert.match(themeProblems(dir).join(), /sets --primary to oklch\(0\.5 0\.2 260\);/);
   });
 
+  it('reads the declaration the cascade picks', () => {
+    const sage = '--primary: light-dark(#3e6b56, #a2cbb4)';
+    const colours = () => iconColours(readFileSync(join(dir, 'src', 'themes', 'spark.css'), 'utf8'));
+    // A fallback before light-dark() gives way to it.
+    app(COMPLETE.replace(/--primary: [^;]*;/, `--primary: #3e6b56;\n  ${sage};`));
+    assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), []);
+    assert.equal(colours().dark.background, '#a2cbb4');
+    // A priority is not part of the colour, in either form.
+    app(COMPLETE.replace(/--primary: [^;]*;/, `${sage} !important;`));
+    assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), []);
+    assert.equal(colours().dark.background, '#a2cbb4');
+    app(COMPLETE.replace(/--primary: [^;]*;/, '--primary: #3e6b56!IMPORTANT;'));
+    assert.equal(colours().dark.background, '#3e6b56');
+    // An important declaration wins over a later one without priority.
+    app(COMPLETE.replace(/--primary: [^;]*;/, `${sage} !important;\n  --primary: #ff0000;`));
+    assert.equal(colours().dark.background, '#a2cbb4');
+    // A later declaration in another form is the one the browser uses.
+    app(COMPLETE.replace(/--primary: [^;]*;/, `${sage};\n  --primary: oklch(0.5 0.1 160);`));
+    assert.match(themeProblems(dir, MONOGRAM_ROLES).join(), /sets --primary to oklch\(0\.5 0\.1 160\);/);
+  });
+
   it('reads a role by its exact name', () => {
     // Custom property names are case-sensitive: --Primary is not --primary.
     app(COMPLETE.replace(/--primary: [^;]*;/, '--Primary: #FF0000;'));
