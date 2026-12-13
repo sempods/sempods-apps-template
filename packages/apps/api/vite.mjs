@@ -4,10 +4,16 @@
 // Node, inside Vite; nothing here reaches the browser bundle.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { escapeHtml } from '../scripts/lib/html.mjs';
 
 const TOUCH_ICON = 'apple-touch-icon.png';
+
+// Set by build-site for a preview origin that apps.json does not record: a
+// file with the app's runtime configuration for that origin, built in place
+// of its src/sempods.generated.ts.
+const RUNTIME_SOURCE = 'SEMPODS_RUNTIME_SOURCE';
+const GENERATED_RUNTIME = join('src', 'sempods.generated.ts');
 
 // An apple-touch-icon link of the page's own, outside comments, in any
 // attribute quoting: the page keeps it and gets none added.
@@ -22,7 +28,8 @@ const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
  * serves or builds. It also emits the content-addressed launcher icons at
  * build time, serves the same bytes in development and adds the Apple touch
  * icon link. Links are absolute, since the same page answers the app's
- * routes.
+ * routes. When build-site builds for a preview origin of its own, the plugin
+ * takes the app's runtime configuration from the file build-site names.
  */
 export function sempodsPage({
   app,
@@ -63,8 +70,20 @@ export function sempodsPage({
     __THEME_TEXT_DARK__: colours.darkText,
     __APP_NAME__: escapeHtml(splashName),
   };
+  let runtime;
   return {
     name: 'sempods-page-title',
+    configResolved(config) {
+      const source = process.env[RUNTIME_SOURCE];
+      runtime = source
+        ? { generated: resolve(config.root, GENERATED_RUNTIME), source }
+        : undefined;
+    },
+    load(id) {
+      if (!runtime || resolve(id.split('?')[0]) !== runtime.generated)
+        return null;
+      return readFileSync(runtime.source, 'utf8');
+    },
     generateBundle() {
       for (const fileName of Object.keys(icons))
         this.emitFile({ type: 'asset', fileName, source: readIcon(fileName) });

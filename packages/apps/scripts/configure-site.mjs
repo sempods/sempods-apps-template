@@ -21,6 +21,24 @@ import { writeGenerated } from './lib/generate.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { scriptArgs } from './lib/pnpm.mjs';
 
+/**
+ * The SDK's own checks, so an origin is accepted exactly when the runtime
+ * would accept its identities (canonical HTTPS callback, no loopback,
+ * did:web matching the callback).
+ */
+export function sdkAcceptsOrigin(origin) {
+  const { clientId, redirectUri } = siteIdentity(origin, {
+    id: 'app',
+    path: '/app/',
+  });
+  try {
+    checkDidWeb(clientId, callbackUrl(redirectUri, false));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Applies the options to apps.json and regenerates the apps; returns the site. */
 export function configureSite(
   root,
@@ -50,23 +68,11 @@ export function configureSite(
   const next = { ...manifest, site };
   const problems = validateApps(next);
   if (problems.length > 0) throw new Error(problems.join('; '));
-  // The SDK's own checks, so a site is accepted exactly when the runtime
-  // would accept its identities (canonical HTTPS callback, no loopback,
-  // did:web matching the callback).
-  for (const profile of SITE_PROFILES) {
-    if (!site[profile]) continue;
-    const { clientId, redirectUri } = siteIdentity(site[profile], {
-      id: 'app',
-      path: '/app/',
-    });
-    try {
-      checkDidWeb(clientId, callbackUrl(redirectUri, false));
-    } catch {
+  for (const profile of SITE_PROFILES)
+    if (site[profile] && !sdkAcceptsOrigin(site[profile]))
       throw new Error(
         `site.${profile} ${site[profile]} is not a published address the SDK accepts: use a public HTTPS host, such as https://apps.example.org.`,
       );
-    }
-  }
   // Read every description first, so a broken app.json changes nothing.
   const described = next.apps
     .filter((app) => existsSync(join(root, 'apps', app.id)))

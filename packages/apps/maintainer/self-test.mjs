@@ -1409,6 +1409,44 @@ function publish(repo) {
   console.log('✓ site build and profile selection');
 }
 
+/**
+ * Builds a preview for an origin apps.json does not record, as for one pull
+ * request: the real bundle signs in at that origin, and the repository stays
+ * as it was.
+ */
+function previewOriginCheck(repo) {
+  const origin = 'https://pr-7.apps.example.org';
+  const files = [
+    'apps.json',
+    `apps/${FIXTURE}/src/sempods.generated.ts`,
+    `apps/${FIXTURE}/vite.sempods.generated.ts`,
+  ];
+  const contents = () => files.map((file) => readFileSync(join(repo, file), 'utf8')).join('\0');
+  const before = contents();
+  pnpmRun(repo, 'build-site', '--preview-origin', origin);
+  if (contents() !== before)
+    throw new Error('build-site --preview-origin changed the repository');
+  const app = join(repo, 'site-dist', FIXTURE);
+  const code = readdirSync(join(app, 'assets'))
+    .filter((file) => file.endsWith('.js'))
+    .map((file) => readFileSync(join(app, 'assets', file), 'utf8'))
+    .join('\n');
+  for (const part of [
+    `did:web:pr-7.apps.example.org:${FIXTURE}`,
+    `${origin}/${FIXTURE}/callback`,
+  ])
+    if (!code.includes(part)) throw new Error(`the preview bundle has no ${part}`);
+  if (code.includes('preview--apps.example.org'))
+    throw new Error('the preview bundle keeps the recorded preview address');
+  if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
+    throw new Error('the preview did.json names another identity');
+  if (readJson(join(app, 'app.jsonld'))['@id'] !== `${origin}/${FIXTURE}/`)
+    throw new Error('the preview app.jsonld names another address');
+  if (!readFileSync(join(repo, 'site-dist', '_headers'), 'utf8').includes('  X-Robots-Tag: noindex\n'))
+    throw new Error('the preview _headers let search engines index it');
+  console.log('✓ preview build for an origin of its own');
+}
+
 /** Customizes the repository, then migrates it to a later starter. */
 function migrateExercise(repo, work, tooling) {
   const { sections } = readJson(join(TOOLING, 'update-policy.json'));
@@ -1654,6 +1692,7 @@ try {
   )('playwright');
   await settingsCheck({ app, site: join(repo, 'site-dist'), fixture: FIXTURE, chromium });
   await articleReaderCheck({ repo, fixture: FIXTURE, pnpmRun, chromium });
+  previewOriginCheck(repo);
   // Without an ID, dev lists the apps instead of starting one.
   if (!run('pnpm', ['run', '--silent', 'dev'], repo, true).includes(`${FIXTURE}  Self test  http://127.0.0.1:`))
     throw new Error('pnpm run dev without an ID does not list the app');

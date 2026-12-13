@@ -168,6 +168,22 @@ rules Cloudflare Pages reads up to about 45 apps instead of 16;
 `build-site` warns beyond them. The publish guide shows how to keep an app
 as a draft and that a draft is not private (#226).
 
+`build-site --preview-origin <origin>`, or `SEMPODS_PREVIEW_ORIGIN` in the
+build's environment, builds the preview profile for an address that
+`apps.json` does not record, such as one per pull request. The apps sign in
+as `did:web:<host>:<id>` with the callback, `did.json` and `client.json` at
+that address, and `app.jsonld`, `apps.jsonld`, the overview and the app
+pages name it; no file of the repository changes. The page plugin of
+`@sempods/apps/vite` builds the app's runtime configuration for that origin
+from a temporary file, and `build-site` stops when a bundle lacks that
+identity. It refuses an origin with a path or port, one the SDK does not
+accept, the published origin and `--profile production`. Every preview
+build's `_headers` now asks search engines not to index the site with
+`X-Robots-Tag: noindex`. The publish guide adds a recipe for previews per
+pull request, with Cloudflare Pages branch aliases `pr-<n>` from GitHub
+Actions as its example, led by the warning that each such preview of
+unreviewed code becomes a trusted client of the Pod (#211).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.

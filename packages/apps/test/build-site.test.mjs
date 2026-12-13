@@ -1113,6 +1113,174 @@ describe('build-site', () => {
     assert.equal(exists('konsum/_redirects'), false);
   });
 
+  describe('with a preview origin of its own', () => {
+    const PR = 'https://pr-12.apps.pages.dev';
+    // The files of the repository a build must not change.
+    const tracked = () =>
+      Object.fromEntries(
+        [
+          'apps.json',
+          ...['konsum', 'notes'].flatMap((id) =>
+            ['src/sempods.generated.ts', 'vite.sempods.generated.ts'].map(
+              (file) => `apps/${id}/${file}`,
+            ),
+          ),
+        ].map((file) => [file, readFileSync(join(root, file), 'utf8')]),
+      );
+    // Stands in for the page plugin: the bundle carries the runtime
+    // configuration build-site names, as Vite builds it.
+    let runtimes;
+    const previewBuild = (appDir, mode, outDir, options) => {
+      build(appDir, mode, outDir);
+      runtimes.push(options?.runtime);
+      mkdirSync(join(outDir, 'assets'), { recursive: true });
+      writeFileSync(
+        join(outDir, 'assets', 'index.js'),
+        options?.runtime ? readFileSync(options.runtime, 'utf8') : '',
+      );
+      return true;
+    };
+    beforeEach(() => {
+      runtimes = [];
+    });
+
+    it('signs in and describes the apps at that origin, without recording it', () => {
+      configureSite(root, {
+        production: 'https://apps.example.org',
+        preview: 'https://preview.apps.pages.dev',
+      });
+      const before = tracked();
+      const { origin, site } = buildSite(root, { previewOrigin: PR, build: previewBuild });
+      assert.equal(origin, PR);
+      // apps.json keeps its addresses, and so does every generated file.
+      assert.equal(site.preview, 'https://preview.apps.pages.dev');
+      assert.deepEqual(tracked(), before);
+      // The preview profile, built with a runtime configuration that names
+      // the origin, from a file that is gone after the build.
+      assert.deepEqual(
+        builds.map(([id, mode]) => [id, mode]),
+        [
+          ['konsum', 'sempods-preview'],
+          ['notes', 'sempods-preview'],
+        ],
+      );
+      assert.equal(runtimes.length, 2);
+      for (const file of runtimes) assert.equal(existsSync(file), false);
+      const runtime = read('konsum/assets/index.js');
+      assert.match(
+        runtime,
+        /\/\/ Fixed preview address: https:\/\/pr-12\.apps\.pages\.dev\nconst preview: BrowserRuntimeOptions = \{\n  identity: \{\n    kind: 'did-web',\n    clientId: "did:web:pr-12\.apps\.pages\.dev:konsum",\n    redirectUri: "https:\/\/pr-12\.apps\.pages\.dev\/konsum\/callback",/,
+      );
+      // Production stays as apps.json records it.
+      assert.match(runtime, /clientId: "did:web:apps\.example\.org:konsum"/);
+      assert.doesNotMatch(runtime, /preview\.apps\.pages\.dev/);
+      // The identity documents and the callback.
+      assert.deepEqual(JSON.parse(read('konsum/did.json')), {
+        '@context': 'https://www.w3.org/ns/did/v1',
+        id: 'did:web:pr-12.apps.pages.dev:konsum',
+      });
+      const client = JSON.parse(read('konsum/client.json'));
+      assert.equal(client.client_id, `${PR}/konsum/client.json`);
+      assert.equal(client.client_uri, `${PR}/konsum/`);
+      assert.deepEqual(client.redirect_uris, [`${PR}/konsum/callback`]);
+      assert.equal(read('konsum/callback.html'), read('konsum/index.html'));
+      // The catalog names the apps at that origin.
+      const description = JSON.parse(read('konsum/app.jsonld'));
+      assert.equal(description['@id'], `${PR}/konsum/`);
+      assert.ok(description.identifier.includes('did:web:pr-12.apps.pages.dev:konsum'));
+      assert.equal(description.mainEntityOfPage['@id'], `${PR}/apps/konsum/`);
+      const catalog = JSON.parse(read('apps.jsonld'));
+      assert.equal(catalog['@id'], `${PR}/`);
+      assert.deepEqual(
+        catalog.itemListElement.map((item) => item.item['@id']),
+        [`${PR}/konsum/`, `${PR}/notes/`],
+      );
+      const page = read('apps/konsum/index.html');
+      assert.ok(page.includes(`<link rel="canonical" href="${PR}/apps/konsum/" />`));
+      assert.ok(page.includes(`<meta property="og:url" content="${PR}/apps/konsum/" />`));
+      assert.ok(read('index.html').includes(`<link rel="canonical" href="${PR}/" />`));
+      assert.doesNotMatch(
+        [read('index.html'), page, read('konsum/app.jsonld'), read('apps.jsonld')].join(),
+        /preview\.apps\.pages\.dev|apps\.example\.org/,
+      );
+      // The Link headers name documents by path, the same on every origin;
+      // search engines keep out of a preview.
+      const headers = read('_headers');
+      assert.ok(
+        headers.includes(
+          '/apps/konsum/\n  Link: </konsum/app.jsonld>; rel="alternate"; type="application/ld+json"',
+        ),
+      );
+      assert.ok(
+        headers.includes(
+          "/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Robots-Tag: noindex\n",
+        ),
+      );
+    });
+
+    it('needs no recorded preview or site', () => {
+      // Without configure-site: the generated runtime has only the local
+      // profile, so the preview's comes from the build alone.
+      const before = tracked();
+      buildSite(root, { previewOrigin: PR, build: previewBuild });
+      assert.deepEqual(tracked(), before);
+      assert.match(
+        read('notes/assets/index.js'),
+        /clientId: "did:web:pr-12\.apps\.pages\.dev:notes"/,
+      );
+      assert.equal(JSON.parse(read('apps.jsonld'))['@id'], `${PR}/`);
+    });
+
+    it('refuses an origin it cannot sign in on and the production profile', () => {
+      configureSite(root, { production: 'https://apps.example.org' });
+      const before = tracked();
+      const refused = [
+        ['http://pr-12.apps.pages.dev', /must be an HTTPS origin/],
+        [`${PR}/`, /must be an HTTPS origin without a path/],
+        [`${PR}/pr`, /must be an HTTPS origin without a path/],
+        [`${PR}:8443`, /without a path or port/],
+        ['https://PR-12.apps.pages.dev', /must be an HTTPS origin/],
+        ['', /must be an HTTPS origin/],
+        ['https://localhost', /not a published address the SDK accepts/],
+        ['https://127.0.0.1', /not a published address the SDK accepts/],
+        ['https://apps.example.org', /is the published site; build it with --profile production/],
+      ];
+      for (const [previewOrigin, message] of refused)
+        assert.throws(
+          () => buildSite(root, { previewOrigin, build: previewBuild }),
+          message,
+          previewOrigin,
+        );
+      assert.throws(
+        () => buildSite(root, { previewOrigin: PR, profile: 'production', build: previewBuild }),
+        /--preview-origin builds the preview profile, not production/,
+      );
+      assert.equal(builds.length, 0);
+      assert.deepEqual(tracked(), before);
+    });
+
+    it('stops when the app does not build with the runtime configuration', () => {
+      // An app whose vite.config.ts dropped the page plugin would sign in
+      // with the identity apps.json records.
+      configureSite(root, { production: 'https://apps.example.org' });
+      assert.throws(
+        () => buildSite(root, { previewOrigin: PR, build }),
+        /apps\/konsum: the build does not sign in as did:web:pr-12\.apps\.pages\.dev:konsum\. Its vite\.config\.ts must keep pageTitle/,
+      );
+    });
+
+    it('marks only preview builds noindex', () => {
+      configureSite(root, {
+        production: 'https://apps.example.org',
+        preview: 'https://preview.apps.pages.dev',
+      });
+      buildSite(root, { build });
+      assert.doesNotMatch(read('_headers'), /X-Robots-Tag/);
+      buildSite(root, { profile: 'preview', build });
+      assert.match(read('_headers'), /^\/\*\n(?: {2}.*\n)*? {2}X-Robots-Tag: noindex\n/m);
+    });
+  });
+
   it('stops when an app build fails or writes nowhere', () => {
     configureSite(root, { production: 'https://apps.example.org' });
     assert.throws(

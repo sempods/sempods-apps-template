@@ -65,7 +65,8 @@ reports it, and when an app's names make `client.json` larger than 5,000
 bytes, more than a sign-in server reads. The layout is the same for every
 host. An app with `"publishDataContract": true` also publishes its
 [writer's guide, shapes and examples](assistant-maintained.md#publish-the-writers-instructions).
-`site-dist/` is build output; do not commit it. `apps/<id>/dist` is not
+A preview build's `_headers` also asks search engines not to index the
+site. `site-dist/` is build output; do not commit it. `apps/<id>/dist` is not
 touched, so `pnpm run build` and `pnpm run preview` in an app keep the local
 identity.
 
@@ -81,8 +82,10 @@ an app moves to its callback's origin with the same path, query and fragment
 before it starts: the skeleton's `src/main.tsx` calls `moveToCallbackOrigin`
 from `@sempods/apps/callback-origin` first. An app without that call stops
 with a configuration error instead. Previews on other addresses, such as one
-per pull request or per commit, therefore never show their own build with a
-working sign-in. Turn them off or treat them as unusable.
+per commit, therefore never show their own build with a working sign-in.
+Turn them off or treat them as unusable. A host that gives each pull request
+a stable address of its own can show it with sign-in, at a price for the
+Pod's safety: see [Previews per pull request](#previews-per-pull-request-not-tested-by-sempods-apps).
 
 ### Show an app as a draft
 
@@ -337,7 +340,8 @@ this order:
 4. Write `.github/workflows/deploy.yml` with the project name. A push to
    `main` publishes production and a push to `preview` the fixed preview
    address; without a preview address, leave `preview` out of `branches`.
-   Pull requests deploy nothing: their builds would have no working sign-in.
+   Pull requests deploy nothing here; [Previews per pull request](#previews-per-pull-request-not-tested-by-sempods-apps)
+   adds them.
 
    ```yaml
    name: Deploy
@@ -377,6 +381,99 @@ this order:
    if the repository does so for its other workflows.
 5. Push the workflow to `main`. The first run publishes the overview; check
    it as "Check the deployment" describes before anyone signs in.
+
+### Previews per pull request (not tested by sempods apps)
+
+> **Every preview of a pull request becomes a trusted client of the Pod.**
+> The preview runs the pull request's code before anyone has reviewed it, at
+> an address the Pod accepts, with the access people grant it when they sign
+> in. Whoever can open such a pull request can read and change what that
+> access reaches. Set this up only in a repository whose pull requests come
+> from trusted people, never for pull requests from forks, and let previews
+> use a test Pod or a test context, never real data. The Pod must allow-list
+> the preview hosts: a Pod that admits only listed apps needs exactly these
+> hosts on its list, which its operator decides. Explain this to the owner
+> and wait for their decision before setting anything up.
+
+Some hosts give each pull request a stable address of its own, such as
+Cloudflare Pages' branch alias `https://pr-<n>.<project>.pages.dev` for a
+deploy to the branch `pr-<n>`. For one build, `build-site` makes that
+address the preview address without recording it in `apps.json`:
+
+```sh
+pnpm run build-site --preview-origin https://pr-12.<project>.pages.dev
+```
+
+`SEMPODS_PREVIEW_ORIGIN=<origin>` in the build's environment does the same;
+empty, it counts as unset. The build uses the preview profile: each app
+signs in as `did:web:pr-12.<project>.pages.dev:<id>` with its callback at
+that address, and `did.json`, `client.json`, `app.jsonld`, `apps.jsonld`,
+the overview and the app pages name it. No file of the repository changes,
+and `_headers` asks search engines not to index the preview. The address
+must be an HTTPS origin without a path or port; the command refuses it with
+`--profile production`. Each pull request's preview is an identity of its
+own, so people sign in and grant access again for each one. A preview stays
+online, with the access granted to it, until its deployments are deleted on
+the host and the grants withdrawn in the Pod. Addresses that change with
+every deploy, such as one per commit, still have no working sign-in.
+
+With Cloudflare Pages, extend the [direct upload from GitHub
+Actions](#direct-upload-from-github-actions) once the owner has decided:
+
+1. The Pod's operator allows the hosts `pr-<n>.<project>.pages.dev`, and
+   no other address of `pages.dev`.
+2. Replace `.github/workflows/deploy.yml` with this version. A pull request
+   from this repository deploys to the branch `pr-<n>`; pull requests from
+   forks and from Dependabot get no preview: their code is not reviewed,
+   and GitHub gives their runs no secrets. Never switch the trigger to
+   `pull_request_target`, which would give forks the secrets.
+
+   ```yaml
+   name: Deploy
+   on:
+     push:
+       branches: [main, preview]
+     pull_request:
+   permissions:
+     contents: read
+   concurrency:
+     group: deploy-${{ github.event.pull_request.number || github.ref_name }}
+   jobs:
+     deploy:
+       # Only pull requests that trusted people open in this repository.
+       if: >-
+         github.event_name == 'push' ||
+         (github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.user.login != 'dependabot[bot]')
+       runs-on: ubuntu-latest
+       env:
+         BRANCH: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
+       steps:
+         - uses: actions/checkout@v7
+           with:
+             persist-credentials: false
+         # Installs the pnpm version that packageManager pins.
+         - uses: pnpm/action-setup@v6
+         - uses: actions/setup-node@v7
+           with:
+             node-version-file: .node-version
+             cache: pnpm
+         - run: pnpm install --frozen-lockfile
+         - run: pnpm run build-site
+           env:
+             SEMPODS_SITE_PROFILE: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+             SEMPODS_PREVIEW_ORIGIN: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.<project>.pages.dev', github.event.pull_request.number) || '' }}
+         - uses: cloudflare/wrangler-action@v4
+           with:
+             apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+             accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+             packageManager: pnpm
+             command: pages deploy site-dist --project-name=<project> --branch=${{ env.BRANCH }}
+   ```
+
+3. Open a pull request. Its run publishes
+   `https://pr-<n>.<project>.pages.dev`; check it as "Check the deployment"
+   describes, against a test context.
 
 ### Cloudflare Workers and other hosts
 

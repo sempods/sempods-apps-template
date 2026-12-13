@@ -277,6 +277,44 @@ describe('generated configuration', () => {
     assert.equal(pwa.workbox.skipWaiting, false);
     assert.equal(pwa.workbox.clientsClaim, false);
   });
+  it('builds the runtime configuration build-site names for a preview origin', async () => {
+    const { sempodsPage } = await import('../api/vite.mjs');
+    const dir = mkdtempSync(join(tmpdir(), 'sempods-runtime-'));
+    const saved = process.env.SEMPODS_RUNTIME_SOURCE;
+    try {
+      const source = join(dir, 'demo.ts');
+      writeFileSync(source, 'export const preview = 1;\n');
+      const generated = join(dir, 'app', 'src', 'sempods.generated.ts');
+      const plugin = () => {
+        const page = sempodsPage({
+          app: 'demo',
+          base: '/demo/',
+          title: 'Demo',
+          splashName: 'Demo',
+          colours: {},
+          publicDir: join(dir, 'app', 'public'),
+        });
+        // Vite passes its root with forward slashes, on Windows too.
+        page.configResolved({ root: join(dir, 'app').replaceAll('\\', '/') });
+        return page;
+      };
+      process.env.SEMPODS_RUNTIME_SOURCE = source;
+      const page = plugin();
+      assert.equal(page.load(generated), 'export const preview = 1;\n');
+      assert.equal(page.load(`${generated}?import`), 'export const preview = 1;\n');
+      // Every other module, and the generated file of another root, load as
+      // usual.
+      assert.equal(page.load(join(dir, 'app', 'src', 'main.tsx')), null);
+      assert.equal(page.load(join(dir, 'other', 'src', 'sempods.generated.ts')), null);
+      // Without build-site's variable, the app's own file is built.
+      delete process.env.SEMPODS_RUNTIME_SOURCE;
+      assert.equal(plugin().load(generated), null);
+    } finally {
+      if (saved === undefined) delete process.env.SEMPODS_RUNTIME_SOURCE;
+      else process.env.SEMPODS_RUNTIME_SOURCE = saved;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('reads location only when the callback is used', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));
     try {
