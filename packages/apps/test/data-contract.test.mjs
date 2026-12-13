@@ -426,6 +426,36 @@ describe('fields() against the shapes', () => {
     ]);
   });
 
+  it('leaves content rules inside sh:or, sh:xone and sh:not to the app, but not the form', async () => {
+    writeFileSync(
+      shapes,
+      `${PREFIXES}<#Copy> a sh:NodeShape ; sh:targetClass schema:Copy ;
+        sh:property [ sh:path schema:identifier ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ;
+            sh:or ([ sh:pattern "^ISBN" ] [ sh:pattern "^ISSN" ]) ],
+          [ sh:path schema:sku ; sh:datatype xsd:string ; sh:maxCount 1 ;
+            sh:xone ([ sh:pattern "^A" ] [ sh:pattern "^B" ]) ; sh:not [ sh:pattern "^X" ] ],
+          [ sh:path schema:version ; sh:maxCount 1 ;
+            sh:or ([ sh:datatype xsd:integer ; sh:minInclusive 1 ] [ sh:datatype xsd:decimal ]) ] .`,
+    );
+    const copy = (version) => definition(
+      {
+        id: text(`${schema}identifier`),
+        sku: text(`${schema}sku`, { optional: true, empty: 'allow' }),
+        ...(version ? { version } : {}),
+      },
+      `${schema}Copy`,
+    );
+    // Empty text is a value fields() writes itself, so its content counts.
+    const emptySku =
+      "copy.sku (https://schema.org/sku) must match exactly one of the alternatives (found: \"\"), in a record with each field's other form: flag off, instant, empty text";
+    assert.deepEqual((await compareFields({ copy: copy() }, shapes)).problems, [emptySku]);
+    // A datatype inside sh:or is the value's form and still counts.
+    assert.deepEqual((await compareFields({ copy: copy(text(`${schema}version`, { optional: true })) }, shapes)).problems, [
+      'copy.version (https://schema.org/version) matches none of the allowed alternatives (found: "Sample"), in a record with every field',
+      emptySku,
+    ]);
+  });
+
   it('leaves deactivated property shapes out', async () => {
     writeFileSync(
       shapes,

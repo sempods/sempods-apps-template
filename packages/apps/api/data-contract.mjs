@@ -45,14 +45,59 @@ const XSD_DATE_TIME = `${XSD}dateTime`;
 const SAMPLE = 'https://pod.example.org/sample/';
 const { literal, namedNode, quad } = DataFactory;
 
-// Constraints on what a value says rather than on its form. fields() does not
-// fix what a person types, so a sample value cannot answer them, except for
-// the values fields() writes itself: a flag's two IRIs and empty text.
-const CONTENT = new Set(
-  ['Class', 'Node', 'In', 'HasValue', 'Pattern', 'MinLength', 'MaxLength', 'MinInclusive',
-    'MaxInclusive', 'MinExclusive', 'MaxExclusive', 'Equals', 'Disjoint', 'LessThan',
-    'LessThanOrEquals'].map((name) => `${SH}${name}ConstraintComponent`),
-);
+// Parameters on what a value says rather than on its form. fields() does not
+// fix what a person types or which record a link points to, so a sample
+// value cannot answer them; only a flag's two IRIs and empty text are values
+// fields() writes itself.
+const CONTENT = ['class', 'node', 'in', 'hasValue', 'pattern', 'flags', 'minLength', 'maxLength',
+  'minInclusive', 'maxInclusive', 'minExclusive', 'maxExclusive', 'equals', 'disjoint', 'lessThan',
+  'lessThanOrEquals'].map((name) => `${SH}${name}`);
+const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+
+/** The items of an RDF list. */
+function list(store, node) {
+  const items = [];
+  while (node && node.value !== `${RDF}nil`) {
+    const item = store.getObjects(node, `${RDF}first`, null)[0];
+    if (!item) break;
+    items.push(item);
+    node = store.getObjects(node, `${RDF}rest`, null)[0];
+  }
+  return items;
+}
+
+/**
+ * Removes the content parameters of `shape` in `graph`, also in the
+ * alternatives of sh:or, sh:xone, sh:and and sh:not, and says whether it
+ * removed any. Without them, sh:xone alternatives may all match, so it
+ * becomes sh:or, and sh:not would reject everything, so it goes.
+ */
+function withoutContent(graph, shape, seen = new Set()) {
+  if (seen.has(shape.value)) return false;
+  seen.add(shape.value);
+  let removed = false;
+  for (const parameter of CONTENT) {
+    const quads = graph.getQuads(shape, parameter, null, null);
+    if (quads.length) graph.removeQuads(quads);
+    removed ||= quads.length > 0;
+  }
+  for (const logical of ['or', 'and', 'xone']) {
+    for (const members of graph.getObjects(shape, `${SH}${logical}`, null)) {
+      const changed = list(graph, members).map((member) => withoutContent(graph, member, seen)).some(Boolean);
+      if (changed && logical === 'xone') {
+        graph.removeQuad(quad(shape, namedNode(`${SH}xone`), members));
+        graph.addQuad(quad(shape, namedNode(`${SH}or`), members));
+      }
+      removed ||= changed;
+    }
+  }
+  for (const inner of graph.getObjects(shape, `${SH}not`, null))
+    if (withoutContent(graph, inner, seen)) {
+      graph.removeQuad(quad(shape, namedNode(`${SH}not`), inner));
+      removed = true;
+    }
+  return removed;
+}
 
 const isDeactivated = (store, shape) =>
   store.getObjects(shape, `${SH}deactivated`, null).some((term) => term.value === 'true');
@@ -228,19 +273,28 @@ async function probe(store, shapes, name, definition, fields, instants, inShape)
   const graph = new Store([...store]);
   for (const shape of shapes)
     for (const { subject } of samples) graph.addQuad(quad(shape, namedNode(`${SH}targetNode`), subject));
-  const report = await new SHACLValidator(graph).validate(data);
+  // A copy without the content rules on the values a person chooses: text,
+  // days, instants and links. Flags keep theirs.
+  const chosen = new Set([
+    ...fields.filter(([, field]) => field.kind !== 'flag').map(([, field]) => field.predicate),
+    ...instants.map(([, predicate]) => predicate),
+  ]);
+  const form = new Store([...graph]);
+  for (const shape of shapes)
+    for (const property of form.getObjects(shape, `${SH}property`, null))
+      if (chosen.has(form.getObjects(property, `${SH}path`, null)[0]?.value)) withoutContent(form, property);
 
+  // The form of every value counts; the content rules only for empty text,
+  // the one chosen value fields() itself may write.
   const paths = new Set([...fields.map(([, field]) => field.predicate), ...instants.map(([, predicate]) => predicate)]);
-  const flagValues = new Set(fields.flatMap(([, field]) => (field.kind === 'flag' ? [field.on, field.off] : [])));
-  const counts = (result) =>
-    result.path?.termType === 'NamedNode' &&
-    paths.has(result.path.value) &&
-    (!CONTENT.has(result.sourceConstraintComponent?.value) ||
-      (result.value?.termType === 'Literal' && result.value.value === '') ||
-      (result.value?.termType === 'NamedNode' && flagValues.has(result.value.value)));
+  const onPath = (result) => result.path?.termType === 'NamedNode' && paths.has(result.path.value);
+  const empty = (result) => result.value?.termType === 'Literal' && result.value.value === '';
+  const results = [
+    ...(await new SHACLValidator(form).validate(data)).results.filter(onPath),
+    ...(await new SHACLValidator(graph).validate(data)).results.filter((result) => onPath(result) && empty(result)),
+  ];
   const bySubject = new Map(samples.map((item) => [item.subject.value, []]));
-  for (const result of report.results)
-    if (counts(result)) bySubject.get(result.focusNode?.value)?.push(result);
+  for (const result of results) bySubject.get(result.focusNode?.value)?.push(result);
 
   // The field keys, and instants, by predicate.
   const keys = new Map();
