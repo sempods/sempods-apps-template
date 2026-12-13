@@ -279,6 +279,55 @@ describe('generated configuration', () => {
     assert.equal(pwa.workbox.skipWaiting, false);
     assert.equal(pwa.workbox.clientsClaim, false);
   });
+  it('signs in at a preview origin only from the build values of its mode', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));
+    const source = generatedFiles(app, {
+      production: 'https://apps.example.org',
+      preview: 'https://preview.apps.pages.dev',
+    })['src/sempods.generated.ts'];
+    const values = {
+      VITE_SEMPODS_CLIENT_ID: 'did:web:pr-12.apps.pages.dev:demo',
+      VITE_SEMPODS_REDIRECT_URI: 'https://pr-12.apps.pages.dev/demo/callback',
+    };
+    // Vite writes import.meta.env into every module of the build.
+    let count = 0;
+    const built = (env) => {
+      const file = join(dir, `sempods.generated.${count++}.mts`);
+      writeFileSync(file, source.replaceAll('import.meta.env', `(${JSON.stringify(env)})`));
+      return import(pathToFileURL(file).href);
+    };
+    try {
+      const pr = await built({ MODE: 'sempods-preview-origin', ...values });
+      assert.equal(pr.profile, 'preview');
+      assert.deepEqual(pr.runtimeOptions.identity, {
+        kind: 'did-web',
+        clientId: 'did:web:pr-12.apps.pages.dev:demo',
+        redirectUri: 'https://pr-12.apps.pages.dev/demo/callback',
+      });
+      assert.equal(typeof pr.runtimeOptions.returnTo, 'function');
+      // Without them, the app does not start under another identity.
+      await assert.rejects(
+        built({ MODE: 'sempods-preview-origin' }),
+        /The build has no identity for the preview origin/,
+      );
+      await assert.rejects(
+        built({ MODE: 'sempods-preview-origin', VITE_SEMPODS_CLIENT_ID: values.VITE_SEMPODS_CLIENT_ID }),
+        /no identity for the preview origin/,
+      );
+      // Every other mode keeps its recorded profile, whatever the values.
+      for (const [MODE, profile] of [
+        ['sempods-preview', 'preview'],
+        ['sempods-production', 'production'],
+        ['development', 'local'],
+      ]) {
+        const other = await built({ MODE, ...values });
+        assert.equal(other.profile, profile);
+        assert.equal(other.runtimeOptions, other.profiles[profile]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('reads location only when the callback is used', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));
     try {
@@ -317,7 +366,10 @@ describe('generated configuration', () => {
     assert.equal(runtime.match(/development: 'loopback-http'/g).length, 1);
     const localOnly = generatedFiles(app)['src/sempods.generated.ts'];
     assert.match(localOnly, /^  local,\n\};$/m);
-    assert.doesNotMatch(localOnly, /did-web/);
+    // No recorded identity; only the preview origin's mode builds one, from
+    // the build's values.
+    assert.doesNotMatch(localOnly, /did:web:/);
+    assert.equal(localOnly.match(/kind: 'did-web'/g).length, 1);
   });
   it('selects the local profile outside a site build', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));

@@ -10,8 +10,13 @@
 // first app. A draft (`listing` in apps.json) is built and published like any
 // app, with its page; only a `draft` stays off the overview and the catalog.
 // apps/<id>/dist keeps the app's local build.
+// With --preview-origin, one preview build gets the identities of an address
+// that apps.json does not record, such as one per pull request; nothing in
+// the repository changes.
 // Usage: pnpm run build-site [--profile production|preview]
-//        (or SEMPODS_SITE_PROFILE=<profile> in the host's environment)
+//        [--preview-origin <origin>]
+//        (or SEMPODS_SITE_PROFILE=<profile> and SEMPODS_PREVIEW_ORIGIN=<origin>
+//        in the host's environment)
 import {
   copyFileSync,
   existsSync,
@@ -23,10 +28,21 @@ import {
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { listed, SITE_PROFILES, siteIdentity } from './lib/apps.mjs';
+import { sdkAcceptsOrigin } from './configure-site.mjs';
+import {
+  invalidOrigin,
+  listed,
+  SITE_PROFILES,
+  siteIdentity,
+} from './lib/apps.mjs';
 import { publishContract } from './lib/data-contract.mjs';
 import { describedApps, screenshotProblems } from './lib/describe.mjs';
-import { PROFILE_MODES, staleGenerated } from './lib/generate.mjs';
+import {
+  PREVIEW_ORIGIN_MODE,
+  PREVIEW_ORIGIN_VALUES,
+  PROFILE_MODES,
+  staleGenerated,
+} from './lib/generate.mjs';
 import { PNG_ICONS } from './lib/icon.mjs';
 import { builtPageProblems } from './lib/page.mjs';
 import { ifPresent, readJson, writeJson } from './lib/json.mjs';
@@ -60,8 +76,12 @@ import { textCompleteness } from './lib/texts.mjs';
 
 export const SITE_DIR = 'site-dist';
 
-/** Runs the app's own build script with a site mode into `outDir`. */
-function appBuild(appDir, mode, outDir) {
+/**
+ * Runs the app's own build script with a site mode into `outDir`; `values`
+ * are the build values the mode reads, as Vite takes them from the
+ * environment.
+ */
+function appBuild(appDir, mode, outDir, values = {}) {
   // pnpm appends these to the script's final `vite build`. The output path is
   // relative to the app, so no user directory name passes through the Windows
   // shell (lib/pnpm.mjs).
@@ -69,7 +89,27 @@ function appBuild(appDir, mode, outDir) {
     ...['run', 'build', '--mode', mode],
     ...['--outDir', relative(appDir, outDir), '--emptyOutDir'],
   ];
-  return pnpm(args, { cwd: appDir }).status === 0;
+  // Only build-site sets them, and only for the mode that reads them.
+  const env = { ...process.env };
+  for (const name of Object.values(PREVIEW_ORIGIN_VALUES)) delete env[name];
+  Object.assign(env, values);
+  return pnpm(args, { cwd: appDir, env }).status === 0;
+}
+
+/**
+ * Why `previewOrigin` cannot be built with `profile`, otherwise undefined.
+ * Checked like configure-site checks an origin it records.
+ */
+function previewOriginProblem(previewOrigin, profile, site) {
+  if (profile !== 'preview')
+    return `--preview-origin builds the preview profile, not ${profile}; leave out --profile ${profile} (and SEMPODS_SITE_PROFILE=${profile}).`;
+  const reason = invalidOrigin(previewOrigin);
+  if (reason) return `--preview-origin ${reason}.`;
+  if (!sdkAcceptsOrigin(previewOrigin))
+    return `--preview-origin ${previewOrigin} is not a published address the SDK accepts: use a public HTTPS host, such as https://pr-12.apps.pages.dev.`;
+  if (previewOrigin === site?.production)
+    return `--preview-origin ${previewOrigin} is the published site; build it with --profile production.`;
+  return undefined;
 }
 
 // Paths build-site reserves in each app's output, so an app's own copies are
@@ -159,12 +199,26 @@ function overviewEntry(app, description, outDir) {
   };
 }
 
-/** Builds the site for `profile`; returns what it built and any warnings. */
-export function buildSite(root, { profile = 'production', build = appBuild } = {}) {
+/**
+ * Builds the site for `profile`; returns what it built, for which origin, and
+ * any warnings. `previewOrigin` builds the preview profile for that origin
+ * instead of site.preview of apps.json, which need not be set.
+ */
+export function buildSite(
+  root,
+  {
+    previewOrigin,
+    profile = previewOrigin === undefined ? 'production' : 'preview',
+    build = appBuild,
+  } = {},
+) {
   if (!SITE_PROFILES.includes(profile))
     throw new Error(`The profile is one of ${SITE_PROFILES.join(', ')}.`);
   const { apps, site, catalog } = describedApps(root);
-  if (!site?.[profile])
+  if (previewOrigin !== undefined) {
+    const problem = previewOriginProblem(previewOrigin, profile, site);
+    if (problem) throw new Error(problem);
+  } else if (!site?.[profile])
     throw new Error(
       `apps.json has no site.${profile}; run pnpm run configure-site first.`,
     );
@@ -190,7 +244,7 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
         `${problems.join('; ')}. Fix them as pnpm run check explains, then build again.`,
       );
   }
-  const origin = site[profile];
+  const origin = previewOrigin ?? site[profile];
   const descriptions = [];
 
   const entries = [];
@@ -199,8 +253,17 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
   for (const app of apps) {
     const appDir = join(root, 'apps', app.id);
     const appOut = join(out, app.id);
-    if (!build(appDir, PROFILE_MODES[profile], appOut))
-      throw new Error(`apps/${app.id}: the build failed.`);
+    const { clientId, redirectUri } = siteIdentity(origin, app);
+    // A preview origin of its own reaches the app's generated configuration
+    // as build values; the repository's files stay as apps.json has them.
+    const built =
+      previewOrigin === undefined
+        ? build(appDir, PROFILE_MODES[profile], appOut)
+        : build(appDir, PREVIEW_ORIGIN_MODE, appOut, {
+            [PREVIEW_ORIGIN_VALUES.clientId]: clientId,
+            [PREVIEW_ORIGIN_VALUES.redirectUri]: redirectUri,
+          });
+    if (!built) throw new Error(`apps/${app.id}: the build failed.`);
     const index = join(appOut, 'index.html');
     const html = ifPresent(() => readFileSync(index, 'utf8'));
     if (html === undefined)
@@ -223,7 +286,6 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
         );
 
     // Some Pods resolve the did:web document before they accept the app.
-    const { clientId, redirectUri } = siteIdentity(origin, app);
     const did = { '@context': 'https://www.w3.org/ns/did/v1', id: clientId };
     writeJson(join(appOut, 'did.json'), did);
     // The largest icon, at a fixed address the store and the client document
@@ -281,7 +343,8 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
 
   const siteDocument = siteCatalog(origin, descriptions, catalog);
   writeJson(join(out, SITE_CATALOG), siteDocument);
-  const headers = headersFile(apps);
+  // No search engine should index a preview of the site.
+  const headers = headersFile(apps, { noindex: profile === 'preview' });
   writeFileSync(join(out, '_headers'), headers);
   const tooMany = headersProblem(headers);
   if (tooMany) warnings.push(tooMany);
@@ -317,32 +380,41 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
       join(out, '_redirects'),
       `${REDIRECTS_HEADER}${rewrites.join('\n')}\n`,
     );
-  return { apps, site, warnings, rewrites };
+  return { apps, site, profile, origin, warnings, rewrites };
 }
 
 function main() {
   const { values } = parseArgs({
     args: scriptArgs(),
-    options: { profile: { type: 'string' } },
+    options: {
+      profile: { type: 'string' },
+      'preview-origin': { type: 'string' },
+    },
   });
   const root = repositoryRoot();
-  const profile =
-    values.profile ?? process.env.SEMPODS_SITE_PROFILE ?? 'production';
-  const { apps, site, warnings, rewrites } = buildSite(root, { profile });
+  // An empty SEMPODS_PREVIEW_ORIGIN counts as unset, so a CI workflow can
+  // set it only for pull requests. An empty profile stays an error: it must
+  // not turn into a production build.
+  const previewOrigin =
+    values['preview-origin'] ?? (process.env.SEMPODS_PREVIEW_ORIGIN || undefined);
+  const { apps, origin, profile, warnings, rewrites } = buildSite(root, {
+    previewOrigin,
+    profile: values.profile ?? process.env.SEMPODS_SITE_PROFILE,
+  });
   for (const warning of warnings) console.warn(`build-site: ${warning}`);
-  console.log(`\nBuilt ${SITE_DIR}/ for ${site[profile]} (${profile}):`);
+  console.log(`\nBuilt ${SITE_DIR}/ for ${origin} (${profile}):`);
   for (const app of apps)
     console.log(
-      `  ${site[profile]}${app.path}${
+      `  ${origin}${app.path}${
         app.listing === 'draft'
-          ? ` (draft, off the overview; review it at ${site[profile]}${detailPath(app)})`
+          ? ` (draft, off the overview; review it at ${origin}${detailPath(app)})`
           : app.listing === 'draft-listed'
             ? ' (draft, listed)'
             : ''
       }`,
     );
   if (apps.length === 0)
-    console.log(`  ${site[profile]}/ shows that apps will appear soon; there are no apps yet.`);
+    console.log(`  ${origin}/ shows that apps will appear soon; there are no apps yet.`);
   if (rewrites.length > 0)
     console.log(
       `\n${SITE_DIR}/_redirects serves the resource addresses; the host must read it (Netlify, Cloudflare Pages).`,

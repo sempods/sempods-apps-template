@@ -1587,6 +1587,11 @@ function publish(repo) {
   const test = join(dir, 'src', 'site-profile.test.ts');
   writeFileSync(test, PROFILE_TEST);
   const callback = (origin) => `${origin}/${FIXTURE}/callback`;
+  // What build-site passes for a preview origin of its own.
+  const pullRequest = {
+    VITE_SEMPODS_CLIENT_ID: `did:web:pr-3.apps.example.org:${FIXTURE}`,
+    VITE_SEMPODS_REDIRECT_URI: callback('https://pr-3.apps.example.org'),
+  };
   const cases = [
     [[], { profile: 'local', kind: 'dynamic', development: 'loopback-http' }],
     [
@@ -1606,15 +1611,27 @@ function publish(repo) {
         clientId: `did:web:preview--apps.example.org:${FIXTURE}`,
         redirectUri: callback(preview),
       },
+      // The values of a preview origin of its own change no other mode.
+      pullRequest,
+    ],
+    [
+      ['--mode', 'sempods-preview-origin'],
+      {
+        profile: 'preview',
+        kind: 'did-web',
+        clientId: pullRequest.VITE_SEMPODS_CLIENT_ID,
+        redirectUri: pullRequest.VITE_SEMPODS_REDIRECT_URI,
+      },
+      pullRequest,
     ],
   ];
   try {
-    for (const [args, expected] of cases) {
+    for (const [args, expected, values = {}] of cases) {
       const result = pnpm(
         ['exec', 'vitest', 'run', 'src/site-profile.test.ts', ...args],
         {
           cwd: dir,
-          env: { ...process.env, SEMPODS_EXPECTED: JSON.stringify(expected) },
+          env: { ...process.env, ...values, SEMPODS_EXPECTED: JSON.stringify(expected) },
         },
       );
       if (result.status !== 0)
@@ -1624,6 +1641,111 @@ function publish(repo) {
     rmSync(test);
   }
   console.log('✓ site build and profile selection');
+}
+
+/**
+ * Builds a preview for an origin apps.json does not record, as for one pull
+ * request: the real bundle signs in at that origin, and the repository stays
+ * as it was.
+ */
+function previewOriginCheck(repo) {
+  const origin = 'https://pr-7.apps.example.org';
+  const files = [
+    'apps.json',
+    `apps/${FIXTURE}/src/sempods.generated.ts`,
+    `apps/${FIXTURE}/vite.sempods.generated.ts`,
+  ];
+  const contents = () => files.map((file) => readFileSync(join(repo, file), 'utf8')).join('\0');
+  const before = contents();
+  pnpmRun(repo, 'build-site', '--preview-origin', origin);
+  if (contents() !== before)
+    throw new Error('build-site --preview-origin changed the repository');
+  const app = join(repo, 'site-dist', FIXTURE);
+  const bundle = () =>
+    readdirSync(join(app, 'assets'))
+      .filter((file) => file.endsWith('.js'))
+      .map((file) => readFileSync(join(app, 'assets', file), 'utf8'))
+      .join('\n');
+  // The preview origin's identity and callback; any other is one apps.json
+  // records, which the bundler may leave in even though no mode selects it.
+  const hosts = ['pr-7.apps.example.org', 'apps.example.org', 'preview--apps.example.org'];
+  const IDENTITY = new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`, 'g');
+  const CALLBACK = new RegExp(`https://[a-z0-9.-]+/${FIXTURE}/callback`, 'g');
+  // Every name the pattern finds is one of `allowed`, and the first is there.
+  const namesOnly = (code, pattern, allowed) => {
+    const names = new Set(code.match(pattern));
+    if (!names.has(allowed[0]) || [...names].some((name) => !allowed.includes(name)))
+      throw new Error(`the preview bundle names ${[...names].join(' ')}, not ${allowed[0]}`);
+  };
+  const signsIn = (code) => {
+    namesOnly(code, IDENTITY, hosts.map((host) => `did:web:${host}:${FIXTURE}`));
+    namesOnly(code, CALLBACK, hosts.map((host) => `https://${host}/${FIXTURE}/callback`));
+  };
+  signsIn(bundle());
+  if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
+    throw new Error('the preview did.json names another identity');
+  if (readJson(join(app, 'app.jsonld'))['@id'] !== `${origin}/${FIXTURE}/`)
+    throw new Error('the preview app.jsonld names another address');
+  if (!readFileSync(join(repo, 'site-dist', '_headers'), 'utf8').includes('  X-Robots-Tag: noindex\n'))
+    throw new Error('the preview _headers let search engines index it');
+  // A reader without sign-in needs no identity, so it need not import the
+  // generated configuration: such a preview builds too, and names none.
+  const main = join(repo, 'apps', FIXTURE, 'src', 'main.tsx');
+  const own = readFileSync(main, 'utf8');
+  const anonymous = own
+    .replace(/^import \{ runtimeOptions \} from '\.\/sempods\.generated\.ts';\n/m, '')
+    .replace('createBrowserRuntime({ ...runtimeOptions, ', 'createBrowserRuntime({ ');
+  if (anonymous.includes('runtimeOptions'))
+    throw new Error('the reader of the article check no longer spreads runtimeOptions as expected');
+  writeFileSync(main, anonymous);
+  try {
+    pnpmRun(repo, 'build-site', '--preview-origin', origin);
+  } finally {
+    writeFileSync(main, own);
+  }
+  const reader = bundle();
+  // The SDK's own code mentions did:web; the app's identity is absent.
+  if (new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`).test(reader))
+    throw new Error('the anonymous reader bundle names an identity of the app');
+  if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
+    throw new Error('the anonymous reader preview did.json names another identity');
+  // A plugin that loads the generated configuration before the page plugin
+  // changes nothing: Vite writes the build values into every module.
+  const config = join(repo, 'apps', FIXTURE, 'vite.config.ts');
+  const ownConfig = readFileSync(config, 'utf8');
+  const diskFirst = `import { readFileSync as readFromDisk } from 'node:fs';\n${ownConfig.replace(
+    'plugins: [',
+    `plugins: [
+    {
+      name: 'disk-first',
+      enforce: 'pre' as const,
+      load: (id: string) =>
+        id.endsWith('/src/sempods.generated.ts') ? readFromDisk(id, 'utf8') : null,
+    },`,
+  )}`;
+  if (diskFirst.split('disk-first').length !== 2)
+    throw new Error('the fixture vite.config.ts has no plugins list');
+  // Also with a second module of the same file, an import with a query.
+  const mixed = `${own}
+const metadata = import.meta.glob('./*.generated.ts', {
+  eager: true,
+  query: '?import',
+  import: 'app',
+});
+console.log(metadata);
+`;
+  writeFileSync(config, diskFirst);
+  try {
+    for (const source of [own, mixed]) {
+      writeFileSync(main, source);
+      pnpmRun(repo, 'build-site', '--preview-origin', origin);
+      signsIn(bundle());
+    }
+  } finally {
+    writeFileSync(config, ownConfig);
+    writeFileSync(main, own);
+  }
+  console.log('✓ preview build for an origin of its own, also of a reader without sign-in and with another plugin loading the configuration');
 }
 
 /** Customizes the repository, then migrates it to a later starter. */
@@ -1825,6 +1947,12 @@ try {
   // Verify the executable pnpm selects, not just the installed package
   // version: the tooling's TypeScript 6 must not shadow the app's compiler.
   const app = join(repo, 'apps', FIXTURE);
+  // An owner may type import.meta.env strictly: every build of this app
+  // type-checks the generated configuration that way.
+  writeFileSync(
+    join(app, 'src', 'strict-env.d.ts'),
+    'interface ViteTypeOptions {\n  strictImportMetaEnv: unknown;\n}\n',
+  );
   const appSource = join(app, 'src/App.tsx');
   const overviewSource = readFileSync(appSource, 'utf8');
   writeFileSync(
@@ -1872,6 +2000,7 @@ try {
   )('playwright');
   await settingsCheck({ app, site: join(repo, 'site-dist'), fixture: FIXTURE, chromium });
   await articleReaderCheck({ repo, fixture: FIXTURE, pnpmRun, chromium });
+  previewOriginCheck(repo);
   // Without an ID, dev lists the apps instead of starting one.
   if (!run('pnpm', ['run', '--silent', 'dev'], repo, true).includes(`${FIXTURE}  Self test  http://127.0.0.1:`))
     throw new Error('pnpm run dev without an ID does not list the app');

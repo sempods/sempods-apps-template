@@ -207,6 +207,31 @@ Apps on a design system of their own (#213, #217):
   `--sempods-*` tokens to map and where the installed packages define them,
   and covers the light-only case and the icon.
 
+`build-site --preview-origin <origin>`, or `SEMPODS_PREVIEW_ORIGIN` in the
+build's environment, builds the preview profile for an address that
+`apps.json` does not record, such as one per pull request. The apps sign in
+as `did:web:<host>:<id>` with the callback, `did.json` and `client.json` at
+that address, and `app.jsonld`, `apps.jsonld`, the overview and the app
+pages name it; no file of the repository changes. `build-site` builds such
+a preview in the Vite mode `sempods-preview-origin` and passes the identity
+as the build values `VITE_SEMPODS_CLIENT_ID` and
+`VITE_SEMPODS_REDIRECT_URI`; the generated `src/sempods.generated.ts` reads
+them in that mode only, so every app's generated configuration changes once
+and `migrate` regenerates it. Without the values, an app built in that mode
+does not start. It refuses an origin
+with a path or port, one the SDK does not accept, the published origin and
+the production profile. Every preview build's
+`_headers` now asks search engines not to index the site with
+`X-Robots-Tag: noindex`. The publish guide adds a recipe for previews per
+pull request, with Cloudflare Pages branch aliases `pr-<n>` from GitHub
+Actions as its example, led by the warning that each such preview of
+unreviewed code becomes a trusted client of the Pod. Its workflow replaces
+a closed pull request's preview with a page without any app and, at every
+app's `sw.js`, a service worker that removes an installable app a browser
+keeps; it can also be run by hand for a pull request closed with a merge
+conflict. The guide says how to withdraw what the preview was granted
+(#211).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.
