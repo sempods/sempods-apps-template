@@ -6,6 +6,7 @@ import {
   applyHead,
   headMarkup,
   publicPage,
+  resourcePath,
 } from '../instructions/examples/public-page.ts';
 
 const production = 'https://apps.example.org';
@@ -53,11 +54,16 @@ const head = (origin) => ({
     headline: title,
   },
 });
+// The app's generated `app`: a literal route beside the story pattern.
+const app = { basePath: '/journal/', routes: ['stories/archive'] };
+// The slugs the Pod was asked for.
+const reads = [];
 const stories = {
   origins,
   async lookup(url, origin) {
-    const slug = /^\/journal\/stories\/([\w-]+)$/.exec(url.pathname)?.[1];
+    const slug = /^stories\/([\w-]+)$/.exec(resourcePath(url, app) ?? '')?.[1];
     if (!slug) return undefined;
+    reads.push(slug);
     return slug === 'night-ferry'
       ? { kind: 'found', head: head(origin) }
       : { kind: 'missing' };
@@ -109,6 +115,44 @@ describe('public resource pages', () => {
     assert.deepEqual(JSON.parse(json[1]), head(production).jsonLd);
   });
 
+  it('reads the address with a trailing slash as the app does', async () => {
+    const response = await publicPage(
+      get(`${production}/journal/stories/night-ferry/`),
+      next,
+      stories,
+    );
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const inHead = headOf(await response.text());
+    assert.match(inHead, /rel="canonical" href="https:\/\/apps\.example\.org\/journal\/stories\/night-ferry">/);
+    assert.match(inHead, /property="og:url" content="https:\/\/apps\.example\.org\/journal\/stories\/night-ferry">/);
+
+    const missing = await publicPage(get(`${preview}/journal/stories/gone/`), next, stories);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get('x-robots-tag'), 'noindex');
+  });
+
+  it('serves a literal route under the same prefix unchanged, without a read', async () => {
+    reads.length = 0;
+    for (const path of ['/journal/stories/archive', '/journal/stories/archive/']) {
+      const original = await next();
+      const response = await publicPage(get(production + path), async () => original, stories);
+      assert.equal(response, original, path);
+      assert.equal(response.status, 200);
+    }
+    assert.deepEqual(reads, []);
+  });
+
+  it('finds the address inside the app', () => {
+    const at = (path) => resourcePath(new URL(production + path), app);
+    assert.equal(at('/journal/stories/night-ferry'), 'stories/night-ferry');
+    assert.equal(at('/journal/stories/night-ferry/'), 'stories/night-ferry');
+    assert.equal(at('/journal/stories/archive'), undefined);
+    assert.equal(at('/journal/'), undefined);
+    assert.equal(at('/journal'), undefined);
+    assert.equal(at('/journalism/stories/night-ferry'), undefined);
+  });
+
   it('keeps the preview address out of search results', async () => {
     const response = await publicPage(
       get(`${preview}/journal/stories/night-ferry`),
@@ -144,7 +188,11 @@ describe('public resource pages', () => {
         new Promise((_, reject) =>
           signal.addEventListener('abort', () => reject(signal.reason)),
         ),
+      // Ignores the signal and answers late: the deadline still holds.
+      () =>
+        new Promise((resolve) => setTimeout(() => resolve({ kind: 'missing' }), 200)),
     ]) {
+      const started = Date.now();
       const response = await publicPage(
         get(`${production}/journal/stories/night-ferry`),
         next,
@@ -154,6 +202,7 @@ describe('public resource pages', () => {
       assert.equal(response.headers.get('cache-control'), 'no-store');
       assert.equal(response.headers.get('x-frame-options'), 'DENY');
       assert.equal(await response.text(), shell);
+      assert.ok(Date.now() - started < 150, 'answers at the deadline');
     }
   });
 
@@ -256,6 +305,18 @@ describe('the head after navigation in the browser', () => {
     assert.equal(markup(document.nodes), headMarkup(other));
     assert.equal(document.nodes.filter((node) => node.attributes.property === 'og:image').length, 0);
 
+    applyHead(undefined, 'Journal');
+    assert.equal(document.title, 'Journal');
+    assert.deepEqual(document.nodes.map((node) => node.attributes.rel), ['alternate']);
+  });
+
+  it('removes the head the host sent when the screen goes before the read ends', () => {
+    // A direct visit: the page arrives with the story's tags and title.
+    const document = page();
+    globalThis.document = document;
+    applyHead(head(production), 'Journal');
+    // The effect's cleanup while the story is still loading, or when it
+    // settles as missing.
     applyHead(undefined, 'Journal');
     assert.equal(document.title, 'Journal');
     assert.deepEqual(document.nodes.map((node) => node.attributes.rel), ['alternate']);

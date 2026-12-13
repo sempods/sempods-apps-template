@@ -50,8 +50,28 @@ export interface PublicPageOptions {
     origin: string,
     signal: AbortSignal,
   ) => Promise<Lookup>;
-  /** How long to wait for the Pod, in milliseconds. */
+  /**
+   * How long to wait for the lookup, in milliseconds. Then the plain page goes
+   * out, even if the lookup ignores the signal; pass the signal on to the SDK
+   * so it also stops reading.
+   */
   readonly timeout?: number;
+}
+
+/**
+ * The request's address inside the app, as the app's address model reads it:
+ * without the app's path and one trailing slash, such as `stories/night-ferry`
+ * for `/journal/stories/night-ferry/`. `undefined` outside the app, for its
+ * start page and for its literal routes, which win over resource patterns in
+ * the app, so the host never reads `stories/archive` as a story.
+ */
+export function resourcePath(
+  url: URL,
+  app: { readonly basePath: string; readonly routes: readonly string[] },
+): string | undefined {
+  if (!(url.pathname + '/').startsWith(app.basePath)) return undefined;
+  const path = url.pathname.slice(app.basePath.length).replace(/\/$/, '');
+  return path && !app.routes.includes(path) ? path : undefined;
 }
 
 // Marks the tags this module writes, so the next resource replaces them.
@@ -102,8 +122,9 @@ export function escapeHtml(value: string): string {
 }
 
 /**
- * JSON-LD for a script element. Every `<` becomes `<`, which JSON reads
- * as the same character, so text from the Pod cannot close the element.
+ * JSON-LD for a script element. Every `<` becomes the six characters
+ * `\u003c`, a JSON escape that parses back to `<`, so text from the Pod
+ * cannot close the element.
  */
 export function jsonLdText(data: object): string {
   return JSON.stringify(data).replaceAll('<', '\\u003c');
@@ -177,15 +198,26 @@ export async function publicPage(
   const plain = (status: number) => new Response(page.body, { status, headers });
 
   let found: Lookup;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // The deadline holds even for a lookup that does not stop on the signal.
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const reason = new DOMException('The Pod did not answer in time.', 'TimeoutError');
+      controller.abort(reason);
+      reject(reason);
+    }, options.timeout ?? 3000);
+  });
   try {
-    found = await options.lookup(
-      url,
-      url.origin,
-      AbortSignal.timeout(options.timeout ?? 3000),
-    );
+    found = await Promise.race([
+      options.lookup(url, url.origin, controller.signal),
+      deadline,
+    ]);
   } catch {
     // Not a 404 and not cached: the resource may well exist.
     return plain(200);
+  } finally {
+    clearTimeout(timer);
   }
   if (!found) return page;
   if (found.kind === 'missing') return plain(404);

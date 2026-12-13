@@ -77,7 +77,8 @@ export function storyHead(story: Story, origin: string, noindex: boolean): PageH
   leave `image` out when the resource has no public one.
 - **`jsonLd`** is optional and describes the resource in its domain's terms,
   such as `Article`, `Recipe` or `Event`, with the canonical address as its
-  `@id` and `url`. Pass an object: the module writes every `<` as `<`, so
+  `@id` and `url`. Pass an object: the module writes every `<` as the JSON
+  escape `\u003c` (a backslash and `u003c`), which parses back to `<`, so
   text from the Pod cannot end the script element. Never build JSON-LD as a
   string.
 
@@ -110,14 +111,17 @@ import { storyHead } from './story.ts';
 import { app, profile } from './sempods.generated.ts';
 
 useEffect(() => {
-  if (!story) return;
-  applyHead(storyHead(story, location.origin, profile === 'preview'), app.title);
+  if (story) applyHead(storyHead(story, location.origin, profile === 'preview'), app.title);
+  // Also while the read runs: a direct visit arrives with the host's head.
   return () => applyHead(undefined, app.title);
 }, [story]);
 ```
 
-`storyHead` is the function the host uses, so both write the same tags. A
-screen for a missing resource sets no resource head.
+`storyHead` is the function the host uses, so both write the same tags. The
+cleanup runs while the story is still loading too: leaving the screen before
+the read ends removes the head the host sent. Let `story` change when the read
+settles, for example to `null` for a missing story, so that head goes then as
+well and a missing resource keeps no resource head.
 
 ## 4. Add the host's function on Netlify
 
@@ -129,7 +133,8 @@ public resources, for example `netlify/edge-functions/journal.ts`:
 
 ```ts
 import { anonymous, createPod } from '@sempods/client-sdk';
-import { publicPage } from '../../apps/journal/src/public-page.ts';
+import { publicPage, resourcePath } from '../../apps/journal/src/public-page.ts';
+import { app } from '../../apps/journal/src/sempods.generated.ts';
 import { readStory, storyHead } from '../../apps/journal/src/story.ts';
 
 // site.production and site.preview of apps.json.
@@ -145,7 +150,7 @@ export default (request: Request, context: { next(): Promise<Response> }) =>
   publicPage(request, () => context.next(), {
     origins,
     async lookup(url, origin, signal) {
-      const slug = /^\/journal\/stories\/([\w-]+)$/.exec(url.pathname)?.[1];
+      const slug = /^stories\/([\w-]+)$/.exec(resourcePath(url, app) ?? '')?.[1];
       if (!slug) return undefined;
       const story = await readStory(stories, slug, signal);
       if (!story) return { kind: 'missing' };
@@ -158,10 +163,15 @@ export const config = { path: '/journal/stories/*' };
 
 - `config.path` names exactly the app's resource patterns from `apps.json`,
   never `/<id>/*`: scripts, `sw.js` and `did.json` stay static files.
+- `resourcePath` reads the address as `places.ts` does: one trailing slash
+  names the same story, and a literal route such as `stories/archive` in
+  `routes` stays the app's view, served unchanged, never a story to look up.
 - `readStory` reads with the context view's `sparql.select` (the installed
   client SDK's README, “Querying one Context”) and returns `undefined` only
   when the Pod answered and has no such resource. It throws for a `refused`,
-  `cancelled` or `stopped` result. If the preview build reads another Pod or
+  `cancelled` or `stopped` result. It passes `{ signal }` to every SDK call:
+  `publicPage` sends the plain page after 3 seconds either way, and the
+  signal also stops the read. If the preview build reads another Pod or
   context, choose it by `origin`.
 - The root `package.json` already lists `@sempods/client-sdk`, which Netlify
   bundles from `node_modules`. Nothing in `netlify.toml` changes.
@@ -217,6 +227,9 @@ curl -s -o /dev/null -w '%{http_code}\n' 'https://<host>/<id>/stories/no-such-st
 - The headers show `200`, `cache-control: no-store`,
   `x-frame-options: DENY` and `content-security-policy: frame-ancestors 'none'`;
   on the preview address also `x-robots-tag: noindex`.
+- The address with a trailing slash shows the same head and canonical
+  address. A literal route under the same prefix, if the app has one,
+  answers as before, without the resource's tags.
 - The address of a missing resource answers `404`. `netlify dev` answers
   `200` there, because it tries the address again as a `.html` file; check
   this on the deploy.
