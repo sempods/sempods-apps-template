@@ -1431,13 +1431,17 @@ function previewOriginCheck(repo) {
     .filter((file) => file.endsWith('.js'))
     .map((file) => readFileSync(join(app, 'assets', file), 'utf8'))
     .join('\n');
-  for (const part of [
-    `did:web:pr-7.apps.example.org:${FIXTURE}`,
-    `${origin}/${FIXTURE}/callback`,
-  ])
-    if (!code.includes(part)) throw new Error(`the preview bundle has no ${part}`);
-  if (code.includes('preview--apps.example.org'))
-    throw new Error('the preview bundle keeps the recorded preview address');
+  // Exactly the published identities and callbacks: production as apps.json
+  // records it and the preview at its own origin, not the recorded preview.
+  const found = (pattern) => [...new Set(code.match(pattern))].sort().join(' ');
+  const identities = found(new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`, 'g'));
+  const expected = `did:web:apps.example.org:${FIXTURE} did:web:pr-7.apps.example.org:${FIXTURE}`;
+  if (identities !== expected)
+    throw new Error(`the preview bundle has the identities ${identities}, not ${expected}`);
+  const callbacks = found(new RegExp(`https://[a-z0-9.-]+/${FIXTURE}/callback`, 'g'));
+  const expectedCallbacks = `${PRODUCTION}/${FIXTURE}/callback ${origin}/${FIXTURE}/callback`;
+  if (callbacks !== expectedCallbacks)
+    throw new Error(`the preview bundle has the callbacks ${callbacks}, not ${expectedCallbacks}`);
   if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
     throw new Error('the preview did.json names another identity');
   if (readJson(join(app, 'app.jsonld'))['@id'] !== `${origin}/${FIXTURE}/`)
