@@ -81,6 +81,10 @@ export function explained(result, shapes, language) {
     Node: () => `does not match ${name(parameter('node')?.[0]) ?? localName(first('node'))}`,
     HasValue: () => `must include ${first('hasValue')}`,
     Closed: () => 'has a property this shape does not allow',
+    Or: () => 'matches none of the allowed alternatives',
+    Xone: () => 'must match exactly one of the alternatives',
+    And: () => 'does not match all of the required rules',
+    Not: () => 'matches a rule it must not match',
   };
   const reason =
     reasons[component]?.() ??

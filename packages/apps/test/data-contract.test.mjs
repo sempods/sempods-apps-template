@@ -391,6 +391,17 @@ describe('fields() against the shapes', () => {
       // A flag with a value for absence may be left out.
       'task.done (https://schema.org/actionStatus) is missing, in a record with only the fields always written',
     ]);
+
+    // Each form of a day-or-instant field must pass the shape's sh:or.
+    writeFileSync(
+      shapes,
+      `${PREFIXES}<#Task> a sh:NodeShape ; sh:targetClass schema:Action ;
+        sh:property [ sh:path schema:endTime ; sh:minCount 1 ; sh:maxCount 1 ; sh:or ([ sh:datatype xsd:string ]) ] .`,
+    );
+    assert.deepEqual((await compareFields({ task: task({ due: { ...due, optional: false } }) }, shapes)).problems, [
+      'task.due (https://schema.org/endTime) matches none of the allowed alternatives (found: "2026-10-05"), in a record with every field',
+      `task.due (https://schema.org/endTime) matches none of the allowed alternatives (found: "2026-10-05T09:30:00+02:00"), ${other}`,
+    ]);
   });
 
   it('leaves what a person types and linked records to the app', async () => {
