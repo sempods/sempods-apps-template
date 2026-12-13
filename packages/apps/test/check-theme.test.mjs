@@ -183,6 +183,19 @@ describe('check-theme', () => {
   });
 });
 
+// The kit stylesheet's bridge from its action roles to the SDK's tokens.
+const KIT_CSS = ':root{--sempods-primary-bg:var(--action);--action:#1957ed}';
+
+/** A built page that links one stylesheet per text, under basePath. */
+function built(outDir, basePath, ...sheets) {
+  mkdirSync(join(outDir, 'assets'), { recursive: true });
+  const links = sheets.map((css, n) => {
+    writeFileSync(join(outDir, 'assets', `${n}.css`), css);
+    return `<link rel="stylesheet" crossorigin href="${basePath}assets/${n}.css">`;
+  });
+  writeFileSync(join(outDir, 'index.html'), `<html><head>${links.join('')}</head></html>`);
+}
+
 describe('check-theme apps', () => {
   let root;
   beforeEach(() => {
@@ -219,7 +232,7 @@ describe('check-theme apps', () => {
     const run = await checkThemes(root, ['demo'], {
       build: (appDir, outDir) => {
         seen.push(appDir.split(/[\\/]/).pop());
-        writeFileSync(join(outDir, 'index.html'), '<html></html>');
+        built(outDir, '/demo/', KIT_CSS);
       },
       inspect: (build) => {
         seen.push(build.basePath);
@@ -234,5 +247,27 @@ describe('check-theme apps', () => {
       },
     });
     assert.match(failing.results[0].error, /the build failed/);
+  });
+
+  it('skips an app whose build carries no kit stylesheet', async () => {
+    createApp(root, { id: 'plain', ui: 'none' });
+    const kit = join(root, 'node_modules', '@sempods', 'app-ui', 'dist', 'theme-check');
+    mkdirSync(kit, { recursive: true });
+    writeFileSync(join(kit, 'index.js'), '');
+    // The inspection decides in the browser; null means no kit roles.
+    const options = {
+      build: (appDir, outDir) => built(outDir, `/${appDir.split(/[\\/]/).pop()}/`, KIT_CSS),
+      inspect: ({ basePath }) =>
+        basePath === '/plain/' ? null : { light: passing('light'), dark: passing('dark') },
+    };
+    const all = await checkThemes(root, ['demo', 'plain'], options);
+    assert.deepEqual(all.results.map(({ id }) => id), ['demo']);
+    assert.match(
+      all.skipped.join('\n'),
+      /^apps\/plain builds without the stylesheet of @sempods\/app-ui, so it is built on its own design system;/m,
+    );
+    const named = await checkThemes(root, ['plain'], options);
+    assert.deepEqual(named.results, []);
+    assert.equal(summarize(named.results).ok, true);
   });
 });

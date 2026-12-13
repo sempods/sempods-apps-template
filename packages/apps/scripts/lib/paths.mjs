@@ -15,6 +15,12 @@ export const TOOLING = resolve(
 export const SKELETON = join(TOOLING, 'skeleton', 'app');
 
 /**
+ * The files of an app without the UI kit's components (new-app --ui none),
+ * which replace the skeleton's of the same path.
+ */
+export const SKELETON_WITHOUT_KIT = join(TOOLING, 'skeleton', 'ui-none');
+
+/**
  * The apps repository that contains `start`: the nearest directory with
  * apps.json and package.json. Throws when there is none.
  */

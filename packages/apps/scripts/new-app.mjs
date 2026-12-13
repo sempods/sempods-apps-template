@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Creates apps/<id> from the skeleton with the root's SDK version, writes its
-// description to apps/<id>/app.json and adds it to apps.json.
+// description to apps/<id>/app.json and adds it to apps.json. --theme names
+// one of the skeleton's themes or of the repository's themes/; --ui none
+// leaves out the UI kit's components for an app on its own design system.
 // Usage: pnpm run new-app <id> [--title "<title>"] [--description "<text>"]
 //        [--language <auto|de|en>] [--text-language <de|en>]
-//        [--theme <name>] [--no-pwa]
+//        [--theme <name>] [--ui <kit|none>] [--no-pwa]
 import {
   cpSync,
   existsSync,
@@ -31,18 +33,51 @@ import { writeGenerated } from './lib/generate.mjs';
 import { escapeHtml } from './lib/html.mjs';
 import { writeAppIcons } from './lib/icon.mjs';
 import {
+  availableThemes,
   DEFAULT_THEME,
   iconColours,
+  REPOSITORY_THEMES,
+  repositoryThemeProblems,
   themeCss,
-  themeNames,
 } from './lib/themes.mjs';
 import { readJson, sortedKeys, writeJson } from './lib/json.mjs';
-import { repositoryRoot, SKELETON, TOOLING } from './lib/paths.mjs';
+import {
+  repositoryRoot,
+  SKELETON,
+  SKELETON_WITHOUT_KIT,
+  TOOLING,
+} from './lib/paths.mjs';
 import { INSTALL, pnpm, scriptArgs } from './lib/pnpm.mjs';
 import { EXACT_VERSION, SDK } from './lib/sdk.mjs';
 import { PACKAGE } from './lib/shared.mjs';
 
 const TEXT = new Set(['.json', '.html', '.md', '.ts', '.tsx', '.css']);
+
+// What an app's screens are built from: the UI kit's components (kit) or the
+// app's own design system (none). Without the kit, the app keeps the kit's
+// router and I18nProvider, which it cannot drop yet, and loses the examples
+// and the icon set that only the kit's components use.
+export const UI_CHOICES = ['kit', 'none'];
+const KIT_ONLY = { paths: [join('src', 'examples')], dependencies: ['lucide-react'] };
+
+/**
+ * The theme a new app starts from: one of the skeleton's, or one of the
+ * repository's themes/, whose file it copies. A skeleton theme's name always
+ * chooses the skeleton's theme; check reports a repository file of that name.
+ */
+function chosenTheme(root, name) {
+  const theme = availableThemes(root).find((entry) => entry.name === name);
+  if (theme) return theme;
+  if (existsSync(join(root, REPOSITORY_THEMES, `${name}.css`))) {
+    const problems = repositoryThemeProblems(root, name);
+    if (problems.length > 0) throw new Error(problems.join('\n'));
+  }
+  throw new Error(
+    `theme must be one of ${availableThemes(root)
+      .map((entry) => entry.name)
+      .join(', ')}`,
+  );
+}
 
 function fillTokens(dir, app, theme) {
   // Directory entries carry their type, so no separate stat precedes the read
@@ -101,13 +136,15 @@ export function createApp(
     language = AUTO,
     textLanguage = language === AUTO ? 'en' : language,
     theme = DEFAULT_THEME,
+    ui = 'kit',
     pwa = true,
   },
 ) {
   const reason = invalidId(id);
   if (reason) throw new Error(reason);
-  if (!themeNames().includes(theme))
-    throw new Error(`theme must be one of ${themeNames().join(', ')}`);
+  const { file: themeFile } = chosenTheme(root, theme);
+  if (!UI_CHOICES.includes(ui))
+    throw new Error(`ui must be one of ${UI_CHOICES.join(', ')}`);
   const problem = invalidDescription(description);
   if (problem) throw new Error(problem);
   if (!APP_LANGUAGES.includes(language))
@@ -139,6 +176,14 @@ export function createApp(
   let app;
   try {
     cpSync(SKELETON, appDir, { recursive: true, errorOnExist: true });
+    if (ui === 'none') {
+      for (const path of KIT_ONLY.paths)
+        rmSync(join(appDir, path), { recursive: true, force: true });
+      cpSync(SKELETON_WITHOUT_KIT, appDir, { recursive: true });
+    }
+    // The app owns its copy of a repository theme, as of the skeleton's.
+    if (themeFile)
+      cpSync(themeFile, join(appDir, 'src', 'themes', `${theme}.css`));
     writeDescription(appDir, {
       lang: textLanguage,
       name: title.trim(),
@@ -150,6 +195,8 @@ export function createApp(
     const pkgFile = join(appDir, 'package.json');
     const pkg = readJson(pkgFile);
     pkg.dependencies = sortedKeys({ ...pkg.dependencies, ...sdk });
+    if (ui === 'none')
+      for (const name of KIT_ONLY.dependencies) delete pkg.dependencies[name];
     // The generated configuration and the skeleton import this tooling's
     // exports, so the app declares exactly the version that wrote them.
     pkg.devDependencies = sortedKeys({
@@ -176,13 +223,14 @@ function main() {
       language: { type: 'string' },
       'text-language': { type: 'string' },
       theme: { type: 'string' },
+      ui: { type: 'string' },
       'no-pwa': { type: 'boolean' },
       'skip-install': { type: 'boolean' },
     },
   });
   if (positionals.length !== 1) {
     console.error(
-      'Usage: pnpm run new-app <id> [--title "<title>"] [--description "<text>"] [--language <auto|de|en>] [--text-language <de|en>] [--theme <name>] [--no-pwa]',
+      'Usage: pnpm run new-app <id> [--title "<title>"] [--description "<text>"] [--language <auto|de|en>] [--text-language <de|en>] [--theme <name>] [--ui <kit|none>] [--no-pwa]',
     );
     process.exit(2);
   }
@@ -194,6 +242,7 @@ function main() {
       title: values.title,
       description: values.description,
       theme: values.theme,
+      ui: values.ui,
       language: values.language,
       textLanguage: values['text-language'],
       pwa: !values['no-pwa'],

@@ -44,7 +44,9 @@ pnpm run dev konsum
 ```
 
 Replace the example ID, title, description, the language they are written in
-and the theme with the recorded choices. The app is shown in German and
+and the theme with the recorded choices; a repository whose `AGENTS.md`
+names a design system of its own adds `--ui none` and its theme, as the
+app workflow's "Own design system" describes. The app is shown in German and
 English by default, so add the description in the other language to
 `apps/<id>/app.json` as the app workflow describes. PWA is on by default; `--no-pwa` is available if the owner chooses it
 when creating an app. The dev server is long-running: keep it in a separate
