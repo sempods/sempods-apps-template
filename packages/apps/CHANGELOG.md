@@ -87,7 +87,7 @@ with storage or privacy claims only as the app provides them (#227).
 
 `regenerate` stops when an app's theme lacks `--background`, `--foreground`
 or `--primary`, or writes one of them in another form than
-`light-dark(#light, #dark)`. Before, it fell back to the sage colours without
+`light-dark(#light, #dark)` or a single six-digit hex colour. Before, it fell back to the sage colours without
 a word. It names the theme file and the role, regenerates the other apps and
 leaves that app's generated files as they are; `migrate` notes the same.
 Without an imported theme file the plain colours still apply. `check` names
@@ -264,8 +264,9 @@ and drop the script and the step. Ask the owner first.
 
 If `regenerate`, `migrate` or `check` names a theme role, fix it in the
 named theme file as the [colour instructions](instructions/colours.md#roles-the-tooling-reads)
-say, then run `pnpm run regenerate`. A theme for one colour scheme repeats
-the light colour, as in `--primary: light-dark(#1957ed, #1957ed)`. Without
+say, then run `pnpm run regenerate`. A theme for light mode only writes
+each role as one six-digit hex colour, as in `--primary: #1957ed`, and sets
+`color-scheme: light` in its `:root`. Without
 an `icon.svg`, also run `pnpm run icon <id>` after adding
 `--primary-foreground`.
 
