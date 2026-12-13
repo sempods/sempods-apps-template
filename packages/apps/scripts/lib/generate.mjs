@@ -31,6 +31,16 @@ export const PROFILE_MODES = {
   preview: 'sempods-preview',
 };
 
+// build-site --preview-origin builds the preview profile in this mode, for an
+// address apps.json does not record. It passes the app's identity there as
+// these build values, which Vite writes into every module that reads them,
+// whichever plugin loaded it; no other mode reads them.
+export const PREVIEW_ORIGIN_MODE = 'sempods-preview-origin';
+export const PREVIEW_ORIGIN_VALUES = {
+  clientId: 'VITE_SEMPODS_CLIENT_ID',
+  redirectUri: 'VITE_SEMPODS_REDIRECT_URI',
+};
+
 /** A published profile: the did:web identity for one site origin. */
 function publishedProfile(name, origin, app) {
   const { clientId, redirectUri } = siteIdentity(origin, app);
@@ -158,6 +168,7 @@ ${['local', ...published].map((name) => `  ${name},`).join('\n')}
 // pnpm run build-site builds with one of these modes; any other mode is local.
 const modes: Readonly<Record<string, string>> = {
 ${modes}
+  ${json(PREVIEW_ORIGIN_MODE)}: "preview",
 };
 
 export const profile: string = modes[import.meta.env?.MODE ?? ''] ?? 'local';
@@ -168,8 +179,26 @@ function unconfigured(name: string): never {
   );
 }
 
+// pnpm run build-site --preview-origin: a preview at an address apps.json
+// does not record, such as one per pull request. build-site passes its
+// identity as build values; only this mode reads them.
+function previewOrigin(): BrowserRuntimeOptions {
+  const clientId: string | undefined = import.meta.env?.${PREVIEW_ORIGIN_VALUES.clientId};
+  const redirectUri: string | undefined = import.meta.env?.${PREVIEW_ORIGIN_VALUES.redirectUri};
+  if (!clientId || !redirectUri)
+    throw new Error(
+      'The build has no identity for the preview origin: build it with pnpm run build-site --preview-origin, and keep VITE_ in envPrefix of vite.config.ts.',
+    );
+  return {
+    identity: { kind: 'did-web', clientId, redirectUri },
+    returnTo: returnPath,
+  };
+}
+
 export const runtimeOptions: BrowserRuntimeOptions =
-  profiles[profile] ?? unconfigured(profile);
+  import.meta.env?.MODE === ${json(PREVIEW_ORIGIN_MODE)}
+    ? previewOrigin()
+    : (profiles[profile] ?? unconfigured(profile));
 `;
 }
 

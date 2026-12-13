@@ -40,9 +40,7 @@ export interface PageOptions {
  * The page plugin: title, description link, initial colours, splash name and
  * launcher icons for every page Vite serves or builds. Building or serving
  * fails with a recovery command when an icon is missing or its bytes no
- * longer match its digest. For `build-site --preview-origin`, it builds the
- * app's runtime configuration for that origin from a file build-site names,
- * and fails when another plugin loaded the generated configuration.
+ * longer match its digest.
  */
 export function sempodsPage(options: PageOptions): Plugin;
 

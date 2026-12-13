@@ -3,21 +3,11 @@
 // from apps.json and app.json; its vite.config.ts stays the app's own. Runs in
 // Node, inside Vite; nothing here reaches the browser bundle.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { escapeHtml } from '../scripts/lib/html.mjs';
 
 const TOUCH_ICON = 'apple-touch-icon.png';
-
-// Set by build-site for a preview origin that apps.json does not record: a
-// file with the app's runtime configuration for that origin, built in place
-// of its src/sempods.generated.ts. Once the bundle is complete, the plugin
-// confirms with an empty file beside it, `<file>.plugin`, that every module
-// of that configuration in the bundle came from this file. An app that never
-// imports the configuration, such as a reader without sign-in, gets the
-// confirmation as well.
-const RUNTIME_SOURCE = 'SEMPODS_RUNTIME_SOURCE';
-const GENERATED_RUNTIME = join('src', 'sempods.generated.ts');
 
 // An apple-touch-icon link of the page's own, outside comments, in any
 // attribute quoting: the page keeps it and gets none added.
@@ -32,8 +22,7 @@ const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
  * serves or builds. It also emits the content-addressed launcher icons at
  * build time, serves the same bytes in development and adds the Apple touch
  * icon link. Links are absolute, since the same page answers the app's
- * routes. When build-site builds for a preview origin of its own, the plugin
- * takes the app's runtime configuration from the file build-site names.
+ * routes.
  */
 export function sempodsPage({
   app,
@@ -74,45 +63,11 @@ export function sempodsPage({
     __THEME_TEXT_DARK__: colours.darkText,
     __APP_NAME__: escapeHtml(splashName),
   };
-  // The replacement: the module IDs of the generated file this plugin
-  // loaded, and those in the build, however they were loaded. A query makes
-  // another module of the same file, so each ID counts on its own.
-  let runtime;
-  const isGenerated = (id) =>
-    runtime !== undefined && resolve(id.split('?')[0]) === runtime.generated;
   return {
     name: 'sempods-page-title',
-    configResolved(config) {
-      const source = process.env[RUNTIME_SOURCE];
-      runtime = source
-        ? {
-            generated: resolve(config.root, GENERATED_RUNTIME),
-            source,
-            supplied: new Set(),
-            built: new Set(),
-          }
-        : undefined;
-    },
-    load(id) {
-      if (!isGenerated(id)) return null;
-      runtime.supplied.add(id);
-      return readFileSync(runtime.source, 'utf8');
-    },
-    // Every module of the build passes here, whichever plugin loaded it.
-    transform(code, id) {
-      if (isGenerated(id)) runtime.built.add(id);
-      return null;
-    },
     generateBundle() {
       for (const fileName of Object.keys(icons))
         this.emitFile({ type: 'asset', fileName, source: readIcon(fileName) });
-      if (!runtime) return;
-      const other = [...runtime.built].find((id) => !runtime.supplied.has(id));
-      if (other)
-        this.error(
-          `${GENERATED_RUNTIME} was loaded by another plugin (${other}), so this build would sign in with the identity apps.json records instead of the preview origin's. Let pageTitle load it: no plugin before it in vite.config.ts may load that file.`,
-        );
-      writeFileSync(`${runtime.source}.plugin`, '');
     },
     configureServer(server) {
       server.middlewares.use((request, response, next) => {

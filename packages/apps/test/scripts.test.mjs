@@ -277,86 +277,52 @@ describe('generated configuration', () => {
     assert.equal(pwa.workbox.skipWaiting, false);
     assert.equal(pwa.workbox.clientsClaim, false);
   });
-  it('builds the runtime configuration build-site names for a preview origin', async () => {
-    const { sempodsPage } = await import('../api/vite.mjs');
-    const dir = mkdtempSync(join(tmpdir(), 'sempods-runtime-'));
-    const saved = process.env.SEMPODS_RUNTIME_SOURCE;
+  it('signs in at a preview origin only from the build values of its mode', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));
+    const source = generatedFiles(app, {
+      production: 'https://apps.example.org',
+      preview: 'https://preview.apps.pages.dev',
+    })['src/sempods.generated.ts'];
+    const values = {
+      VITE_SEMPODS_CLIENT_ID: 'did:web:pr-12.apps.pages.dev:demo',
+      VITE_SEMPODS_REDIRECT_URI: 'https://pr-12.apps.pages.dev/demo/callback',
+    };
+    // Vite writes import.meta.env into every module of the build.
+    let count = 0;
+    const built = (env) => {
+      const file = join(dir, `sempods.generated.${count++}.mts`);
+      writeFileSync(file, source.replaceAll('import.meta.env', `(${JSON.stringify(env)})`));
+      return import(pathToFileURL(file).href);
+    };
     try {
-      const source = join(dir, 'demo.ts');
-      const marker = `${source}.plugin`;
-      writeFileSync(source, 'export const preview = 1;\n');
-      const generated = join(dir, 'app', 'src', 'sempods.generated.ts');
-      const plugin = () => {
-        const page = sempodsPage({
-          app: 'demo',
-          base: '/demo/',
-          title: 'Demo',
-          splashName: 'Demo',
-          colours: {},
-          publicDir: join(dir, 'app', 'public'),
-        });
-        // Vite passes its root with forward slashes, on Windows too.
-        page.configResolved({ root: join(dir, 'app').replaceAll('\\', '/') });
-        return page;
-      };
-      // What Vite's plugin context offers generateBundle here.
-      const bundle = (page) =>
-        page.generateBundle.call({
-          emitFile: () => assert.fail('no icons to emit'),
-          error: (message) => {
-            throw new Error(message);
-          },
-        });
-      process.env.SEMPODS_RUNTIME_SOURCE = source;
-      // The plugin loads the generated module from the file build-site
-      // names, and confirms once the bundle is complete.
-      let page = plugin();
-      assert.equal(page.load(generated), 'export const preview = 1;\n');
-      assert.equal(page.load(`${generated}?import`), 'export const preview = 1;\n');
-      assert.equal(page.transform('export const preview = 1;', generated), null);
-      assert.equal(existsSync(marker), false);
-      bundle(page);
-      assert.equal(existsSync(marker), true);
-      rmSync(marker);
-      // Every other module, and the generated file of another root, load as
-      // usual.
-      assert.equal(page.load(join(dir, 'app', 'src', 'main.tsx')), null);
-      assert.equal(page.load(join(dir, 'other', 'src', 'sempods.generated.ts')), null);
-      // Another plugin loaded the generated module first: the build fails
-      // and nothing is confirmed.
-      page = plugin();
-      page.transform('export const local = 1;', generated);
-      assert.throws(() => bundle(page), /src[\\/]sempods\.generated\.ts was loaded by another plugin/);
-      assert.equal(existsSync(marker), false);
-      // Also when this plugin loaded another module of the same file: an
-      // import with a query is a module of its own.
-      page = plugin();
-      page.load(`${generated}?import`);
-      page.transform('export const preview = 1;', `${generated}?import`);
-      page.transform('export const local = 1;', generated);
-      assert.throws(
-        () => bundle(page),
-        (error) => error.message.includes(`was loaded by another plugin (${generated})`),
+      const pr = await built({ MODE: 'sempods-preview-origin', ...values });
+      assert.equal(pr.profile, 'preview');
+      assert.deepEqual(pr.runtimeOptions.identity, {
+        kind: 'did-web',
+        clientId: 'did:web:pr-12.apps.pages.dev:demo',
+        redirectUri: 'https://pr-12.apps.pages.dev/demo/callback',
+      });
+      assert.equal(typeof pr.runtimeOptions.returnTo, 'function');
+      // Without them, the app does not start under another identity.
+      await assert.rejects(
+        built({ MODE: 'sempods-preview-origin' }),
+        /The build has no identity for the preview origin/,
       );
-      assert.equal(existsSync(marker), false);
-      // An app that never imports the module, such as a reader without
-      // sign-in, is confirmed.
-      page = plugin();
-      page.transform('console.log(1);', join(dir, 'app', 'src', 'main.tsx'));
-      bundle(page);
-      assert.equal(existsSync(marker), true);
-      rmSync(marker);
-      // Without build-site's variable, the app's own file is built and
-      // nothing is confirmed.
-      delete process.env.SEMPODS_RUNTIME_SOURCE;
-      page = plugin();
-      assert.equal(page.load(generated), null);
-      page.transform('export const local = 1;', generated);
-      bundle(page);
-      assert.equal(existsSync(marker), false);
+      await assert.rejects(
+        built({ MODE: 'sempods-preview-origin', VITE_SEMPODS_CLIENT_ID: values.VITE_SEMPODS_CLIENT_ID }),
+        /no identity for the preview origin/,
+      );
+      // Every other mode keeps its recorded profile, whatever the values.
+      for (const [MODE, profile] of [
+        ['sempods-preview', 'preview'],
+        ['sempods-production', 'production'],
+        ['development', 'local'],
+      ]) {
+        const other = await built({ MODE, ...values });
+        assert.equal(other.profile, profile);
+        assert.equal(other.runtimeOptions, other.profiles[profile]);
+      }
     } finally {
-      if (saved === undefined) delete process.env.SEMPODS_RUNTIME_SOURCE;
-      else process.env.SEMPODS_RUNTIME_SOURCE = saved;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -398,7 +364,10 @@ describe('generated configuration', () => {
     assert.equal(runtime.match(/development: 'loopback-http'/g).length, 1);
     const localOnly = generatedFiles(app)['src/sempods.generated.ts'];
     assert.match(localOnly, /^  local,\n\};$/m);
-    assert.doesNotMatch(localOnly, /did-web/);
+    // No recorded identity; only the preview origin's mode builds one, from
+    // the build's values.
+    assert.doesNotMatch(localOnly, /did:web:/);
+    assert.equal(localOnly.match(/kind: 'did-web'/g).length, 1);
   });
   it('selects the local profile outside a site build', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));

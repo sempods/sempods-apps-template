@@ -185,12 +185,13 @@ build's environment, builds the preview profile for an address that
 `apps.json` does not record, such as one per pull request. The apps sign in
 as `did:web:<host>:<id>` with the callback, `did.json` and `client.json` at
 that address, and `app.jsonld`, `apps.jsonld`, the overview and the app
-pages name it; no file of the repository changes. The page plugin of
-`@sempods/apps/vite` builds the app's runtime configuration for that origin
-from a temporary file and fails the build when another plugin loaded the
-generated configuration; `build-site` stops when the plugin did not confirm
-the build. A reader without sign-in that never imports the generated
-configuration builds as well. It refuses an origin
+pages name it; no file of the repository changes. `build-site` builds such
+a preview in the Vite mode `sempods-preview-origin` and passes the identity
+as the build values `VITE_SEMPODS_CLIENT_ID` and
+`VITE_SEMPODS_REDIRECT_URI`; the generated `src/sempods.generated.ts` reads
+them in that mode only, so every app's generated configuration changes once
+and `migrate` regenerates it. Without the values, an app built in that mode
+does not start. It refuses an origin
 with a path or port, one the SDK does not accept, the published origin and
 the production profile. Every preview build's
 `_headers` now asks search engines not to index the site with

@@ -21,12 +21,10 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -39,7 +37,12 @@ import {
 } from './lib/apps.mjs';
 import { publishContract } from './lib/data-contract.mjs';
 import { describedApps, screenshotProblems } from './lib/describe.mjs';
-import { PROFILE_MODES, runtimeSource, staleGenerated } from './lib/generate.mjs';
+import {
+  PREVIEW_ORIGIN_MODE,
+  PREVIEW_ORIGIN_VALUES,
+  PROFILE_MODES,
+  staleGenerated,
+} from './lib/generate.mjs';
 import { PNG_ICONS } from './lib/icon.mjs';
 import { builtPageProblems } from './lib/page.mjs';
 import { ifPresent, readJson, writeJson } from './lib/json.mjs';
@@ -73,17 +76,12 @@ import { textCompleteness } from './lib/texts.mjs';
 
 export const SITE_DIR = 'site-dist';
 
-// The page plugin of @sempods/apps/vite builds the app with the runtime
-// configuration in this file instead of its src/sempods.generated.ts, and
-// confirms that with an empty `<file>.plugin` once the bundle is complete.
-const RUNTIME_SOURCE = 'SEMPODS_RUNTIME_SOURCE';
-
 /**
- * Runs the app's own build script with a site mode into `outDir`; `runtime`
- * names a file that takes the place of the app's generated runtime
- * configuration for this build.
+ * Runs the app's own build script with a site mode into `outDir`; `values`
+ * are the build values the mode reads, as Vite takes them from the
+ * environment.
  */
-function appBuild(appDir, mode, outDir, { runtime } = {}) {
+function appBuild(appDir, mode, outDir, values = {}) {
   // pnpm appends these to the script's final `vite build`. The output path is
   // relative to the app, so no user directory name passes through the Windows
   // shell (lib/pnpm.mjs).
@@ -91,9 +89,10 @@ function appBuild(appDir, mode, outDir, { runtime } = {}) {
     ...['run', 'build', '--mode', mode],
     ...['--outDir', relative(appDir, outDir), '--emptyOutDir'],
   ];
+  // Only build-site sets them, and only for the mode that reads them.
   const env = { ...process.env };
-  delete env[RUNTIME_SOURCE];
-  if (runtime) env[RUNTIME_SOURCE] = runtime;
+  for (const name of Object.values(PREVIEW_ORIGIN_VALUES)) delete env[name];
+  Object.assign(env, values);
   return pnpm(args, { cwd: appDir, env }).status === 0;
 }
 
@@ -246,29 +245,6 @@ export function buildSite(
       );
   }
   const origin = previewOrigin ?? site[profile];
-  // The runtime configuration of each app for the preview origin, outside
-  // the repository; the app's own generated file stays as apps.json has it.
-  const runtimes =
-    previewOrigin === undefined
-      ? undefined
-      : mkdtempSync(join(tmpdir(), 'sempods-preview-'));
-  try {
-    return {
-      site,
-      profile,
-      ...publishSite(root, { apps, catalog, profile, origin, build, runtimes, recorded: site }),
-    };
-  } finally {
-    if (runtimes) rmSync(runtimes, { recursive: true, force: true });
-  }
-}
-
-/** Builds and writes every app and the site's files for `origin`. */
-function publishSite(
-  root,
-  { apps, catalog, profile, origin, build, runtimes, recorded },
-) {
-  const out = join(root, SITE_DIR);
   const descriptions = [];
 
   const entries = [];
@@ -278,20 +254,16 @@ function publishSite(
     const appDir = join(root, 'apps', app.id);
     const appOut = join(out, app.id);
     const { clientId, redirectUri } = siteIdentity(origin, app);
-    let runtime;
-    if (runtimes) {
-      runtime = join(runtimes, `${app.id}.ts`);
-      writeFileSync(runtime, runtimeSource(app, { ...recorded, preview: origin }));
-    }
-    if (!build(appDir, PROFILE_MODES[profile], appOut, { runtime }))
-      throw new Error(`apps/${app.id}: the build failed.`);
-    // Only the page plugin puts the preview origin's identity into the app;
-    // it confirms that it built every module of the configuration, if the
-    // app imports it at all.
-    if (runtime && !existsSync(`${runtime}.plugin`))
-      throw new Error(
-        `apps/${app.id}: the build did not take the runtime configuration for ${origin}. Its vite.config.ts must keep pageTitle from vite.sempods.generated.ts among its plugins.`,
-      );
+    // A preview origin of its own reaches the app's generated configuration
+    // as build values; the repository's files stay as apps.json has them.
+    const built =
+      previewOrigin === undefined
+        ? build(appDir, PROFILE_MODES[profile], appOut)
+        : build(appDir, PREVIEW_ORIGIN_MODE, appOut, {
+            [PREVIEW_ORIGIN_VALUES.clientId]: clientId,
+            [PREVIEW_ORIGIN_VALUES.redirectUri]: redirectUri,
+          });
+    if (!built) throw new Error(`apps/${app.id}: the build failed.`);
     const index = join(appOut, 'index.html');
     const html = ifPresent(() => readFileSync(index, 'utf8'));
     if (html === undefined)
@@ -408,7 +380,7 @@ function publishSite(
       join(out, '_redirects'),
       `${REDIRECTS_HEADER}${rewrites.join('\n')}\n`,
     );
-  return { apps, origin, warnings, rewrites };
+  return { apps, site, profile, origin, warnings, rewrites };
 }
 
 function main() {

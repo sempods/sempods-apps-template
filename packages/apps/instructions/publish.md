@@ -414,7 +414,9 @@ empty, it counts as unset. The build uses the preview profile: each app
 signs in as `did:web:pr-12.<pages-host>:<id>` with its callback at that
 address, and `did.json`, `client.json`, `app.jsonld`, `apps.jsonld`, the
 overview and the app pages name it. No file of the repository changes, and
-`_headers` asks search engines not to index the preview. The address must
+`_headers` asks search engines not to index the preview. The identity
+reaches each app as Vite build values that start with `VITE_`: an app whose
+`vite.config.ts` sets `envPrefix` keeps `VITE_` in it. The address must
 be an HTTPS origin without a path or port; the command refuses it with
 `--profile production`. Each pull request's preview is an identity of its
 own, so people sign in and grant access again for each one. Retire both

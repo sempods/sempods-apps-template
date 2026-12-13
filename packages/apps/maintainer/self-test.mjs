@@ -1370,6 +1370,11 @@ function publish(repo) {
   const test = join(dir, 'src', 'site-profile.test.ts');
   writeFileSync(test, PROFILE_TEST);
   const callback = (origin) => `${origin}/${FIXTURE}/callback`;
+  // What build-site passes for a preview origin of its own.
+  const pullRequest = {
+    VITE_SEMPODS_CLIENT_ID: `did:web:pr-3.apps.example.org:${FIXTURE}`,
+    VITE_SEMPODS_REDIRECT_URI: callback('https://pr-3.apps.example.org'),
+  };
   const cases = [
     [[], { profile: 'local', kind: 'dynamic', development: 'loopback-http' }],
     [
@@ -1389,15 +1394,27 @@ function publish(repo) {
         clientId: `did:web:preview--apps.example.org:${FIXTURE}`,
         redirectUri: callback(preview),
       },
+      // The values of a preview origin of its own change no other mode.
+      pullRequest,
+    ],
+    [
+      ['--mode', 'sempods-preview-origin'],
+      {
+        profile: 'preview',
+        kind: 'did-web',
+        clientId: pullRequest.VITE_SEMPODS_CLIENT_ID,
+        redirectUri: pullRequest.VITE_SEMPODS_REDIRECT_URI,
+      },
+      pullRequest,
     ],
   ];
   try {
-    for (const [args, expected] of cases) {
+    for (const [args, expected, values = {}] of cases) {
       const result = pnpm(
         ['exec', 'vitest', 'run', 'src/site-profile.test.ts', ...args],
         {
           cwd: dir,
-          env: { ...process.env, SEMPODS_EXPECTED: JSON.stringify(expected) },
+          env: { ...process.env, ...values, SEMPODS_EXPECTED: JSON.stringify(expected) },
         },
       );
       if (result.status !== 0)
@@ -1427,21 +1444,28 @@ function previewOriginCheck(repo) {
   if (contents() !== before)
     throw new Error('build-site --preview-origin changed the repository');
   const app = join(repo, 'site-dist', FIXTURE);
-  const code = readdirSync(join(app, 'assets'))
-    .filter((file) => file.endsWith('.js'))
-    .map((file) => readFileSync(join(app, 'assets', file), 'utf8'))
-    .join('\n');
-  // Exactly the published identities and callbacks: production as apps.json
-  // records it and the preview at its own origin, not the recorded preview.
-  const found = (pattern) => [...new Set(code.match(pattern))].sort().join(' ');
-  const identities = found(new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`, 'g'));
-  const expected = `did:web:apps.example.org:${FIXTURE} did:web:pr-7.apps.example.org:${FIXTURE}`;
-  if (identities !== expected)
-    throw new Error(`the preview bundle has the identities ${identities}, not ${expected}`);
-  const callbacks = found(new RegExp(`https://[a-z0-9.-]+/${FIXTURE}/callback`, 'g'));
-  const expectedCallbacks = `${PRODUCTION}/${FIXTURE}/callback ${origin}/${FIXTURE}/callback`;
-  if (callbacks !== expectedCallbacks)
-    throw new Error(`the preview bundle has the callbacks ${callbacks}, not ${expectedCallbacks}`);
+  const bundle = () =>
+    readdirSync(join(app, 'assets'))
+      .filter((file) => file.endsWith('.js'))
+      .map((file) => readFileSync(join(app, 'assets', file), 'utf8'))
+      .join('\n');
+  // The preview origin's identity and callback; any other is one apps.json
+  // records, which the bundler may leave in even though no mode selects it.
+  const signsIn = (code) => {
+    const found = (pattern) => new Set(code.match(pattern));
+    const hosts = ['pr-7.apps.example.org', 'apps.example.org', 'preview--apps.example.org'];
+    const checks = [
+      [`did:web:[a-z0-9.-]+:${FIXTURE}`, hosts.map((host) => `did:web:${host}:${FIXTURE}`)],
+      [`https://[a-z0-9.-]+/${FIXTURE}/callback`, hosts.map((host) => `https://${host}/${FIXTURE}/callback`)],
+    ];
+    for (const [pattern, [own, ...recorded]] of checks) {
+      const names = found(new RegExp(pattern, 'g'));
+      const other = [...names].filter((name) => name !== own && !recorded.includes(name));
+      if (!names.has(own) || other.length > 0)
+        throw new Error(`the preview bundle names ${[...names].join(' ')}, not ${own}`);
+    }
+  };
+  signsIn(bundle());
   if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
     throw new Error('the preview did.json names another identity');
   if (readJson(join(app, 'app.jsonld'))['@id'] !== `${origin}/${FIXTURE}/`)
@@ -1463,17 +1487,14 @@ function previewOriginCheck(repo) {
   } finally {
     writeFileSync(main, own);
   }
-  const reader = readdirSync(join(app, 'assets'))
-    .filter((file) => file.endsWith('.js'))
-    .map((file) => readFileSync(join(app, 'assets', file), 'utf8'))
-    .join('\n');
+  const reader = bundle();
   // The SDK's own code mentions did:web; the app's identity is absent.
   if (new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`).test(reader))
     throw new Error('the anonymous reader bundle names an identity of the app');
   if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
     throw new Error('the anonymous reader preview did.json names another identity');
   // A plugin that loads the generated configuration before the page plugin
-  // would build the recorded identities: the build fails and says so.
+  // changes nothing: Vite writes the build values into every module.
   const config = join(repo, 'apps', FIXTURE, 'vite.config.ts');
   const ownConfig = readFileSync(config, 'utf8');
   const diskFirst = `import { readFileSync as readFromDisk } from 'node:fs';\n${ownConfig.replace(
@@ -1488,8 +1509,7 @@ function previewOriginCheck(repo) {
   )}`;
   if (diskFirst.split('disk-first').length !== 2)
     throw new Error('the fixture vite.config.ts has no plugins list');
-  // Also when the page plugin loaded another module of the same file, here
-  // an import with a query that the disk-first plugin leaves alone.
+  // Also with a second module of the same file, an import with a query.
   const mixed = `${own}
 const metadata = import.meta.glob('./*.generated.ts', {
   eager: true,
@@ -1500,21 +1520,16 @@ console.log(metadata);
 `;
   writeFileSync(config, diskFirst);
   try {
-    for (const [name, source] of [['plain', own], ['mixed', mixed]]) {
+    for (const source of [own, mixed]) {
       writeFileSync(main, source);
-      const refused = spawnSync('pnpm', ['run', 'build-site', '--preview-origin', origin], {
-        cwd: repo,
-        encoding: 'utf8',
-        shell: process.platform === 'win32',
-      });
-      if (refused.status === 0 || !`${refused.stdout}${refused.stderr}`.includes('was loaded by another plugin'))
-        throw new Error(`build-site --preview-origin built a runtime configuration another plugin loaded (${name} imports)`);
+      pnpmRun(repo, 'build-site', '--preview-origin', origin);
+      signsIn(bundle());
     }
   } finally {
     writeFileSync(config, ownConfig);
     writeFileSync(main, own);
   }
-  console.log('✓ preview build for an origin of its own, also of a reader without sign-in; refused when another plugin loads the configuration');
+  console.log('✓ preview build for an origin of its own, also of a reader without sign-in and with another plugin loading the configuration');
 }
 
 /** Customizes the repository, then migrates it to a later starter. */
