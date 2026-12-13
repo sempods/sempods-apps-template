@@ -50,6 +50,7 @@ import {
   clientDocument,
   collectionPage,
   headersFile,
+  headersProblem,
   identifierProblems,
   SITE_CATALOG,
   siteCatalog,
@@ -280,7 +281,10 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
 
   const siteDocument = siteCatalog(origin, descriptions, catalog);
   writeJson(join(out, SITE_CATALOG), siteDocument);
-  writeFileSync(join(out, '_headers'), headersFile(apps));
+  const headers = headersFile(apps);
+  writeFileSync(join(out, '_headers'), headers);
+  const tooMany = headersProblem(headers);
+  if (tooMany) warnings.push(tooMany);
 
   const customIcon = join(root, 'favicon.svg');
   const iconOut = join(out, 'favicon.svg');

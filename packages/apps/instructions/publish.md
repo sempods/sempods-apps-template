@@ -293,7 +293,9 @@ for a published deploy, so keep the order rather than skipping a step.
 Pages serves `<id>/callback.html` at `/<id>/callback` and reads the generated
 `_redirects` and `_headers`. Without the top-level `404.html` it would serve
 the overview for every unknown path. It reads at most 100 rules from
-`_headers`; `build-site` writes two for the site and up to six per app.
+`_headers`; `build-site` writes up to nine shared by all apps, with `:app`
+for the app's path, and two per app, so about 45 apps fit, and it warns
+when the file has more. Rules of your own count too.
 
 When Pages builds the repository, set in the project's build settings: build
 command `pnpm run build-site`, build output directory `site-dist`. For the fixed preview address, set the variable

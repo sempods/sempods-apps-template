@@ -14,7 +14,14 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildSite } from '../scripts/build-site.mjs';
 import { configureSite } from '../scripts/configure-site.mjs';
-import { CLIENT_LIMIT, manifestAddresses } from '../scripts/lib/published.mjs';
+import {
+  CLIENT_LIMIT,
+  HEADER_RULE_LIMIT,
+  headerRules,
+  headersFile,
+  headersProblem,
+  manifestAddresses,
+} from '../scripts/lib/published.mjs';
 import { createApp } from '../scripts/new-app.mjs';
 import { regenerate } from '../scripts/regenerate.mjs';
 import { tempRepository } from './fixture.mjs';
@@ -189,18 +196,17 @@ describe('build-site', () => {
         '  Access-Control-Allow-Origin: *',
         '/',
         link('/apps.jsonld'),
-        '/konsum/app.jsonld',
+        // One rule for what every app gets alike, by its path segment.
+        '/:app/app.jsonld',
         '  Access-Control-Allow-Origin: *',
+        '/:app/sw.js',
+        '  Cache-Control: public, max-age=0, must-revalidate',
+        '/:app/manifest.webmanifest',
+        '  Cache-Control: public, max-age=0, must-revalidate',
         '/apps/konsum/',
         link('/konsum/app.jsonld'),
         '/konsum/',
         link('/konsum/app.jsonld'),
-        '/konsum/sw.js',
-        '  Cache-Control: public, max-age=0, must-revalidate',
-        '/konsum/manifest.webmanifest',
-        '  Cache-Control: public, max-age=0, must-revalidate',
-        '/notes/app.jsonld',
-        '  Access-Control-Allow-Origin: *',
         '/apps/notes/',
         link('/notes/app.jsonld'),
         '/notes/',
@@ -299,6 +305,49 @@ describe('build-site', () => {
     assert.match(read('index.html'), /<link rel="alternate" type="application\/ld\+json" href="\/apps\.jsonld" \/>/);
   });
 
+  it('keeps _headers within the rules Cloudflare Pages reads', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const example = fileURLToPath(new URL('../instructions/examples/articles/', import.meta.url));
+    // 13 installable apps that publish their data contract.
+    for (let i = 0; i < 11; i++) createApp(root, { id: `app-${i}`, title: `App ${i}`, language: 'en' });
+    const file = join(root, 'apps.json');
+    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+    for (const app of manifest.apps) app.pwa = true;
+    writeFileSync(file, JSON.stringify(manifest));
+    for (const { id } of manifest.apps) {
+      const dir = join(root, 'apps', id);
+      cpSync(example, join(dir, 'data'), { recursive: true });
+      const about = JSON.parse(readFileSync(join(dir, 'app.json'), 'utf8'));
+      writeFileSync(join(dir, 'app.json'), JSON.stringify({ ...about, publishDataContract: true }));
+    }
+    regenerate(root);
+    const { apps, warnings } = buildSite(root, { build });
+    assert.equal(apps.length, 13);
+    const headers = read('_headers');
+    // The site's three rules, one per file every app has alike, and the two
+    // Link rules of each app.
+    assert.equal(headerRules(headers), 3 + 6 + 2 * 13);
+    assert.deepEqual(warnings, []);
+    for (const { id } of apps)
+      for (const page of [`/apps/${id}/`, `/${id}/`])
+        assert.ok(headers.includes(`\n${page}\n  Link: </${id}/app.jsonld>;`), page);
+    // Far more apps than that would exceed the limit, which build-site
+    // reports.
+    const many = Array.from({ length: 46 }, (_, i) => ({
+      id: `a${i}`,
+      path: `/a${i}/`,
+      pwa: true,
+      about: { publishDataContract: true },
+    }));
+    const fits = headersFile(many.slice(0, 45));
+    assert.equal(headerRules(fits), HEADER_RULE_LIMIT - 1);
+    assert.equal(headersProblem(fits), undefined);
+    assert.equal(
+      headersProblem(headersFile(many)),
+      "_headers has 101 rules, more than the 100 Cloudflare Pages accepts; there, the last apps' pages may lose their Link header.",
+    );
+  });
+
   it('publishes the three opted-in contract artifacts at their profile addresses', () => {
     configureSite(root, {
       production: 'https://apps.example.org',
@@ -330,7 +379,7 @@ describe('build-site', () => {
       assert.equal(resource['prof:hasArtifact']['@id'], 'https://preview.example.org' + path);
       assert.equal(resource['dct:format'], type);
       assert.equal(read(path.slice(1)), readFileSync(join(example, file), 'utf8'));
-      assert.ok(read('_headers').includes(path + '\n  Access-Control-Allow-Origin: *\n  Content-Type: ' + type));
+      assert.ok(read('_headers').includes(`/:app/data/${file}\n  Access-Control-Allow-Origin: *\n  Content-Type: ${type}`));
       assert.ok(files.includes(path));
     }
     assert.equal(exists('konsum/data/drafts.md'), false);

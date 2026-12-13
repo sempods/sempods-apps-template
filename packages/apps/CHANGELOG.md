@@ -158,11 +158,15 @@ first language, gives link previews Open Graph and a summary card with the
 catalog's name and description, without an image, and embeds a
 `CollectionPage` whose main entity is the list of `apps.jsonld`; each app's
 page embeds a `WebPage` whose main entity is the app, from its
-`app.jsonld`. Markup in catalog or app texts cannot
-end the script. `_headers` links the overview to `/apps.jsonld` and each
-app's page and start page to its `app.jsonld` with a `Link` header, which
-JSON-LD processors follow. The publish guide shows how to keep an app as a
-draft and that a draft is not private (#226).
+`app.jsonld`. Markup in catalog or app texts cannot end the script.
+`_headers` links the overview to `/apps.jsonld` and each app's page and
+start page to its `app.jsonld` with a `Link` header, which JSON-LD
+processors follow. The headers every app gets alike, for `app.jsonld`, the
+data contract, `sw.js` and `manifest.webmanifest`, have one rule each for
+all apps, with the placeholder `:app`, so `_headers` stays within the 100
+rules Cloudflare Pages reads up to about 45 apps instead of 16;
+`build-site` warns beyond them. The publish guide shows how to keep an app
+as a draft and that a draft is not private (#226).
 
 ### Upgrade notes
 
