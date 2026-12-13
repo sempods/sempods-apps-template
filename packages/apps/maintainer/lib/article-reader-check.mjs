@@ -13,6 +13,8 @@ export async function articleReaderCheck({ repo, fixture, pnpmRun, chromium }) {
   // so the app's contract test compares only what the reader defines.
   for (const file of ['App.tsx', 'OverviewScreen.tsx', 'NoteEditor.tsx', 'NewNote.tsx', 'note.ts', 'examples/CollectionScreen.tsx'])
     rmSync(join(app, 'src', file));
+  // The public-pages recipe's module, type-checked by the app's build.
+  cpSync(join(examples, 'public-page.ts'), join(app, 'src/public-page.ts'));
   const origin = 'https://apps.example.org';
   const pod = origin + '/test-pod';
   const catalogue = pod + '/_system/contexts';
