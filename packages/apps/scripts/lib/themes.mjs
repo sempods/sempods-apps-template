@@ -81,10 +81,25 @@ export function repositoryThemeProblems(root, name) {
 }
 
 const HEX = '#[0-9a-f]{6}';
+const COLOUR = new RegExp(
+  `^(?:light-dark\\(\\s*(${HEX})\\s*,\\s*(${HEX})\\s*\\)|(${HEX}))$`,
+  'i',
+);
 
-// A theme's CSS as the browser reads it: a comment, such as a commented-out
-// earlier value, sets nothing. A space keeps the tokens around it apart.
-const withoutComments = (css) => css.replace(/\/\*[^]*?\*\//g, ' ');
+/**
+ * The value a theme's CSS gives a custom property in its first declaration,
+ * or undefined. It reads the declarations as the browser does: a comment sets
+ * nothing, and a custom property's name is case-sensitive.
+ */
+function declaredValue(css, property) {
+  const name = `--${property}`;
+  const declarations = css
+    .replace(/\/\*[^]*?\*\//g, ' ')
+    .matchAll(/(?:^|[;{}])\s*(--[\w-]+)\s*:([^;{}]*)/g);
+  for (const [, declared, value] of declarations)
+    if (declared === name) return value.trim();
+  return undefined;
+}
 
 /**
  * A custom property's light and dark colour, from
@@ -93,12 +108,7 @@ const withoutComments = (css) => css.replace(/\/\*[^]*?\*\//g, ' ');
  * it in another form.
  */
 export function tokenColours(css, property) {
-  const match = withoutComments(css).match(
-    new RegExp(
-      `(?:^|[\\s;{])--${property}:\\s*(?:light-dark\\((${HEX}),\\s*(${HEX})\\)|(${HEX})(?=\\s*(?:[;}]|$)))`,
-      'i',
-    ),
-  );
+  const match = declaredValue(css, property)?.match(COLOUR);
   if (!match) return undefined;
   const [light, dark] = match[3] ? [match[3], match[3]] : [match[1], match[2]];
   return { light: light.toLowerCase(), dark: dark.toLowerCase() };
@@ -165,13 +175,6 @@ export const MONOGRAM_ROLES = ['primary', 'primary-foreground'];
 export const THEME_ROLES = [...new Set([...PAGE_ROLES, ...MONOGRAM_ROLES])];
 const CONTRACT_FORM =
   'a six-digit hex colour (#1957ed, the same in light and dark mode) or light-dark(#light, #dark) with six-digit hex colours';
-
-/** The value a theme gives a custom property, or undefined. */
-function declaredValue(css, property) {
-  return withoutComments(css)
-    .match(new RegExp(`(?:^|[\\s;{])--${property}:\\s*([^;}]*)`, 'i'))?.[1]
-    .trim();
-}
 
 /** Whether an app follows the UI kit's theme contract: it declares the kit. */
 function onThemeContract(appDir) {

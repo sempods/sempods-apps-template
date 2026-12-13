@@ -108,6 +108,20 @@ describe('theme roles of one app', () => {
     assert.match(themeProblems(dir).join(), /sets --primary to oklch\(0\.5 0\.2 260\);/);
   });
 
+  it('reads a role by its exact name', () => {
+    // Custom property names are case-sensitive: --Primary is not --primary.
+    app(COMPLETE.replace(/--primary: [^;]*;/, '--Primary: #FF0000;'));
+    assert.deepEqual(themeProblems(dir), [
+      `apps/spark/src/themes/spark.css sets no --primary; add it as ${FORM}`,
+    ]);
+    app(`--Primary: #FF0000;\n  ${COMPLETE}`);
+    assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), []);
+    assert.equal(manifestColours(dir).theme, '#1957ed');
+    // Hex digits keep any case.
+    app(COMPLETE.replace(/--primary: [^;]*;/, '--primary: LIGHT-DARK(#1957ED, #1957ED);'));
+    assert.equal(manifestColours(dir).theme, '#1957ed');
+  });
+
   it('names the theme file and a missing role', () => {
     app(COMPLETE.replace(/--foreground:[^;]*;/, ''));
     assert.deepEqual(themeProblems(dir), [

@@ -249,28 +249,18 @@ describe('check-theme apps', () => {
     assert.match(failing.results[0].error, /the build failed/);
   });
 
-  it('tells the kit apart by the built stylesheet', async () => {
+  it('skips an app whose build carries no kit stylesheet', async () => {
     createApp(root, { id: 'plain', ui: 'none' });
     const kit = join(root, 'node_modules', '@sempods', 'app-ui', 'dist', 'theme-check');
     mkdirSync(kit, { recursive: true });
     writeFileSync(join(kit, 'index.js'), '');
-    // The kit's bridge in any stylesheet the page links, whichever source
-    // file imported it, makes an app a kit app; without it, the app is on
-    // its own design system, also when it is named.
-    const css = {
-      demo: ['body{color:red}', KIT_CSS],
-      plain: [':root{--sempods-primary-bg:var(--primary)}'],
-    };
-    const inspected = [];
+    // The inspection decides in the browser; null means no kit roles.
     const options = {
-      build: (appDir, outDir) => built(outDir, `/${appDir.split(/[\\/]/).pop()}/`, ...css[appDir.split(/[\\/]/).pop()]),
-      inspect: (build) => {
-        inspected.push(build.basePath);
-        return { light: passing('light'), dark: passing('dark') };
-      },
+      build: (appDir, outDir) => built(outDir, `/${appDir.split(/[\\/]/).pop()}/`, KIT_CSS),
+      inspect: ({ basePath }) =>
+        basePath === '/plain/' ? null : { light: passing('light'), dark: passing('dark') },
     };
     const all = await checkThemes(root, ['demo', 'plain'], options);
-    assert.deepEqual(inspected, ['/demo/']);
     assert.deepEqual(all.results.map(({ id }) => id), ['demo']);
     assert.match(
       all.skipped.join('\n'),
@@ -279,11 +269,5 @@ describe('check-theme apps', () => {
     const named = await checkThemes(root, ['plain'], options);
     assert.deepEqual(named.results, []);
     assert.equal(summarize(named.results).ok, true);
-    // A page without a stylesheet is a broken build, not a design system.
-    const bare = await checkThemes(root, ['plain'], {
-      ...options,
-      build: (appDir, outDir) => writeFileSync(join(outDir, 'index.html'), '<html></html>'),
-    });
-    assert.match(bare.results[0].error, /links no stylesheet/);
   });
 });

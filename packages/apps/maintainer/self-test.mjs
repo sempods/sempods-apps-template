@@ -271,7 +271,9 @@ it('selects the profile of the build mode', () => {
 
 /**
  * Checks the app's theme in a browser, then a theme whose muted text is
- * unreadable: the command must fail and name the role.
+ * unreadable: the command must fail and name the role, also when the kit's
+ * stylesheet comes through another file and the page links it with a
+ * version query.
  */
 function themeCheck(repo) {
   pnpmRun(repo, 'check:theme', FIXTURE);
@@ -290,7 +292,11 @@ function themeCheck(repo) {
   );
   if (broken === original) throw new Error('the sage theme sets no muted text');
   writeFileSync(theme, broken);
-  try {
+  const app = join(repo, 'apps', FIXTURE);
+  const index = join(app, 'src', 'index.css');
+  const config = join(app, 'vite.config.ts');
+  const [indexCss, viteConfig] = [readFileSync(index, 'utf8'), readFileSync(config, 'utf8')];
+  const fails = (where) => {
     const result = pnpm(['run', 'check:theme', FIXTURE], {
       cwd: repo,
       stdio: 'pipe',
@@ -304,12 +310,32 @@ function themeCheck(repo) {
       !/✓ apps\/self-test dark/.test(result.stdout)
     )
       throw new Error(
-        `check:theme did not fail on unreadable muted text:\n${result.stdout}${result.stderr}`,
+        `check:theme did not fail on unreadable muted text${where}:\n${result.stdout}${result.stderr}`,
       );
+  };
+  try {
+    fails('');
+    const kit = "@import '@sempods/app-ui/styles.css';";
+    if (!indexCss.includes(kit)) throw new Error('the app does not import the kit');
+    writeFileSync(index, indexCss.replace(kit, "@import './kit.css';"));
+    writeFileSync(join(app, 'src', 'kit.css'), `${kit}\n`);
+    writeFileSync(
+      config,
+      viteConfig.replace(
+        'plugins: [',
+        "plugins: [{ name: 'version', transformIndexHtml: (html) => html.replace(/\\.css\"/g, '.css?v=42\"') }, ",
+      ),
+    );
+    fails(' with the kit imported through src/kit.css and a versioned stylesheet');
   } finally {
     writeFileSync(theme, original);
+    writeFileSync(index, indexCss);
+    writeFileSync(config, viteConfig);
+    rmSync(join(app, 'src', 'kit.css'), { force: true });
   }
-  console.log('✓ theme check in light and dark, and a failing control');
+  console.log(
+    '✓ theme check in light and dark, and a failing control, also with the kit imported indirectly and a versioned stylesheet',
+  );
 }
 
 // The native frame of a --ui none app with a synthetic creation: the
@@ -468,6 +494,9 @@ async function ownDesignSystemCheck(repo) {
       .join('');
     if (!styles.includes('--sempods-accent') || styles.includes('--action-secondary'))
       throw new Error('the app maps the SDK tokens itself, without the kit\'s styles');
+    const skipped = pnpm(['run', 'check:theme', id], { cwd: repo, stdio: 'pipe', encoding: 'utf8' });
+    if (skipped.status !== 0 || !/apps\/own-design builds without the stylesheet of @sempods\/app-ui/.test(skipped.stdout))
+      throw new Error(`check:theme did not skip the app on its own design system:\n${skipped.stdout}${skipped.stderr}`);
     await frameCheck(repo, app);
   } finally {
     rmSync(app, { recursive: true, force: true });

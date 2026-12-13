@@ -127,32 +127,14 @@ function fileFrom(root, prefix, path) {
   return file.startsWith(root + sep) && isFile(file) ? file : undefined;
 }
 
-// The kit stylesheet's bridge from its action roles to the SDK's tokens
-// (part 3 of @sempods/app-ui/styles.css), the roles its check measures. An
-// app on its own design system maps the SDK's tokens to its own.
-const KIT_ROLES = /--sempods-primary-bg\s*:\s*var\(\s*--action\s*\)/;
-
-/**
- * Whether a built app carries the UI kit's stylesheet: one of the
- * stylesheets its page links maps the kit's action roles to the SDK. Throws when
- * the page links no stylesheet.
- */
-export function builtWithKit(outDir, basePath) {
-  const html = readFileSync(join(outDir, 'index.html'), 'utf8');
-  const stylesheets = linkedStylesheets(html, basePath);
-  if (stylesheets.length === 0)
-    throw new Error('the built page links no stylesheet');
-  return stylesheets.some((file) => {
-    const path = fileFrom(outDir, '', file);
-    return path !== undefined && KIT_ROLES.test(readFileSync(path, 'utf8'));
-  });
-}
-
 const TYPES = { '.css': 'text/css', '.js': 'text/javascript' };
 
 /**
  * The reports of one built app under each colour preference: `{ scheme:
- * report }`, with `error` for a scheme whose check threw.
+ * report }`, with `error` for a scheme whose check threw; null when the
+ * app's stylesheets, as the browser loaded them, do not declare the UI kit's
+ * action roles that the check measures: the app is on its own design system.
+ * Throws when a stylesheet the page links does not load.
  */
 export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
   const html = readFileSync(join(outDir, 'index.html'), 'utf8');
@@ -160,6 +142,7 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
   if (stylesheets.length === 0)
     throw new Error('the built page links no stylesheet');
   const page = await browser.newPage();
+  const unloaded = [];
   const checkDir = join(kitDir, 'dist', 'theme-check');
   await page.route(`${ORIGIN}/**`, (route) => {
     const { pathname } = new URL(route.request().url());
@@ -173,7 +156,11 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
       : pathname.startsWith('/theme-check/')
         ? fileFrom(checkDir, '/theme-check/', pathname)
         : undefined;
-    if (!file) return route.fulfill({ status: 404, body: '' });
+    if (!file) {
+      if (route.request().resourceType() === 'stylesheet')
+        unloaded.push(pathname.replace(/^\/app\//, basePath));
+      return route.fulfill({ status: 404, body: '' });
+    }
     return route.fulfill({
       contentType: TYPES[file.slice(file.lastIndexOf('.'))] ?? 'text/plain',
       body: readFileSync(file),
@@ -187,6 +174,24 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
   try {
     await page.goto(`${ORIGIN}/`);
     await page.waitForFunction(() => 'themeCheck' in window);
+    if (unloaded.length > 0)
+      throw new Error(
+        `the built page links a stylesheet that does not load: ${unloaded.join(', ')}`,
+      );
+    // The declarations as the browser parsed them, through imports, layers
+    // and media rules; not the computed value, which a role the theme
+    // leaves unset would empty.
+    const kit = await page.evaluate(() => {
+      const declares = (rules) =>
+        [...rules].some(
+          (rule) =>
+            rule.style?.getPropertyValue('--action-secondary') ||
+            (rule.cssRules && declares(rule.cssRules)) ||
+            (rule.styleSheet && declares(rule.styleSheet.cssRules)),
+        );
+      return [...document.styleSheets].some((sheet) => declares(sheet.cssRules));
+    });
+    if (!kit) return null;
     const reports = {};
     for (const scheme of SCHEMES) {
       await page.emulateMedia({ colorScheme: scheme });
@@ -346,19 +351,17 @@ export async function checkThemes(
       const outDir = mkdtempSync(join(cache, 'sempods-theme-'));
       try {
         build(appDir, outDir);
-        // The kit's check measures the kit's action roles; a build without
-        // them is on its own design system, however it imports its styles.
-        if (!builtWithKit(outDir, app.path)) {
-          skipped.push(
-            `apps/${app.id} builds without the stylesheet of ${UI_KIT}, so it is built on its own design system; check its contrast with that design system's means and on the screens`,
-          );
-          continue;
-        }
         const target = { outDir, kitDir, basePath: app.path };
         const reports = inspect
           ? await inspect(target)
           : await inspectBuild((browser ??= await start()), target);
-        results.push({ id: app.id, reports });
+        // A build without the kit's action roles is on its own design
+        // system, however its source imports its styles.
+        if (reports === null)
+          skipped.push(
+            `apps/${app.id} builds without the stylesheet of ${UI_KIT}, so it is built on its own design system; check its contrast with that design system's means and on the screens`,
+          );
+        else results.push({ id: app.id, reports });
       } catch (error) {
         if (error.message === MISSING_BROWSER) throw error;
         results.push({ id: app.id, error: error.message });
