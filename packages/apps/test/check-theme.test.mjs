@@ -183,6 +183,19 @@ describe('check-theme', () => {
   });
 });
 
+// The kit stylesheet's bridge from its action roles to the SDK's tokens.
+const KIT_CSS = ':root{--sempods-primary-bg:var(--action);--action:#1957ed}';
+
+/** A built page that links one stylesheet per text, under basePath. */
+function built(outDir, basePath, ...sheets) {
+  mkdirSync(join(outDir, 'assets'), { recursive: true });
+  const links = sheets.map((css, n) => {
+    writeFileSync(join(outDir, 'assets', `${n}.css`), css);
+    return `<link rel="stylesheet" crossorigin href="${basePath}assets/${n}.css">`;
+  });
+  writeFileSync(join(outDir, 'index.html'), `<html><head>${links.join('')}</head></html>`);
+}
+
 describe('check-theme apps', () => {
   let root;
   beforeEach(() => {
@@ -219,7 +232,7 @@ describe('check-theme apps', () => {
     const run = await checkThemes(root, ['demo'], {
       build: (appDir, outDir) => {
         seen.push(appDir.split(/[\\/]/).pop());
-        writeFileSync(join(outDir, 'index.html'), '<html></html>');
+        built(outDir, '/demo/', KIT_CSS);
       },
       inspect: (build) => {
         seen.push(build.basePath);
@@ -236,18 +249,41 @@ describe('check-theme apps', () => {
     assert.match(failing.results[0].error, /the build failed/);
   });
 
-  it('leaves an app on its own design system to that design system', async () => {
+  it('tells the kit apart by the built stylesheet', async () => {
     createApp(root, { id: 'plain', ui: 'none' });
-    const all = await checkThemes(root, [], {
-      build: () => assert.fail('nothing to build for an app without the kit'),
-      inspect: () => assert.fail('nothing to inspect'),
-    });
+    const kit = join(root, 'node_modules', '@sempods', 'app-ui', 'dist', 'theme-check');
+    mkdirSync(kit, { recursive: true });
+    writeFileSync(join(kit, 'index.js'), '');
+    // The kit's bridge in any stylesheet the page links, whichever source
+    // file imported it, makes an app a kit app; without it, the app is on
+    // its own design system, also when it is named.
+    const css = {
+      demo: ['body{color:red}', KIT_CSS],
+      plain: [':root{--sempods-primary-bg:var(--primary)}'],
+    };
+    const inspected = [];
+    const options = {
+      build: (appDir, outDir) => built(outDir, `/${appDir.split(/[\\/]/).pop()}/`, ...css[appDir.split(/[\\/]/).pop()]),
+      inspect: (build) => {
+        inspected.push(build.basePath);
+        return { light: passing('light'), dark: passing('dark') };
+      },
+    };
+    const all = await checkThemes(root, ['demo', 'plain'], options);
+    assert.deepEqual(inspected, ['/demo/']);
+    assert.deepEqual(all.results.map(({ id }) => id), ['demo']);
     assert.match(
       all.skipped.join('\n'),
-      /^apps\/plain does not import @sempods\/app-ui\/styles\.css, so it is built on its own design system;/m,
+      /^apps\/plain builds without the stylesheet of @sempods\/app-ui, so it is built on its own design system;/m,
     );
-    assert.ok(all.results.every(({ id }) => id !== 'plain'));
-    const named = await checkThemes(root, ['plain']);
-    assert.match(named.results[0].error, /built on its own design system/);
+    const named = await checkThemes(root, ['plain'], options);
+    assert.deepEqual(named.results, []);
+    assert.equal(summarize(named.results).ok, true);
+    // A page without a stylesheet is a broken build, not a design system.
+    const bare = await checkThemes(root, ['plain'], {
+      ...options,
+      build: (appDir, outDir) => writeFileSync(join(outDir, 'index.html'), '<html></html>'),
+    });
+    assert.match(bare.results[0].error, /links no stylesheet/);
   });
 });

@@ -18,7 +18,7 @@ on a machine may ask for `pnpm run check:theme --install-browser`.
 
 The command checks the palette roles only. Classes on single controls,
 images, opacity and interaction states need the screenshots below. An app on
-its own design system (`--ui none`) does not import the kit's stylesheet, so
+its own design system (`--ui none`) builds without the kit's stylesheet, so
 the command skips it: check its contrast with the design system's own means
 and on the screenshots.
 

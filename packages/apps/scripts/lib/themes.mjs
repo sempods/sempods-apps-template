@@ -173,22 +173,6 @@ function declaredValue(css, property) {
     .trim();
 }
 
-/**
- * Whether an app styles its screens with the UI kit's stylesheet, which maps
- * the theme's roles to the kit's components and the SDK's tokens. An app on
- * its own design system (new-app --ui none) does not import it.
- */
-export function usesKitStyles(appDir) {
-  const css = ifPresent(() =>
-    readFileSync(join(appDir, 'src', 'index.css'), 'utf8'),
-  );
-  if (css === undefined) return false;
-  // An @import in either quote style or url(), outside comments.
-  return /@import\s+(?:url\(\s*)?(["']?)@sempods\/app-ui\/styles\.css\1/.test(
-    withoutComments(css),
-  );
-}
-
 /** Whether an app follows the UI kit's theme contract: it declares the kit. */
 function onThemeContract(appDir) {
   const pkg = ifPresent(() => readJson(join(appDir, 'package.json')));

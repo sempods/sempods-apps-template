@@ -194,8 +194,9 @@ Apps on a design system of their own (#213, #217):
   `src/examples/`, `lucide-react` and the kit's stylesheet. Its
   `src/index.css` maps the SDK's `--sempods-*` tokens from the theme for
   the owner to point at the design system's tokens. The app keeps the
-  router and `I18nProvider` from `@sempods/app-ui`. `check:theme` skips an
-  app that does not import the kit's stylesheet and says why.
+  router and `I18nProvider` from `@sempods/app-ui`. `check:theme` builds every
+  app and skips one whose build does not carry the kit's stylesheet, also
+  when named, and says why.
 - `themes/<name>.css` at the repository root offers a repository's own theme
   to `new-app --theme <name>`, beside the skeleton's; the new app gets a copy.
   A skeleton theme's name keeps choosing the skeleton's theme. `check`

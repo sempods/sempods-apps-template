@@ -26,7 +26,6 @@ import { readJson } from './lib/json.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { pnpm, scriptArgs } from './lib/pnpm.mjs';
 import { UI_KIT } from './lib/sdk.mjs';
-import { usesKitStyles } from './lib/themes.mjs';
 
 export const SCHEMES = ['light', 'dark'];
 // The page's origin: requests to it are answered from local files, nothing
@@ -126,6 +125,27 @@ function fileFrom(root, prefix, path) {
   if (name.includes('\0')) return undefined;
   const file = resolve(root, name);
   return file.startsWith(root + sep) && isFile(file) ? file : undefined;
+}
+
+// The kit stylesheet's bridge from its action roles to the SDK's tokens
+// (part 3 of @sempods/app-ui/styles.css), the roles its check measures. An
+// app on its own design system maps the SDK's tokens to its own.
+const KIT_ROLES = /--sempods-primary-bg\s*:\s*var\(\s*--action\s*\)/;
+
+/**
+ * Whether a built app carries the UI kit's stylesheet: one of the
+ * stylesheets its page links maps the kit's action roles to the SDK. Throws when
+ * the page links no stylesheet.
+ */
+export function builtWithKit(outDir, basePath) {
+  const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+  const stylesheets = linkedStylesheets(html, basePath);
+  if (stylesheets.length === 0)
+    throw new Error('the built page links no stylesheet');
+  return stylesheets.some((file) => {
+    const path = fileFrom(outDir, '', file);
+    return path !== undefined && KIT_ROLES.test(readFileSync(path, 'utf8'));
+  });
 }
 
 const TYPES = { '.css': 'text/css', '.js': 'text/javascript' };
@@ -312,14 +332,6 @@ export async function checkThemes(
         if (ids.length) results.push({ id: app.id, error: skipped.at(-1) });
         continue;
       }
-      // The kit's check measures the kit's components and action roles.
-      if (!usesKitStyles(appDir)) {
-        skipped.push(
-          `apps/${app.id} does not import ${UI_KIT}/styles.css, so it is built on its own design system; check its contrast with that design system's means and on the screens`,
-        );
-        if (ids.length) results.push({ id: app.id, error: skipped.at(-1) });
-        continue;
-      }
       const kitDir = installedKit(root, appDir);
       if (!kitDir) {
         results.push({
@@ -334,6 +346,14 @@ export async function checkThemes(
       const outDir = mkdtempSync(join(cache, 'sempods-theme-'));
       try {
         build(appDir, outDir);
+        // The kit's check measures the kit's action roles; a build without
+        // them is on its own design system, however it imports its styles.
+        if (!builtWithKit(outDir, app.path)) {
+          skipped.push(
+            `apps/${app.id} builds without the stylesheet of ${UI_KIT}, so it is built on its own design system; check its contrast with that design system's means and on the screens`,
+          );
+          continue;
+        }
         const target = { outDir, kitDir, basePath: app.path };
         const reports = inspect
           ? await inspect(target)
