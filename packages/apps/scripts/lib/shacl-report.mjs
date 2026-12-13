@@ -78,9 +78,15 @@ export function explained(result, shapes, language) {
     MaxLength: () => `is longer than ${first('maxLength')} characters`,
     LanguageIn: () => `must be in one of the languages ${values('languageIn')}`,
     UniqueLang: () => 'has more than one value in the same language',
-    Node: () => `does not match ${name(parameter('node')?.[0]) ?? localName(first('node'))}`,
+    Node: () => {
+      const node = parameter('node')?.[0];
+      const named = node && name(node);
+      return named || node?.termType !== 'BlankNode' ? `does not match ${named ?? localName(first('node'))}` : 'does not match its nested rules';
+    },
     HasValue: () => `must include ${first('hasValue')}`,
     Closed: () => 'has a property this shape does not allow',
+    QualifiedMinCount: () => count(first('qualifiedMinCount'), 'needs a value that matches its nested rules', 'needs at least {n} values that match its nested rules'),
+    QualifiedMaxCount: () => `has more than ${first('qualifiedMaxCount')} values that match its nested rules`,
     Or: () => 'matches none of the allowed alternatives',
     Xone: () => 'must match exactly one of the alternatives',
     And: () => 'does not match all of the required rules',

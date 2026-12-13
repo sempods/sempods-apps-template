@@ -411,7 +411,8 @@ describe('fields() against the shapes', () => {
         sh:ignoredProperties (<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>) ;
         sh:property [ sh:path schema:isbn ; sh:datatype xsd:string ; sh:pattern "^[0-9X-]+$" ; sh:minCount 1 ;
             sh:maxCount 1 ; sh:minLength 10 ],
-          [ sh:path schema:shelf ; sh:class schema:Place ; sh:nodeKind sh:IRI ; sh:minCount 1 ; sh:maxCount 1 ] .`,
+          [ sh:path schema:shelf ; sh:class schema:Place ; sh:nodeKind sh:IRI ; sh:minCount 1 ; sh:maxCount 1 ;
+            sh:node [ sh:property [ sh:path schema:name ; sh:minCount 1 ] ] ] .`,
     );
     const copy = definition(
       { isbn: text(`${schema}isbn`), shelf: { kind: 'iri', predicate: `${schema}shelf` } },
@@ -453,6 +454,35 @@ describe('fields() against the shapes', () => {
     assert.deepEqual((await compareFields({ copy: copy(text(`${schema}version`, { optional: true })) }, shapes)).problems, [
       'copy.version (https://schema.org/version) matches none of the allowed alternatives (found: "Sample"), in a record with every field',
       emptySku,
+    ]);
+  });
+
+  it('follows sh:node and sh:qualifiedValueShape, keeping the form of nested rules', async () => {
+    const write = (rules) =>
+      writeFileSync(
+        shapes,
+        `${PREFIXES}<#Copy> a sh:NodeShape ; sh:targetClass schema:Copy ;
+          sh:property [ sh:path schema:name ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ; sh:minLength 1 ;
+            ${rules} ] .
+        <#Code> a sh:NodeShape ; sh:targetClass schema:Code ; sh:pattern "^ISBN" .`,
+      );
+    const copy = definition({ name: text(`${schema}name`) }, `${schema}Copy`);
+    // A datatype behind sh:node is the value's form and counts.
+    write('sh:node [ sh:datatype xsd:integer ]');
+    assert.deepEqual((await compareFields({ copy }, shapes)).problems, [
+      'copy.name (https://schema.org/name) does not match its nested rules (found: "Sample"), in a record with every field',
+    ]);
+    // A pattern behind sh:node, here in a shape with targets of its own, is
+    // what a person types.
+    write('sh:node <#Code>');
+    assert.deepEqual((await compareFields({ copy }, shapes)).problems, []);
+    // A qualified shape with content rules says how many values may say
+    // something; that is the app's to keep.
+    write('sh:qualifiedValueShape [ sh:pattern "^X" ] ; sh:qualifiedMaxCount 0');
+    assert.deepEqual((await compareFields({ copy }, shapes)).problems, []);
+    write('sh:qualifiedValueShape [ sh:datatype xsd:string ] ; sh:qualifiedMinCount 2');
+    assert.deepEqual((await compareFields({ copy }, shapes)).problems, [
+      'copy.name (https://schema.org/name) needs at least 2 values that match its nested rules, in a record with every field',
     ]);
   });
 

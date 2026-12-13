@@ -43,15 +43,20 @@ export function fieldModules(src) {
 const XSD_DATE = `${XSD}date`;
 const XSD_DATE_TIME = `${XSD}dateTime`;
 const SAMPLE = 'https://pod.example.org/sample/';
-const { literal, namedNode, quad } = DataFactory;
+const { blankNode, literal, namedNode, quad } = DataFactory;
 
 // Parameters on what a value says rather than on its form. fields() does not
-// fix what a person types or which record a link points to, so a sample
-// value cannot answer them; only a flag's two IRIs and empty text are values
-// fields() writes itself.
-const CONTENT = ['class', 'node', 'in', 'hasValue', 'pattern', 'flags', 'minLength', 'maxLength',
-  'minInclusive', 'maxInclusive', 'minExclusive', 'maxExclusive', 'equals', 'disjoint', 'lessThan',
+// fix what a person types, so a sample value cannot answer them; only a
+// flag's two IRIs and empty text are values fields() writes itself. For a
+// link, the class and shape of the linked record are content too: that
+// record is not part of a sample.
+const CONTENT = ['in', 'hasValue', 'pattern', 'flags', 'minLength', 'maxLength', 'minInclusive',
+  'maxInclusive', 'minExclusive', 'maxExclusive', 'equals', 'disjoint', 'lessThan',
   'lessThanOrEquals'].map((name) => `${SH}${name}`);
+const LINK_CONTENT = [...CONTENT, `${SH}class`, `${SH}node`];
+const TARGETS = ['targetClass', 'targetNode', 'targetSubjectsOf', 'targetObjectsOf'].map((name) => `${SH}${name}`);
+const QUALIFIED = ['qualifiedValueShape', 'qualifiedMinCount', 'qualifiedMaxCount', 'qualifiedValueShapesDisjoint']
+  .map((name) => `${SH}${name}`);
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 
 /** The items of an RDF list. */
@@ -66,35 +71,61 @@ function list(store, node) {
   return items;
 }
 
+/** A new RDF list of `items` in `graph`. */
+function rdfList(graph, items) {
+  let head = namedNode(`${RDF}nil`);
+  for (const item of [...items].reverse()) {
+    const node = blankNode();
+    graph.addQuad(quad(node, namedNode(`${RDF}first`), item));
+    graph.addQuad(quad(node, namedNode(`${RDF}rest`), head));
+    head = node;
+  }
+  return head;
+}
+
 /**
- * Removes the content parameters of `shape` in `graph`, also in the
- * alternatives of sh:or, sh:xone, sh:and and sh:not, and says whether it
- * removed any. Without them, sh:xone alternatives may all match, so it
- * becomes sh:or, and sh:not would reject everything, so it goes.
+ * Removes the content parameters of `shape` in `graph`, and of every shape
+ * it nests through sh:node, sh:property, sh:qualifiedValueShape, sh:and,
+ * sh:or, sh:xone and sh:not, the only ways SHACL Core nests shapes. Nested
+ * shapes are replaced by copies, so a shape used elsewhere stays as it is.
+ * Says whether it removed anything. Without content rules, sh:xone
+ * alternatives may all match, so it becomes sh:or; sh:not and a qualified
+ * value shape would then reject values the full shape accepts, so they go.
  */
-function withoutContent(graph, shape, seen = new Set()) {
-  if (seen.has(shape.value)) return false;
-  seen.add(shape.value);
+function withoutContent(graph, shape, link, copies = new Map()) {
   let removed = false;
-  for (const parameter of CONTENT) {
+  for (const parameter of link ? LINK_CONTENT : CONTENT) {
     const quads = graph.getQuads(shape, parameter, null, null);
     if (quads.length) graph.removeQuads(quads);
     removed ||= quads.length > 0;
   }
-  for (const logical of ['or', 'and', 'xone']) {
-    for (const members of graph.getObjects(shape, `${SH}${logical}`, null)) {
-      const changed = list(graph, members).map((member) => withoutContent(graph, member, seen)).some(Boolean);
-      if (changed && logical === 'xone') {
-        graph.removeQuad(quad(shape, namedNode(`${SH}xone`), members));
-        graph.addQuad(quad(shape, namedNode(`${SH}or`), members));
-      }
+  // A copy of a nested shape without its targets, stripped in turn.
+  const nested = (term) => {
+    if (copies.has(term.value)) return copies.get(term.value);
+    const entry = { copy: blankNode(), changed: false };
+    copies.set(term.value, entry);
+    for (const { predicate, object } of graph.getQuads(term, null, null, null))
+      if (!TARGETS.includes(predicate.value)) graph.addQuad(quad(entry.copy, predicate, object));
+    entry.changed = withoutContent(graph, entry.copy, link, copies);
+    return entry;
+  };
+  const at = (key) => namedNode(`${SH}${key}`);
+  for (const key of ['node', 'property', 'not', 'qualifiedValueShape'])
+    for (const target of graph.getObjects(shape, at(key), null)) {
+      const { copy, changed } = nested(target);
+      graph.removeQuad(quad(shape, at(key), target));
       removed ||= changed;
+      if (changed && key === 'qualifiedValueShape')
+        for (const parameter of QUALIFIED) graph.removeQuads(graph.getQuads(shape, parameter, null, null));
+      else if (!(changed && key === 'not')) graph.addQuad(quad(shape, at(key), copy));
     }
-  }
-  for (const inner of graph.getObjects(shape, `${SH}not`, null))
-    if (withoutContent(graph, inner, seen)) {
-      graph.removeQuad(quad(shape, namedNode(`${SH}not`), inner));
-      removed = true;
+  for (const key of ['and', 'or', 'xone'])
+    for (const members of graph.getObjects(shape, at(key), null)) {
+      const entries = list(graph, members).map(nested);
+      const changed = entries.some((entry) => entry.changed);
+      graph.removeQuad(quad(shape, at(key), members));
+      graph.addQuad(quad(shape, at(changed && key === 'xone' ? 'or' : key), rdfList(graph, entries.map((entry) => entry.copy))));
+      removed ||= changed;
     }
   return removed;
 }
@@ -275,14 +306,16 @@ async function probe(store, shapes, name, definition, fields, instants, inShape)
     for (const { subject } of samples) graph.addQuad(quad(shape, namedNode(`${SH}targetNode`), subject));
   // A copy without the content rules on the values a person chooses: text,
   // days, instants and links. Flags keep theirs.
-  const chosen = new Set([
-    ...fields.filter(([, field]) => field.kind !== 'flag').map(([, field]) => field.predicate),
-    ...instants.map(([, predicate]) => predicate),
+  const chosen = new Map([
+    ...fields.filter(([, field]) => field.kind !== 'flag').map(([, field]) => [field.predicate, field.kind === 'iri']),
+    ...instants.map(([, predicate]) => [predicate, false]),
   ]);
   const form = new Store([...graph]);
   for (const shape of shapes)
-    for (const property of form.getObjects(shape, `${SH}property`, null))
-      if (chosen.has(form.getObjects(property, `${SH}path`, null)[0]?.value)) withoutContent(form, property);
+    for (const property of form.getObjects(shape, `${SH}property`, null)) {
+      const path = form.getObjects(property, `${SH}path`, null)[0]?.value;
+      if (chosen.has(path)) withoutContent(form, property, chosen.get(path));
+    }
 
   // The form of every value counts; the content rules only for empty text,
   // the one chosen value fields() itself may write.
