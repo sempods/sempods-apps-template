@@ -50,27 +50,52 @@ function list(store, node) {
   return items;
 }
 
-/** The constraints of each property shape of `shape`, by its predicate. */
-function properties(store, shape) {
+/**
+ * Two sets of constraints on one predicate, as SHACL applies them: both
+ * hold, so the stricter value of each wins.
+ */
+function both(a, b) {
+  if (!a) return b;
+  const meet = (x, y) => (x && y ? x.filter((value) => y.includes(value)) : (x ?? y));
+  const lower = (x, y) => (x === undefined ? y : y === undefined ? x : Math.min(x, y));
+  return {
+    datatype: a.datatype ?? b.datatype,
+    nodeKind: a.nodeKind ?? b.nodeKind,
+    minCount: Math.max(a.minCount, b.minCount),
+    maxCount: lower(a.maxCount, b.maxCount),
+    minLength: Math.max(a.minLength, b.minLength),
+    uniqueLang: a.uniqueLang || b.uniqueLang,
+    languageIn: meet(a.languageIn, b.languageIn),
+    in: meet(a.in, b.in),
+    class: a.class ?? b.class,
+  };
+}
+
+/**
+ * The constraints on each predicate of `shapes`, from every property shape
+ * with that path, combined.
+ */
+function properties(store, shapes) {
   const result = new Map();
-  for (const property of store.getObjects(shape, `${SH}property`, null)) {
-    const path = store.getObjects(property, `${SH}path`, null)[0];
-    // Only a predicate path can be a field's.
-    if (path?.termType !== 'NamedNode') continue;
-    const value = (key) => store.getObjects(property, `${SH}${key}`, null)[0];
-    const number = (key) => (value(key) ? Number(value(key).value) : undefined);
-    result.set(path.value, {
-      datatype: value('datatype')?.value,
-      nodeKind: value('nodeKind')?.value,
-      minCount: number('minCount') ?? 0,
-      maxCount: number('maxCount'),
-      minLength: number('minLength') ?? 0,
-      uniqueLang: value('uniqueLang')?.value === 'true',
-      languageIn: value('languageIn') && list(store, value('languageIn')),
-      in: value('in') && list(store, value('in')),
-      class: value('class')?.value,
-    });
-  }
+  for (const shape of shapes)
+    for (const property of store.getObjects(shape, `${SH}property`, null)) {
+      const path = store.getObjects(property, `${SH}path`, null)[0];
+      // Only a predicate path can be a field's.
+      if (path?.termType !== 'NamedNode') continue;
+      const value = (key) => store.getObjects(property, `${SH}${key}`, null)[0];
+      const number = (key) => (value(key) ? Number(value(key).value) : undefined);
+      result.set(path.value, both(result.get(path.value), {
+        datatype: value('datatype')?.value,
+        nodeKind: value('nodeKind')?.value,
+        minCount: number('minCount') ?? 0,
+        maxCount: number('maxCount'),
+        minLength: number('minLength') ?? 0,
+        uniqueLang: value('uniqueLang')?.value === 'true',
+        languageIn: value('languageIn') && list(store, value('languageIn')),
+        in: value('in') && list(store, value('in')),
+        class: value('class')?.value,
+      }));
+    }
   return result;
 }
 
@@ -166,7 +191,7 @@ export function compareFields(definitions, shapesFile) {
       else problems.push(`${name}: no active shape in data/shapes.ttl describes ${definition.type}`);
       continue;
     }
-    const props = new Map(shapes.flatMap((shape) => [...properties(store, shape)]));
+    const props = properties(store, shapes);
     const seen = covered.get(definition.type) ?? new Set();
     covered.set(definition.type, seen);
     for (const [key, field] of Object.entries(definition.fields)) {
@@ -190,7 +215,7 @@ export function compareFields(definitions, shapesFile) {
   }
   for (const [type, seen] of covered)
     for (const shape of shapesFor(type))
-      for (const predicate of properties(store, shape).keys())
+      for (const predicate of properties(store, [shape]).keys())
         if (!seen.has(predicate))
           notCovered.push(`${shown(shape.value, base)} ${predicate}`);
   return { problems, notCovered: [...new Set(notCovered)] };

@@ -288,6 +288,24 @@ describe('fields() against the shapes', () => {
     assert.deepEqual(notCovered, ['<#Copy> https://schema.org/keywords']);
   });
 
+  it('combines property shapes on one predicate, in one shape or several', () => {
+    writeFileSync(
+      shapes,
+      `${PREFIXES}<#Copy> a sh:NodeShape ; sh:targetClass schema:Copy ;
+        sh:property [ sh:path schema:name ; sh:datatype xsd:string ; sh:minLength 1 ],
+          [ sh:path schema:name ; sh:minCount 1 ; sh:maxCount 1 ] .
+      <#Listed> a sh:NodeShape ; sh:targetClass schema:Copy ;
+        sh:property [ sh:path schema:text ; sh:maxCount 1 ] .
+      <#Text> a sh:NodeShape ; sh:targetClass schema:Copy ;
+        sh:property [ sh:path schema:text ; sh:datatype xsd:string ; sh:minLength 1 ] .`,
+    );
+    const copy = definition(
+      { name: text(`${schema}name`), text: text(`${schema}text`, { optional: true }) },
+      `${schema}Copy`,
+    );
+    assert.deepEqual(compareFields({ copy }, shapes), { problems: [], notCovered: [] });
+  });
+
   it('reaches a shared type through sh:node and leaves staged shapes out', () => {
     writeFileSync(
       shapes,
