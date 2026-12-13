@@ -102,7 +102,7 @@ describe('build-site', () => {
       assert.deepEqual(catalog.itemListElement, []);
       assert.equal(
         file('_headers').replace(/^#.*\n/gm, ''),
-        "/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n/apps.jsonld\n  Access-Control-Allow-Origin: *\n",
+        "/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n/apps.jsonld\n  Access-Control-Allow-Origin: *\n/\n  Link: </apps.jsonld>; rel=\"alternate\"; type=\"application/ld+json\"\n",
       );
       assert.equal(existsSync(join(empty, 'site-dist', '_redirects')), false);
     } finally {
@@ -176,7 +176,9 @@ describe('build-site', () => {
     ]);
     assert.match(read('404.html'), /<h1><span data-l="en" lang="en">Page not found<\/span>/);
     // No site may frame a page, the descriptions may be read from any
-    // origin, and only the installed app revalidates its worker and manifest.
+    // origin, only the installed app revalidates its worker and manifest,
+    // and the overview, each app's page and start page link their JSON-LD.
+    const link = (document) => `  Link: <${document}>; rel="alternate"; type="application/ld+json"`;
     assert.equal(
       read('_headers').replace(/^#.*\n/gm, ''),
       [
@@ -185,14 +187,24 @@ describe('build-site', () => {
         "  Content-Security-Policy: frame-ancestors 'none'",
         '/apps.jsonld',
         '  Access-Control-Allow-Origin: *',
+        '/',
+        link('/apps.jsonld'),
         '/konsum/app.jsonld',
         '  Access-Control-Allow-Origin: *',
+        '/apps/konsum/',
+        link('/konsum/app.jsonld'),
+        '/konsum/',
+        link('/konsum/app.jsonld'),
         '/konsum/sw.js',
         '  Cache-Control: public, max-age=0, must-revalidate',
         '/konsum/manifest.webmanifest',
         '  Cache-Control: public, max-age=0, must-revalidate',
         '/notes/app.jsonld',
         '  Access-Control-Allow-Origin: *',
+        '/apps/notes/',
+        link('/notes/app.jsonld'),
+        '/notes/',
+        link('/notes/app.jsonld'),
         '',
       ].join('\n'),
     );
@@ -696,6 +708,224 @@ describe('build-site', () => {
     assert.match(page, /<meta property="og:locale:alternate" content="de_DE" \/>/);
     // German is the only language the app itself is shown in.
     assert.match(page, /<dd><span lang="de">Deutsch<\/span><\/dd>/);
+  });
+
+  /** Sets each app's listing in apps.json; undefined leaves the field out. */
+  const listing = (states, catalog) => {
+    const file = join(root, 'apps.json');
+    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+    for (const app of manifest.apps) {
+      delete app.listing;
+      if (states[app.id] !== undefined) app.listing = states[app.id];
+    }
+    if (catalog) manifest.catalog = catalog;
+    writeFileSync(file, JSON.stringify(manifest));
+  };
+  /** The JSON-LD a page embeds, as a reader parses it. */
+  const embedded = (html) => {
+    const scripts = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.equal(scripts.length, 1);
+    return JSON.parse(scripts[0][1]);
+  };
+  const json = (path) => JSON.parse(read(path));
+
+  it('keeps a draft off the overview and the catalog, reachable by its page', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    listing({ konsum: 'draft' });
+    buildSite(root, { build });
+    // The catalog lists the published app alone, at the first position.
+    const catalog = json('apps.jsonld');
+    assert.equal(catalog.numberOfItems, 1);
+    assert.deepEqual(
+      catalog.itemListElement.map(({ position, item }) => [position, item['@id']]),
+      [[1, 'https://apps.example.org/notes/']],
+    );
+    assert.equal('creativeWorkStatus' in catalog.itemListElement[0].item, false);
+    const overview = read('index.html');
+    assert.doesNotMatch(overview, /konsum|Einkauf/);
+    // An old /#konsum link stays on the overview instead of finding the draft.
+    assert.match(overview, /const ids = \["notes"\];/);
+    assert.match(overview, /<li class="app-row" id="notes">/);
+    assert.doesNotMatch(read('404.html'), /konsum/);
+    // The draft's page is built for review, outside search engines.
+    const page = read('apps/konsum/index.html');
+    assert.match(page, /<meta name="robots" content="noindex" \/>/);
+    assert.match(page, /<span class="chip draft" data-l="en" lang="en">Draft<\/span><span class="chip draft" data-l="de" lang="de">Entwurf<\/span>/);
+    assert.equal(page.match(/<h1\b/g).length, 1);
+    assert.doesNotMatch(read('apps/notes/index.html'), /noindex|class="chip draft"/);
+    // Its description says it is a draft, and its identity stays.
+    const description = json('konsum/app.jsonld');
+    assert.equal(description.creativeWorkStatus, 'Draft');
+    assert.equal(description.url, 'https://apps.example.org/konsum/');
+    assert.equal(json('konsum/did.json').id, 'did:web:apps.example.org:konsum');
+    assert.equal(embedded(page).mainEntity.creativeWorkStatus, 'Draft');
+    assert.match(read('_headers'), /\n\/apps\/konsum\/\n {2}Link: <\/konsum\/app\.jsonld>/);
+  });
+
+  it('lists a draft-listed app with a translated label', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    listing({ konsum: 'draft-listed', notes: 'published' });
+    buildSite(root, { build });
+    const overview = read('index.html');
+    assert.match(overview, /<li class="app-row" id="konsum">[\s\S]*?<span class="chip draft" data-l="en" lang="en">Draft<\/span><span class="chip draft" data-l="de" lang="de">Entwurf<\/span>[\s\S]*?<\/li>/);
+    assert.equal(overview.match(/class="chip draft"/g).length, 2);
+    assert.match(overview, /const ids = \["konsum","notes"\];/);
+    const items = json('apps.jsonld').itemListElement.map(({ item }) => item);
+    assert.deepEqual(items.map((item) => item.creativeWorkStatus), ['Draft', undefined]);
+    assert.deepEqual(
+      embedded(overview).mainEntity.itemListElement.map(({ item }) => item.creativeWorkStatus),
+      ['Draft', undefined],
+    );
+    const page = read('apps/konsum/index.html');
+    assert.match(page, /<meta name="robots" content="noindex" \/>/);
+    assert.match(page, /<h1>[\s\S]*<span class="chip draft"/);
+  });
+
+  it('changes only the listing when an app moves between states', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const snapshot = () => ({
+      client: read('konsum/client.json'),
+      did: read('konsum/did.json'),
+      start: read('konsum/index.html'),
+      callback: read('konsum/callback.html'),
+      manifest: read('konsum/manifest.webmanifest'),
+      // Every published file but the description keeps its digest.
+      files: json('konsum/build.json').files.filter(({ path }) => !path.endsWith('/app.jsonld')),
+      headers: read('_headers'),
+    });
+    buildSite(root, { build });
+    const published = snapshot();
+    const publishedDescription = json('konsum/app.jsonld');
+    for (const state of ['draft', 'draft-listed', 'published', undefined]) {
+      listing({ konsum: state });
+      buildSite(root, { build });
+      assert.deepEqual(snapshot(), published, state);
+      const draft = state?.startsWith('draft') ?? false;
+      const { creativeWorkStatus, ...description } = json('konsum/app.jsonld');
+      assert.deepEqual(description, publishedDescription, state);
+      assert.equal(creativeWorkStatus, draft ? 'Draft' : undefined, state);
+      assert.equal(read('index.html').includes('id="konsum"'), state !== 'draft', state);
+      assert.equal(
+        json('apps.jsonld').itemListElement.some(({ item }) => item['@id'].endsWith('/konsum/')),
+        state !== 'draft',
+        state,
+      );
+      assert.equal(read('apps/konsum/index.html').includes('noindex'), draft, state);
+    }
+  });
+
+  it('refuses an unknown listing in plain words', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    listing({ konsum: 'hidden' });
+    assert.throws(
+      () => buildSite(root, { build }),
+      /konsum: listing "hidden" is not known; use "published" to show the app, "draft" to keep it off the overview/,
+    );
+    assert.equal(builds.length, 0);
+  });
+
+  it('publishes an empty catalog when every app is an unlisted draft', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    listing({ konsum: 'draft', notes: 'draft' });
+    buildSite(root, { build });
+    const overview = read('index.html');
+    assert.match(overview, /<div class="empty">/);
+    assert.doesNotMatch(overview, /class="app-list"|const ids|<footer>/);
+    const catalog = json('apps.jsonld');
+    assert.equal(catalog.numberOfItems, 0);
+    assert.deepEqual(catalog.itemListElement, []);
+    const data = embedded(overview);
+    assert.equal(data['@type'], 'CollectionPage');
+    assert.equal(data.mainEntity.numberOfItems, 0);
+    assert.deepEqual(data.mainEntity.itemListElement, []);
+    for (const id of ['konsum', 'notes']) assert.ok(exists(`apps/${id}/index.html`));
+    // Each draft's page offers its own language, as the overview has none.
+    assert.match(read('apps/konsum/index.html'), /<html lang="de" data-languages="de">/);
+  });
+
+  it('embeds the published descriptions in the overview and the app pages', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    listing({}, {
+      lang: 'de',
+      name: 'Danilos Apps',
+      name_localized: { en: "Danilo's apps" },
+      description: 'Kleine Apps.',
+      description_localized: { en: 'Small apps.' },
+      publisher: 'https://pod.example.org/profile/card#me',
+    });
+    writeFileSync(
+      join(root, 'apps', 'konsum', 'app.json'),
+      JSON.stringify({
+        lang: 'de',
+        name: 'Einkauf',
+        description: 'Was fehlt.',
+        description_localized: { en: 'What is missing.' },
+      }),
+    );
+    regenerate(root);
+    buildSite(root, { build });
+    const overview = read('index.html');
+    assert.equal(overview.match(/<h1\b/g).length, 1);
+    assert.ok(overview.includes('<link rel="canonical" href="https://apps.example.org/" />'));
+    // The description in the catalog's first language.
+    assert.ok(overview.includes('<meta name="description" content="Kleine Apps." />'));
+    const catalog = json('apps.jsonld');
+    const { '@context': context, ...list } = catalog;
+    const data = embedded(overview);
+    assert.deepEqual(data['@context'], context);
+    assert.equal(data['@type'], 'CollectionPage');
+    assert.equal(data.url, 'https://apps.example.org/');
+    assert.deepEqual(data.name, { de: 'Danilos Apps', en: "Danilo's apps" });
+    assert.deepEqual(data.description, { de: 'Kleine Apps.', en: 'Small apps.' });
+    // The same list as /apps.jsonld, with the same items and positions.
+    assert.deepEqual(data.mainEntity, list);
+    assert.deepEqual(data.mainEntity.itemListElement[0].item.description, {
+      de: 'Was fehlt.',
+      en: 'What is missing.',
+    });
+    // An app's page: a WebPage at its address about the app.
+    const description = json('konsum/app.jsonld');
+    const page = embedded(read('apps/konsum/index.html'));
+    assert.equal(page['@id'], 'https://apps.example.org/apps/konsum/');
+    assert.equal(page['@type'], 'WebPage');
+    assert.equal(page.url, page['@id']);
+    assert.equal(page.mainEntity['@id'], description['@id']);
+    assert.equal(page.mainEntity['@type'], 'WebApplication');
+    assert.deepEqual(page.mainEntity.name, description.name);
+    assert.deepEqual(page.mainEntity.description, description.description);
+    assert.equal(page.mainEntity.url, 'https://apps.example.org/konsum/');
+    assert.equal('mainEntityOfPage' in page.mainEntity, false);
+    assert.equal('subjectOf' in page.mainEntity, false);
+  });
+
+  it('keeps markup delimiters in catalog and app texts inert', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const evil = '</script><script>alert(1)</script> <b> & -->';
+    listing(
+      { konsum: 'draft-listed' },
+      { lang: 'de', name: `Apps ${evil}`, description: `Kurz ${evil}` },
+    );
+    writeFileSync(
+      join(root, 'apps', 'konsum', 'app.json'),
+      JSON.stringify({ lang: 'de', name: `Einkauf ${evil}`, description: `Was ${evil}` }),
+    );
+    regenerate(root);
+    buildSite(root, { build });
+    for (const path of ['index.html', 'apps/konsum/index.html']) {
+      const html = read(path);
+      assert.doesNotMatch(html, /<script>alert|<b>/, path);
+      // The page's own scripts end where they should, and the data reads back.
+      const data = embedded(html);
+      const text = JSON.stringify(data);
+      assert.ok(text.includes(evil), path);
+    }
+    assert.equal(embedded(read('index.html')).name.de, `Apps ${evil}`);
+    assert.equal(embedded(read('apps/konsum/index.html')).mainEntity.name.de, `Einkauf ${evil}`);
+    assert.ok(
+      read('index.html').includes(
+        '<meta name="description" content="Kurz &#60;/script&#62;&#60;script&#62;alert(1)&#60;/script&#62; &#60;b&#62; &#38; --&#62;" />',
+      ),
+    );
   });
 
   it('refuses screenshots that do not match their files', () => {

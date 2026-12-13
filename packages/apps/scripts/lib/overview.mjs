@@ -16,6 +16,7 @@ const TEXT = {
   en: {
     title: 'Apps',
     empty: 'Apps will appear here soon.',
+    draft: 'Draft',
     missing: 'Page not found',
     back: 'All apps',
     open: 'Open',
@@ -39,6 +40,7 @@ const TEXT = {
   de: {
     title: 'Apps',
     empty: 'Hier erscheinen bald Apps.',
+    draft: 'Entwurf',
     missing: 'Seite nicht gefunden',
     back: 'Alle Apps',
     open: 'Öffnen',
@@ -238,6 +240,7 @@ const STYLE = `
   .app-copy h2 { margin: 0; font-size: 1.125rem; font-weight: 650; letter-spacing: -0.02em; }
   .listing:hover h2 { color: var(--primary); text-decoration: underline; text-underline-offset: 0.2em; }
   .summary { margin: 0.2rem 0 0; color: var(--muted-foreground); font-size: 0.9rem; }
+  .draft { display: inline-block; margin-top: 0.4rem; font-size: 0.8rem; font-weight: 550; }
   .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.85rem; }
   .open { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
           max-width: 100%; min-width: 0; overflow-wrap: anywhere;
@@ -476,17 +479,22 @@ function openLink(languages, entry, { primary = false } = {}) {
   return `<a class="open${primary ? ' primary' : ''}" href="${escape(entry.href)}" target="_blank" rel="noopener noreferrer">${label}<span class="vh"> ${word(languages, 'newTab')}</span>${OPEN_ICON}</a>`;
 }
 
+/** The label of a draft, in every page language. */
+const draftLabel = (languages, entry) =>
+  entry.draft ? word(languages, 'draft', 'span', ' class="chip draft"') : '';
+
 function row(languages, entry) {
   const name = (language) => textIn(entry.name, language, entry.lang);
   const summary = entry.description
     ? `\n                ${localized(languages, 'p', (language) => textIn(entry.description, language, entry.lang), { attrs: ' class="summary"' })}`
     : '';
+  const draft = entry.draft ? `\n                ${draftLabel(languages, entry)}` : '';
   // The row's id keeps an old /#<id> link at the app's row without script.
   return `          <li class="app-row" id="${escape(entry.id)}">
             <a class="listing" href="${escape(detailPath(entry))}">
               ${icon(entry, 52)}
               <div class="app-copy">
-                <h2>${localized(languages, 'span', name)}</h2>${summary}
+                <h2>${localized(languages, 'span', name)}</h2>${summary}${draft}
               </div>
             </a>
             <div class="actions">
@@ -651,7 +659,7 @@ function detail(languages, entry, publisher) {
           <div class="hero-main">
             <div class="hero-heading">
               ${icon(entry, 64)}
-              <div class="hero-copy"><h1>${localized(languages, 'span', name)}</h1>${summary}</div>
+              <div class="hero-copy"><h1>${localized(languages, 'span', name)}</h1>${summary}${draftLabel(languages, entry)}</div>
             </div>
             ${openLink(languages, entry, { primary: true })}
           </div>
@@ -665,6 +673,17 @@ function detail(languages, entry, publisher) {
 
 const meta = (attribute, key, content) =>
   `\n    <meta ${attribute}="${key}" content="${escape(content)}" />`;
+
+/**
+ * A JSON-LD document embedded in the page. In a script element only
+ * `</script` or `<!--` would end or change it, so `<`, and with it `>` and
+ * `&`, are written as JSON escapes: the same value, without any markup.
+ */
+const linkedData = (document) =>
+  `\n    <script type="application/ld+json">${JSON.stringify(document).replace(
+    /[<>&]/g,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )}</script>`;
 
 /**
  * What a link preview shows of an app's page, in the page's first language:
@@ -723,6 +742,7 @@ function previewHead(languages, entry, siteTitle) {
  * is shown in, `icon` the path of a small icon and `image` the address of
  * the largest. Each screenshot is `{ src, url, sizes, type, form_factor,
  * label }` with `src` its path, `url` its address and `label` a language map.
+ * `draft` marks a draft; `data` is the JSON-LD its page embeds (appPage).
  */
 
 /**
@@ -739,10 +759,14 @@ export function renderAppPage(entry, entries, catalog) {
       `${textIn(entry.name, language, entry.lang).text} · ${site[language]}`,
     ]),
   );
+  // A draft's page serves review by direct link; search engines leave it out.
+  const head = `${previewHead(languages, entry, site[languages[0]])}${
+    entry.draft ? meta('name', 'robots', 'noindex') : ''
+  }${entry.data ? linkedData(entry.data) : ''}`;
   return page(languages, {
     titles,
     body: `${detail(languages, entry, catalog?.publisher)}\n      <script>${SHARE}</script>`,
-    head: previewHead(languages, entry, site[languages[0]]),
+    head,
     launches: true,
     theme: catalog?.theme,
   });
@@ -765,18 +789,31 @@ const forward = (entries) => `
 
 /**
  * The overview of `entries`, in the given order, each as renderAppPage
- * takes it. `catalog` is apps.json's catalog, if any.
+ * takes it. `catalog` is apps.json's catalog, if any; `data` the JSON-LD
+ * the page embeds (collectionPage), whose list's `@id` is the site's address.
  */
-export function renderOverview(entries, catalog) {
+export function renderOverview(entries, catalog, data) {
   const languages = siteLanguages(catalog, entries);
   const { heading, titles, intro } = siteTexts(languages, catalog);
   const body = entries.length
     ? `      <section class="apps">\n${list(languages, entries)}\n      </section>`
     : empty(languages);
-  // Machines find the same list in the site catalog.
-  const head = `\n    <link rel="alternate" type="application/ld+json" href="/apps.jsonld" />${
-    entries.length ? forward(entries) : ''
-  }`;
+  const description =
+    catalog?.description &&
+    textIn(
+      { ...catalog.description_localized, [catalog.lang]: catalog.description },
+      languages[0],
+      catalog.lang,
+    ).text;
+  const address = data?.mainEntity['@id'];
+  // Machines find the same list in the site catalog, and embedded here.
+  const head = [
+    address ? `\n    <link rel="canonical" href="${escape(address)}" />` : '',
+    '\n    <link rel="alternate" type="application/ld+json" href="/apps.jsonld" />',
+    description ? meta('name', 'description', description) : '',
+    data ? linkedData(data) : '',
+    entries.length ? forward(entries) : '',
+  ].join('');
   return page(languages, {
     titles,
     heading,

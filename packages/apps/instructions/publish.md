@@ -55,8 +55,9 @@ the overview, the app store and other readers), `<id>/client.json` (its
 client metadata for sign-in servers, not used for sign-in yet),
 `<id>/build.json` (every published file of the app with its digest), the
 site's list `apps.jsonld` and `_headers`, which lets other sites read the
-descriptions, keeps other sites from framing the pages and makes installed
-apps check their service worker and manifest on every visit. Without apps
+descriptions, keeps other sites from framing the pages, makes installed
+apps check their service worker and manifest on every visit and points each
+page to its description. Without apps
 it writes the overview with its empty state,
 `404.html`, `_headers` and an `apps.jsonld` with no entries. It stops when a
 text is missing in a language an app is shown in, as `pnpm run check`
@@ -82,6 +83,25 @@ from `@sempods/apps/callback-origin` first. An app without that call stops
 with a configuration error instead. Previews on other addresses, such as one
 per pull request or per commit, therefore never show their own build with a
 working sign-in. Turn them off or treat them as unusable.
+
+### Show an app as a draft
+
+An app in `apps.json` is published and listed. To have an app reviewed
+before people find it on the overview, set `listing` in its entry in
+`apps.json` and build again:
+
+- `"draft"` leaves it off the overview and out of `apps.jsonld`. Its page,
+  `https://<host>/apps/<id>/`, is still built: send that address to the
+  people who review it. `build-site` prints it.
+- `"draft-listed"` keeps it on the overview, marked as a draft.
+- `"published"`, or no `listing`, lists it as usual.
+
+A draft's page shows the mark too and asks search engines not to index
+it, and its `app.jsonld` says it is a draft. The app itself does not change:
+it opens at `https://<host>/<id>/` with the same identity, and people can
+sign in. A draft is not private: anyone with the address can open it, its
+page and its files. Leave an app that nobody else may see out of
+`apps.json` on the branch that is published.
 
 ### Where screenshots and the app's page appear
 
@@ -112,7 +132,12 @@ working sign-in. Turn them off or treat them as unusable.
   `contentUrl`, `width`, `height`, `encodingFormat` and a `caption` per
   language. `inLanguage` lists the languages the app is shown in; `name`,
   `description` and `caption` may hold translations beyond them, for a
-  listing in that language.
+  listing in that language. A draft's card has
+  `"creativeWorkStatus": "Draft"`; an app with `"listing": "draft"` has
+  no card. The overview and each app's page carry the same description in
+  their HTML, so search engines read it too, also on GitHub Pages; on
+  Netlify and Cloudflare Pages, a `Link` header on each page names its
+  JSON-LD document.
 
 ## 3. What the host must provide
 

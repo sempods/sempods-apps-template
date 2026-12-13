@@ -646,7 +646,9 @@ closing the tab) is not a router move: the SDK's leave prompt covers it.
 
 `apps.json` has `schemaVersion: 2` and an `apps` array. Each entry records
 how an app runs: `id`, `language`, `path`, `devPort` and `pwa`, and
-optionally `routes` and `resources`. An optional `site` records where the
+optionally `routes`, `resources` and `listing`, which keeps an app as a
+draft in the catalog ([publish guide](publish.md#show-an-app-as-a-draft)).
+An optional `site` records where the
 apps are published; only `pnpm run configure-site` writes it, and it
 regenerates every app's configuration from it. An optional `catalog` names
 the whole site for its overview: `lang`, `name`, an optional `description`

@@ -4,11 +4,13 @@
 // Metadata Document for authorization servers (client.json), the list of the
 // published files with their digests (build.json) and the site catalog
 // (/apps.jsonld). Every document names the app by its IRI, the HTTPS address
-// of its start page; identifierProblems checks that they agree.
+// of its start page; identifierProblems checks that they agree. The catalog's
+// pages embed what these documents say (collectionPage, appPage), and
+// _headers links each page to its document.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { LANGUAGES, siteIdentity } from './apps.mjs';
+import { isDraft, LANGUAGES, siteIdentity } from './apps.mjs';
 import { CONTRACT_RESOURCES } from './data-contract.mjs';
 import { appDir } from './describe.mjs';
 import { formatJson, ifPresent } from './json.mjs';
@@ -134,7 +136,8 @@ function screenshotImage(iri, about, { src, sizes, type, label, label_localized 
  * The app's JSON-LD description, app.jsonld. `icon` is the address of its
  * largest icon when it has one; `publisher` the catalog's WebID. `inLanguage`
  * names the languages the app is shown in; the texts carry every translation
- * app.json has, so a store can list the app in those languages too.
+ * app.json has, so a store can list the app in those languages too. A draft
+ * (`listing` in apps.json) says so with `creativeWorkStatus`.
  */
 export function appDescription(root, app, origin, { icon, publisher } = {}) {
   const iri = appIri(origin, app);
@@ -172,6 +175,7 @@ export function appDescription(root, app, origin, { icon, publisher } = {}) {
     ...(about.screenshots
       ? { screenshot: about.screenshots.map((shot) => screenshotImage(iri, about, shot)) }
       : {}),
+    ...(isDraft(app) ? { creativeWorkStatus: 'Draft' } : {}),
     isPartOf: { '@id': `${origin}/` },
     ...(publisher ? { publisher: { '@id': publisher } } : {}),
     identifier: [
@@ -227,7 +231,17 @@ const CARD_KEYS = [
   'mainEntityOfPage',
   'image',
   'screenshot',
+  'creativeWorkStatus',
 ];
+
+/** The keys of `object` among `keys`, in that order, where it has them. */
+const only = (object, keys) =>
+  Object.fromEntries(
+    keys.filter((key) => object[key] !== undefined).map((key) => [key, object[key]]),
+  );
+
+/** The card of an app's description, as the site catalog lists it. */
+const card = (description) => only(description, CARD_KEYS);
 
 /**
  * The site catalog, /apps.jsonld: the catalog's texts and publisher from
@@ -263,12 +277,49 @@ export function siteCatalog(origin, descriptions, catalog) {
     itemListElement: descriptions.map((description, i) => ({
       '@type': 'ListItem',
       position: i + 1,
-      item: Object.fromEntries(
-        CARD_KEYS.filter((key) => description[key] !== undefined).map(
-          (key) => [key, description[key]],
-        ),
-      ),
+      item: card(description),
     })),
+  };
+}
+
+/**
+ * What the overview embeds of the site catalog, `siteCatalog`'s document: a
+ * CollectionPage at the site's address whose main entity is the same list,
+ * with the same items, positions, texts and draft status. The cards leave out
+ * their screenshots, which each app's page carries. The site's address names
+ * the list, as in apps.jsonld, so the page itself has no `@id`.
+ */
+export function collectionPage(siteDocument) {
+  const { '@context': context, ...list } = siteDocument;
+  return {
+    '@context': context,
+    '@type': 'CollectionPage',
+    url: list['@id'],
+    ...only(list, ['name', 'description']),
+    mainEntity: {
+      ...list,
+      itemListElement: list.itemListElement.map((entry) => ({
+        ...entry,
+        item: only(entry.item, CARD_KEYS.filter((key) => key !== 'screenshot')),
+      })),
+    },
+  };
+}
+
+/**
+ * What an app's page embeds of its description, `appDescription`'s
+ * document: a WebPage at the page's address whose main entity is the app,
+ * with the fields of its card in the site catalog.
+ */
+export function appPage(description) {
+  const address = description.mainEntityOfPage['@id'];
+  return {
+    '@context': CONTEXT,
+    '@id': address,
+    '@type': 'WebPage',
+    url: address,
+    // The app's mainEntityOfPage is this page, which says so by mainEntity.
+    mainEntity: only(description, CARD_KEYS.filter((key) => key !== 'mainEntityOfPage')),
   };
 }
 
@@ -307,7 +358,11 @@ export function buildList(appOut, app) {
  *   page. They are public and the request carries no credentials. GitHub
  *   Pages sends that header for every file by itself;
  * - each installed app's service worker and manifest are revalidated on
- *   every request, so the app sees a new deploy.
+ *   every request, so the app sees a new deploy;
+ * - the overview, each app's page and each app's start page link their
+ *   JSON-LD document with a `Link` header, which JSON-LD processors follow
+ *   while they ignore `<link>` elements in HTML. GitHub Pages cannot send
+ *   headers; there, the pages embed the same data.
  * An owner may append rules of their own to the written file.
  */
 export function headersFile(apps) {
@@ -317,6 +372,8 @@ export function headersFile(apps) {
     rule(path, 'Access-Control-Allow-Origin: *', ...headers);
   const fresh = (path) =>
     rule(path, 'Cache-Control: public, max-age=0, must-revalidate');
+  const linked = (path, document) =>
+    rule(path, `Link: <${document}>; rel="alternate"; type="application/ld+json"`);
   const headers = [
     rule(
       '/*',
@@ -324,9 +381,12 @@ export function headersFile(apps) {
       "Content-Security-Policy: frame-ancestors 'none'",
     ),
     open(`/${SITE_CATALOG}`),
+    linked('/', `/${SITE_CATALOG}`),
   ];
   for (const app of apps) {
     headers.push(open(`${app.path}${APP_DESCRIPTION}`));
+    for (const page of [`/apps/${app.id}/`, app.path])
+      headers.push(linked(page, `${app.path}${APP_DESCRIPTION}`));
     if (app.about?.publishDataContract)
       for (const { file, type } of CONTRACT_RESOURCES)
         headers.push(open(`${app.path}${file}`, `Content-Type: ${type}; charset=utf-8`));
@@ -335,8 +395,9 @@ export function headersFile(apps) {
         headers.push(fresh(`${app.path}${file}`));
   }
   return `# Generated by pnpm run build-site: no other site may frame a page, the
-# published descriptions may be read from any origin, and installed apps
-# revalidate their service worker and manifest.
+# published descriptions may be read from any origin, installed apps
+# revalidate their service worker and manifest, and the pages link their
+# JSON-LD descriptions.
 ${headers.join('\n')}
 `;
 }
