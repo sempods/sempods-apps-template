@@ -24,7 +24,16 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { listed, SITE_PROFILES, siteIdentity } from './lib/apps.mjs';
-import { publishContract } from './lib/data-contract.mjs';
+import {
+  contractProblems,
+  contractUse,
+  CONTRACT_RESOURCES,
+  dataUse,
+  publishContract,
+  readContract,
+  SHAPES_FILE,
+  turtle,
+} from './lib/data-contract.mjs';
 import { describedApps, screenshotProblems } from './lib/describe.mjs';
 import { PROFILE_MODES, staleGenerated } from './lib/generate.mjs';
 import { PNG_ICONS } from './lib/icon.mjs';
@@ -56,7 +65,7 @@ import {
   siteCatalog,
 } from './lib/published.mjs';
 import { SDK } from './lib/sdk.mjs';
-import { textCompleteness } from './lib/texts.mjs';
+import { textCompleteness, uiLanguages } from './lib/texts.mjs';
 
 export const SITE_DIR = 'site-dist';
 
@@ -159,6 +168,25 @@ function overviewEntry(app, description, outDir) {
   };
 }
 
+/**
+ * The app's shapes graph read with its published address as base. Throws
+ * with what check reports when the contract is missing or does not say which
+ * data the app uses.
+ */
+function dataContract(appDir, app, address) {
+  const text = readContract(appDir)[SHAPES_FILE].toString('utf8');
+  let shapes;
+  try {
+    shapes = turtle(text, address);
+  } catch (error) {
+    throw new Error(`apps/${app.id}/${SHAPES_FILE} is not valid Turtle: ${error.message}`, { cause: error });
+  }
+  const problems = contractProblems(shapes, address, { languages: uiLanguages(app) });
+  if (problems.length > 0)
+    throw new Error(`apps/${app.id}: ${problems.join('; ')}; run pnpm run check for details.`);
+  return shapes;
+}
+
 /** Builds the site for `profile`; returns what it built and any warnings. */
 export function buildSite(root, { profile = 'production', build = appBuild } = {}) {
   if (!SITE_PROFILES.includes(profile))
@@ -231,9 +259,14 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
     const icon = existsSync(join(appOut, PNG_ICONS.at(-1)))
       ? `${appIri(origin, app)}${PNG_ICONS.at(-1)}`
       : undefined;
+    // The shapes name themselves and the app relative to their published
+    // address, so another app reads the same IRIs as app.jsonld states.
+    const shapesAddress = `${appIri(origin, app)}${SHAPES_FILE}`;
+    const shapes = dataContract(appDir, app, shapesAddress);
     const description = appDescription(root, app, origin, {
       icon,
       publisher: catalog?.publisher,
+      contract: contractUse(shapes, shapesAddress),
     });
     const client = clientDocument(app, origin, { icon });
     const problems = identifierProblems(app, origin, {
@@ -249,7 +282,7 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
     writeJson(join(appOut, CLIENT_DOCUMENT), client);
     if (listed(app)) descriptions.push(description);
     copyLicences([appDir, root], appOut, app.id);
-    if (app.about.publishDataContract) publishContract(appDir, appOut);
+    publishContract(appDir, appOut);
 
     // The callback must answer 200 at its exact path with its query intact.
     // Static hosts serve <path>.html for an extensionless path; Netlify does
@@ -274,7 +307,12 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
     for (const pattern of app.resources ?? [])
       rewrites.push(`${app.path}${pattern} ${app.path}index.html 200`);
 
-    entries.push({ ...overviewEntry(app, description, appOut), listed: listed(app) });
+    entries.push({
+      ...overviewEntry(app, description, appOut),
+      uses: dataUse(shapes, shapesAddress, uiLanguages(app)),
+      contract: CONTRACT_RESOURCES.map(({ file, role }) => ({ role, href: `${app.path}${file}` })),
+      listed: listed(app),
+    });
     // Last, so it lists every file the app publishes.
     writeJson(join(appOut, BUILD_LIST), buildList(appOut, app));
   }

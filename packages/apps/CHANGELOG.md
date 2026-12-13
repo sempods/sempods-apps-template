@@ -34,6 +34,37 @@ from their description. `check:content` checks an anonymous public context
 or a Turtle or SPARQL Results JSON export. It reports how many distinct
 focus nodes matched the shapes (#235).
 
+Every app has a data contract in `apps/<id>/data/`: SHACL shapes,
+synthetic examples and a short guidance for other builders (#234).
+
+- `pnpm run check` requires the three files for every app and validates
+  the examples against the shapes. It reports a problem with the shape's
+  and property's `sh:name` in the owner's language and in plain words, such
+  as “Titel is missing”, rather than a SHACL constraint IRI;
+  `check:content` does so with `--language de` or `en`.
+- The shapes graph says which shapes the app reads and writes with
+  `<../> apps:readsShape` and `apps:writesShape`, two terms of the new
+  sempods apps vocabulary `https://apps.sempods.org/ns#`. The package ships
+  it as `vocabulary/ns.ttl` with its stability rules. `check` also asks for
+  a version (`<> owl:versionInfo`), a name in every language the app is
+  shown in, and that each targeted shape is used or marked
+  `sh:deactivated true`.
+- `build-site` publishes the files of every app under `/<id>/data/`. Its
+  `app.jsonld` links them as before through a PROF profile, which now
+  carries the contract's version, and names the shapes the app reads and
+  writes by their published IRIs. The app's page lists the data the app
+  uses by name, whether it reads or writes it, and links the files.
+- `"publishDataContract"` in `app.json` is gone; `check` asks to remove it.
+- New apps ship a contract for their notes and `src/contract.test.ts`,
+  which compares every `fields()` definition outside `src/examples/` with
+  the shape for the same `rdf:type` through the new export
+  `@sempods/apps/data-contract`. Multi-valued properties written as
+  JSON-LD are listed, not checked. A `.tsx` file that defines `fields()`
+  fails the test: definitions live in modules without React.
+- The app workflow adds the steps “Describe the data contract” and “Build
+  an existing app differently”, the rules for compatible and breaking
+  changes, and which documents are in English.
+
 New apps open on notes from all readable contexts of the active Pod. One
 row can have several sources. Opening a note edits the chosen source. The
 new-note dialog saves to the sole writable context or offers **Save in**
@@ -238,13 +269,35 @@ app's own goes into `--source-tint-0` to `--source-tint-7` in its theme;
 run `pnpm run check:theme <id>`. Keep `ContextSwitch` only where the app
 works in a selected context.
 
-For an existing assistant-maintained reader, record its writer under Data in
-`NOTES.md`. Follow the [reader workflow](instructions/assistant-maintained.md)
-to add the three files in `data/` and set `"publishDataContract": true` in
-`app.json`. Describe the values the reader already uses. The journal example
-uses named status IRIs. Moving existing literal statuses to them needs an
-agreed mapping for records, readers and writers. Run `pnpm run check` and
-rebuild the site to publish the guide.
+`check` now fails for every app without a data contract. For each app,
+following “Describe the data contract” in the
+[app workflow](instructions/app-workflow.md#describe-the-data-contract) and
+starting from the files in `node_modules/@sempods/apps/skeleton/app/data/`:
+
+1. Write `apps/<id>/data/shapes.ttl` for the data the app stores today,
+   from its `fields()` definitions, the JSON-LD it writes and the
+   Vocabulary section of its `NOTES.md`. Name every shape in each language
+   the app is shown in, add `<> owl:versionInfo "1.0.0"` and
+   `<../> apps:readsShape` or `apps:writesShape` for each shape it uses. An
+   app that shows resources of any kind, such as an explorer, describes in
+   one open shape what it reads of a resource and targets what it reads,
+   for example with `sh:targetSubjectsOf schema:name`. Keep a planned model
+   in `NOTES.md`; a shape for it gets `sh:deactivated true`.
+2. Write `data/examples.ttl` with synthetic records only and
+   `data/guidance.md` in the skeleton's outline. Where the deployed data
+   differs from the shapes, the guidance's migration section maps it.
+3. Move `fields()` definitions out of components into modules without
+   React, as the skeleton's `src/note.ts`, and copy the skeleton's
+   `src/contract.test.ts` into the app's `src/`.
+4. Remove `"publishDataContract"` from `app.json` if a prerelease added it.
+   An assistant-maintained reader also records its writer under Data in
+   `NOTES.md`, as the [reader workflow](instructions/assistant-maintained.md)
+   says; moving existing literal statuses to named IRIs needs an agreed
+   mapping for records, readers and writers.
+5. Run `pnpm run check`: it validates the contract and runs the app's tests,
+   which compare its fields with the shapes. Then rebuild the site and
+   open `/apps/<id>/` to see the data it names and `/<id>/app.jsonld` for
+   `apps:readsShape` and `apps:writesShape`.
 
 If `pnpm-workspace.yaml` already has an `overrides` map of the owner's, the
 migration lists the file as a manual case. Add `'workbox-build>glob'` to that

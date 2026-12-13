@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Parser, Store } from 'n3';
-import { checkContent, checkExamples } from '../scripts/check-content.mjs';
+import { checkContent, checkContract } from '../scripts/check-content.mjs';
 
 const example = fileURLToPath(new URL('../instructions/examples/articles/', import.meta.url));
 const shapes = join(example, 'shapes.ttl');
@@ -58,7 +58,7 @@ it('counts distinct focus nodes in the Turtle examples and an MCP SELECT export 
   const dir = mkdtempSync(join(tmpdir(), 'sempods-content-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   cpSync(example, join(dir, 'data'), { recursive: true });
-  assert.equal(await checkExamples(dir), 2);
+  assert.equal(await checkContract(dir, { languages: ['en', 'de'] }), 2);
   const data = join(dir, 'journal.srj');
   writeFileSync(data, JSON.stringify(select(bindings)));
   assert.equal(await checkContent(shapes, { data }), 1);

@@ -199,6 +199,15 @@ describe('build-site', () => {
         // One rule for what every app gets alike, by its path segment.
         '/:app/app.jsonld',
         '  Access-Control-Allow-Origin: *',
+        '/:app/data/shapes.ttl',
+        '  Access-Control-Allow-Origin: *',
+        '  Content-Type: text/turtle; charset=utf-8',
+        '/:app/data/examples.ttl',
+        '  Access-Control-Allow-Origin: *',
+        '  Content-Type: text/turtle; charset=utf-8',
+        '/:app/data/guidance.md',
+        '  Access-Control-Allow-Origin: *',
+        '  Content-Type: text/markdown; charset=utf-8',
         '/:app/sw.js',
         '  Cache-Control: public, max-age=0, must-revalidate',
         '/:app/manifest.webmanifest',
@@ -243,6 +252,13 @@ describe('build-site', () => {
     const json = (path) => JSON.parse(read(path));
     const iri = 'https://apps.example.org/konsum/';
     const description = json('konsum/app.jsonld');
+    const shapes = `${iri}data/shapes.ttl`;
+    const resource = (file, role, format) => ({
+      '@type': 'prof:ResourceDescriptor',
+      'prof:hasRole': { '@id': `role:${role}` },
+      'prof:hasArtifact': { '@id': `${iri}data/${file}` },
+      'dct:format': format,
+    });
     assert.deepEqual(description, {
       '@context': [
         'https://schema.org/',
@@ -250,6 +266,13 @@ describe('build-site', () => {
           name: { '@container': '@language' },
           description: { '@container': '@language' },
           caption: { '@container': '@language' },
+        },
+        {
+          apps: 'https://apps.sempods.org/ns#',
+          dct: 'http://purl.org/dc/terms/',
+          owl: 'http://www.w3.org/2002/07/owl#',
+          prof: 'http://www.w3.org/ns/dx/prof/',
+          role: 'http://www.w3.org/ns/dx/prof/role/',
         },
       ],
       '@id': iri,
@@ -264,6 +287,20 @@ describe('build-site', () => {
           text: '## Wofür\n\nFür alle.\n',
         },
       ],
+      // The skeleton's contract: shapes resolved against their published
+      // address, so another app names the same shapes.
+      'dct:conformsTo': {
+        '@id': `${iri}app.jsonld#data`,
+        '@type': 'prof:Profile',
+        'owl:versionInfo': '1.0.0',
+        'prof:hasResource': [
+          resource('shapes.ttl', 'validation', 'text/turtle'),
+          resource('examples.ttl', 'example', 'text/turtle'),
+          resource('guidance.md', 'guidance', 'text/markdown'),
+        ],
+      },
+      'apps:readsShape': [{ '@id': `${shapes}#Note` }],
+      'apps:writesShape': [{ '@id': `${shapes}#Note` }],
       applicationCategory: ['shopping'],
       inLanguage: ['de'],
       url: iri,
@@ -307,19 +344,12 @@ describe('build-site', () => {
 
   it('keeps _headers within the rules Cloudflare Pages reads', () => {
     configureSite(root, { production: 'https://apps.example.org' });
-    const example = fileURLToPath(new URL('../instructions/examples/articles/', import.meta.url));
-    // 13 installable apps that publish their data contract.
+    // 13 installable apps, each with its data contract.
     for (let i = 0; i < 11; i++) createApp(root, { id: `app-${i}`, title: `App ${i}`, language: 'en' });
     const file = join(root, 'apps.json');
     const manifest = JSON.parse(readFileSync(file, 'utf8'));
     for (const app of manifest.apps) app.pwa = true;
     writeFileSync(file, JSON.stringify(manifest));
-    for (const { id } of manifest.apps) {
-      const dir = join(root, 'apps', id);
-      cpSync(example, join(dir, 'data'), { recursive: true });
-      const about = JSON.parse(readFileSync(join(dir, 'app.json'), 'utf8'));
-      writeFileSync(join(dir, 'app.json'), JSON.stringify({ ...about, publishDataContract: true }));
-    }
     regenerate(root);
     const { apps, warnings } = buildSite(root, { build });
     assert.equal(apps.length, 13);
@@ -337,7 +367,6 @@ describe('build-site', () => {
       id: `a${i}`,
       path: `/a${i}/`,
       pwa: true,
-      about: { publishDataContract: true },
     }));
     const fits = headersFile(many.slice(0, 45));
     assert.equal(headerRules(fits), HEADER_RULE_LIMIT - 1);
@@ -348,23 +377,22 @@ describe('build-site', () => {
     );
   });
 
-  it('publishes the three opted-in contract artifacts at their profile addresses', () => {
+  it("publishes every app's data contract at its profile addresses", () => {
     configureSite(root, {
       production: 'https://apps.example.org',
       preview: 'https://preview.example.org',
     });
     const example = fileURLToPath(new URL('../instructions/examples/articles/', import.meta.url));
-    for (const id of ['konsum', 'notes'])
-      cpSync(example, join(root, 'apps', id, 'data'), { recursive: true });
     const dir = join(root, 'apps/konsum');
-    const app = JSON.parse(readFileSync(join(dir, 'app.json'), 'utf8'));
-    writeFileSync(join(dir, 'app.json'), JSON.stringify({ ...app, publishDataContract: true }));
+    cpSync(example, join(dir, 'data'), { recursive: true });
     writeFileSync(join(dir, 'data/drafts.md'), 'Private draft');
 
     buildSite(root, { profile: 'preview', build });
-    const profile = JSON.parse(read('konsum/app.jsonld'))['dct:conformsTo'];
+    const description = JSON.parse(read('konsum/app.jsonld'));
+    const profile = description['dct:conformsTo'];
     assert.equal(profile['@type'], 'prof:Profile');
     assert.equal(profile['@id'], 'https://preview.example.org/konsum/app.jsonld#data');
+    assert.equal(profile['owl:versionInfo'], '1.0.0');
     const files = JSON.parse(read('konsum/build.json')).files.map(({ path }) => path);
     const expected = {
       validation: ['shapes.ttl', 'text/turtle'],
@@ -382,9 +410,47 @@ describe('build-site', () => {
       assert.ok(read('_headers').includes(`/:app/data/${file}\n  Access-Control-Allow-Origin: *\n  Content-Type: ${type}`));
       assert.ok(files.includes(path));
     }
+    // The journal only reads articles; its shape is named at the address
+    // the shapes are published at.
+    assert.deepEqual(description['apps:readsShape'], [
+      { '@id': 'https://preview.example.org/konsum/data/shapes.ttl#Article' },
+    ]);
+    assert.equal('apps:writesShape' in description, false);
     assert.equal(exists('konsum/data/drafts.md'), false);
-    assert.equal(exists('notes/data'), false);
-    assert.equal('dct:conformsTo' in JSON.parse(read('notes/app.jsonld')), false);
+    // Every app publishes one: notes keeps the skeleton's.
+    assert.match(read('notes/data/shapes.ttl'), /sh:targetClass schema:NoteDigitalDocument/);
+    assert.deepEqual(JSON.parse(read('notes/app.jsonld'))['apps:writesShape'], [
+      { '@id': 'https://preview.example.org/notes/data/shapes.ttl#Note' },
+    ]);
+
+    // The app's page names the data in plain words and links the contract.
+    const page = read('apps/konsum/index.html');
+    assert.ok(
+      page.includes('<li><span lang="de">Artikel</span> <span class="how">(<span data-l="en" lang="en">reads</span><span data-l="de" lang="de">liest</span>)</span></li>'),
+    );
+    for (const file of ['shapes.ttl', 'examples.ttl', 'guidance.md'])
+      assert.ok(page.includes(`<a href="/konsum/data/${file}">`), file);
+    assert.ok(
+      read('apps/notes/index.html').includes('<li><span lang="en">Note</span> <span class="how">(<span data-l="en" lang="en">reads and writes</span><span data-l="de" lang="de">liest und schreibt</span>)</span></li>'),
+    );
+
+    // A shape another app publishes is named by its address.
+    const other = 'https://other.example.org/catalog/data/shapes.ttl#Release';
+    writeFileSync(
+      join(dir, 'data/shapes.ttl'),
+      `${readFileSync(join(example, 'shapes.ttl'), 'utf8')}\n<../> apps:readsShape <${other}> .\n`,
+    );
+    buildSite(root, { build });
+    assert.deepEqual(JSON.parse(read('konsum/app.jsonld'))['apps:readsShape'].map((shape) => shape['@id']), [
+      'https://apps.example.org/konsum/data/shapes.ttl#Article',
+      other,
+    ]);
+    assert.ok(read('apps/konsum/index.html').includes(`<a href="${other}">Release</a>`));
+
+    // A contract that does not say what it describes is not published.
+    writeFileSync(join(dir, 'data/shapes.ttl'), readFileSync(join(example, 'shapes.ttl'), 'utf8').replace('<> owl:versionInfo "1.0.0" .', ''));
+    assert.throws(() => buildSite(root, { build }), /apps\/konsum: data\/shapes\.ttl has no single version/);
+    cpSync(example, join(dir, 'data'), { recursive: true });
 
     mkdirSync(join(dir, 'public/data'));
     writeFileSync(join(dir, 'public/data/shapes.ttl'), 'a duplicate public asset');
@@ -396,6 +462,8 @@ describe('build-site', () => {
     assert.throws(() => buildSite(root, { build }), /guidance\.md must be a non-empty regular file/);
     symlinkSync(join(dir, 'data/drafts.md'), join(dir, 'data/guidance.md'));
     assert.throws(() => buildSite(root, { build }), /guidance\.md must be a non-empty regular file/);
+    rmSync(join(dir, 'data'), { recursive: true });
+    assert.throws(() => buildSite(root, { build }), /has no data contract\. Every app describes the data it reads and writes/);
   });
 
   it('lists every published file of an app with its digest', () => {

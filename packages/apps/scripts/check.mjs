@@ -23,7 +23,7 @@ import { parseArgs } from 'node:util';
 import semver from 'semver';
 import { readApps } from './lib/apps.mjs';
 import { describedApp, readDescription, screenshotProblems } from './lib/describe.mjs';
-import { textCompleteness } from './lib/texts.mjs';
+import { textCompleteness, uiLanguages } from './lib/texts.mjs';
 import { staleGenerated } from './lib/generate.mjs';
 import { iconProblems, OWNER_ICON } from './lib/icon.mjs';
 import { MONOGRAM_ROLES, PAGE_ROLES, themeProblems } from './lib/themes.mjs';
@@ -226,12 +226,13 @@ export function staticProblems(root, { tooling = TOOLING } = {}) {
 
 const run = (args, cwd) => pnpm(args, { cwd }).status === 0;
 
-function hasDataContract(root, id) {
+/** The languages the data contract names its data in, and the owner's. */
+function contractLanguages(root, app) {
   try {
-    return readDescription(root, id).publishDataContract === true;
+    return { languages: uiLanguages(app), language: readDescription(root, app.id).lang };
   } catch {
     // staticProblems already reports missing or invalid app descriptions.
-    return false;
+    return { languages: uiLanguages(app) };
   }
 }
 
@@ -425,15 +426,13 @@ async function main() {
   };
   for (const app of readAppsSafe(root)) {
     const dir = join(root, 'apps', app.id);
-    if (hasDataContract(root, app.id)) {
-      try {
-        const { checkExamples } = await import('./check-content.mjs');
-        await checkExamples(dir);
-        step(`apps/${app.id}: data contract and examples`, true);
-      } catch (error) {
-        console.error(error.message);
-        step(`apps/${app.id}: data contract`, false);
-      }
+    try {
+      const { checkContract } = await import('./check-content.mjs');
+      await checkContract(dir, contractLanguages(root, app));
+      step(`apps/${app.id}: data contract and examples`, true);
+    } catch (error) {
+      console.error(error.message);
+      step(`apps/${app.id}: data contract`, false);
     }
     step(`apps/${app.id}: lint`, run(['run', 'lint'], dir));
     const built = run(['run', 'build'], dir);

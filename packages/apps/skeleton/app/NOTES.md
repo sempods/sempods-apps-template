@@ -25,11 +25,13 @@ Test Pod and dedicated development context for a live trial.
 
 ## Vocabulary
 
-Existing data or standard vocabulary it follows, types and properties (full
-IRIs), text languages and status values. How subject identities and unknown
-fields survive other apps' edits; the reason for any custom extension.
-Which mappings were observed through optional MCP inspection or a supplied
-example, and which are assumptions still to verify.
+Why these types and properties: the existing data or standard vocabulary
+they follow, the reason for any custom extension and how subject identities
+and unknown fields survive other apps' edits. The data contract in `data/`
+states the terms themselves. For an app built on another app's data, its
+`app.jsonld` address and contract version. A planned model the code does not
+store yet. Which mappings were observed through optional MCP inspection or a
+supplied example, and which are assumptions still to verify.
 
 ## Decisions
 

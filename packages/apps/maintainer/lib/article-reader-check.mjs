@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { cpSync, writeFileSync } from 'node:fs';
+import { cpSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readJson, writeJson } from '../../scripts/lib/json.mjs';
 
 // Turn the temporary owner's app into the reader from the installed recipe.
 // The browser uses the actual SDK and site build with synthetic Pod replies.
@@ -10,8 +9,10 @@ export async function articleReaderCheck({ repo, fixture, pnpmRun, chromium }) {
   const examples = join(repo, 'node_modules/@sempods/apps/instructions/examples');
   cpSync(join(examples, 'articles'), join(app, 'data'), { recursive: true });
   cpSync(join(examples, 'ArticleReader.tsx'), join(app, 'src/ArticleReader.tsx'));
-  const about = join(app, 'app.json');
-  writeJson(about, { ...readJson(about), publishDataContract: true });
+  // As the recipe says: the note fields go with the screens that use them,
+  // so the app's contract test compares only what the reader defines.
+  for (const file of ['App.tsx', 'OverviewScreen.tsx', 'NoteEditor.tsx', 'NewNote.tsx', 'note.ts', 'examples/CollectionScreen.tsx'])
+    rmSync(join(app, 'src', file));
   const origin = 'https://apps.example.org';
   const pod = origin + '/test-pod';
   const catalogue = pod + '/_system/contexts';

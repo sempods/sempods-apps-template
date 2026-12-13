@@ -12,7 +12,7 @@ const manifest = JSON.parse(
 
 describe('package exports', () => {
   it('ships each export with its types', () => {
-    for (const name of ['./vite', './browser-theme', './callback-origin']) {
+    for (const name of ['./vite', './browser-theme', './callback-origin', './data-contract']) {
       const entry = manifest.exports[name];
       assert.ok(entry.types && entry.default, name);
       for (const file of [entry.types, entry.default])

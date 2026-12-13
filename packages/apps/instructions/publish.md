@@ -63,8 +63,9 @@ it writes the overview with its empty state,
 text is missing in a language an app is shown in, as `pnpm run check`
 reports it, and when an app's names make `client.json` larger than 5,000
 bytes, more than a sign-in server reads. The layout is the same for every
-host. An app with `"publishDataContract": true` also publishes its
-[writer's guide, shapes and examples](assistant-maintained.md#publish-the-writers-instructions).
+host. Each app also publishes its
+[data contract](app-workflow.md#describe-the-data-contract), its shapes,
+examples and guidance, under `<id>/data/`.
 `site-dist/` is build output; do not commit it. `apps/<id>/dist` is not
 touched, so `pnpm run build` and `pnpm run preview` in an app keep the local
 identity.

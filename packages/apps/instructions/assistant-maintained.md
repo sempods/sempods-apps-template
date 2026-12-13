@@ -9,7 +9,9 @@ Keep the scaffold's navigation and SDK access, loading and retry states. Replace
 the mounted editor, creation controls, write hooks and editor routes with the
 view the owner needs. For the article example, copy
 [ArticleReader.tsx](examples/ArticleReader.tsx) into `src/` and mount it
-inside `TargetScreen`.
+inside `TargetScreen`. Remove the note fields in `src/note.ts` with the
+screens that use them: `src/contract.test.ts` compares every remaining
+`fields()` definition with the shapes.
 
 For a public reader, set `signIn: 'none'` and `preset: { podUrl, contextIri }`
 in `createBrowserRuntime`. Remove `contextSelection="on-demand"` from
@@ -26,22 +28,25 @@ requests read access. The writer has its own MCP grant.
 
 ## Publish the writer's instructions
 
-Set `"publishDataContract": true` in `app.json`. Adapt these three public files
-in `apps/<id>/data/` and keep private samples and internal test addresses out.
+Every app publishes its
+[data contract](app-workflow.md#describe-the-data-contract). For a reader it
+is the writer's instructions: adapt these three files in `apps/<id>/data/`
+and keep private samples and internal test addresses out.
 
 - [shapes.ttl](examples/articles/shapes.ttl) defines open SHACL Core shapes
-  with names and descriptions in the app's languages. Reuse status IRIs from
-  a matching vocabulary. If you define your own, as the journal does, replace
+  with names and descriptions in the app's languages and says that the
+  journal only reads articles (`apps:readsShape`). Reuse status IRIs from a
+  matching vocabulary. If you define your own, as the journal does, replace
   its example namespace with a stable address you own. Use those IRIs in the
   shapes, examples, guide and reader across deployments.
 - [examples.ttl](examples/articles/examples.ttl) supplies synthetic records
   for the preview, tests and development context.
 - [guidance.md](examples/articles/guidance.md) tells another assistant, in
-  English, how to add, change and withdraw a record. Give the target for each
-  reader origin or explain how to choose the private context. Cover IDs, value
-  lookups, languages, ordering, fields to preserve and what withdrawal does.
-  Include the content-check command with the public shapes URL and the app's
-  exact published tooling version.
+  English and in the contract's outline, how to add, change and withdraw a
+  record. Give the target for each reader origin or explain how to choose
+  the private context. Cover IDs, value lookups, languages, ordering, fields
+  to preserve and what withdrawal does. Include the content-check command
+  with the public shapes URL and the app's exact published tooling version.
 
 `pnpm run check` validates the examples. `pnpm run build-site` serves the files
 under `/<id>/data/`. Writers find the `role:guidance` resource in the

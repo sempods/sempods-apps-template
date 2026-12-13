@@ -1,8 +1,15 @@
+@prefix apps: <https://apps.sempods.org/ns#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix schema: <https://schema.org/> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 @prefix journal: <https://apps.example.org/journal/data/shapes.ttl#> .
+
+<> owl:versionInfo "1.0.0" .
+
+# The journal only reads articles; writers maintain them through MCP.
+<../> apps:readsShape <#Article> .
 
 journal:publication-status a schema:DefinedTermSet ;
     schema:name "Ferry journal publication status"@en, "Publikationsstatus im Fährjournal"@de .

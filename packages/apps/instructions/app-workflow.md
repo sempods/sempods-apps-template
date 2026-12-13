@@ -239,6 +239,78 @@ A reader for existing records uses their stored vocabulary. Record its
 read-only role under Decisions, omit write operations and request a read
 grant where the Pod supports it. See `local-testing.md` for grant behavior.
 
+### Describe the data contract
+
+Every app publishes a data contract in `apps/<id>/data/`, so another app
+can use the same data without reading this one's code. `pnpm run check`
+requires it and validates it; `pnpm run build-site` publishes it under
+`/<id>/data/`, links it from `app.jsonld` and names the data on the app's
+page. The owner never chooses RDF terms: write the shapes yourself from the
+agreed vocabulary and explain them in everyday words when asked. The
+skeleton's files describe its notes; replace them with the app's data
+together with its first screen.
+
+- `shapes.ttl`: an open SHACL Core node shape for each type the app reads or
+  writes, with `sh:targetClass`, each predicate, IRI or literal, datatype,
+  language handling and cardinality, and `sh:name` and `sh:description` in
+  every language the app is shown in. Target only the app's own types. A
+  type other apps use too, such as the person who owns a record, gets a
+  shape with `sh:class` that the pointing property reaches through
+  `sh:node`. `<> owl:versionInfo "1.0.0"` is the version. Say which shapes
+  the app uses with `<../> apps:readsShape <#Name>` and
+  `<../> apps:writesShape <#Name>`: `<../>` is the app, and the terms come
+  from the [sempods apps vocabulary](../vocabulary/ns.ttl). Name a shape
+  another app publishes by its address instead of copying it.
+- `examples.ttl`: synthetic records with every targeted shape and each
+  optional property at least once; `check` validates them against the shapes.
+- `guidance.md`: about 70 lines for other builders and their assistants,
+  with these sections in this order: Status and version; Contexts and
+  addresses (where the data lives, where new records go, how subject IRIs
+  are minted and whether they stay stable; a contract describes one
+  context's data, so say how references to another context work); Read and
+  write, per shape; Lifecycle (create, change, delete, and what happens to
+  records another one refers to); Extension policy (whether the app keeps
+  unknown properties and other types on save); People and rights (who “me”
+  is, and which rules only the interface keeps); Language and order (tags,
+  which value the app takes first); Changes and migration; Check. Property
+  details live only in the shapes. Start from the skeleton's guide.
+
+Describe what the app stores today. A shape for data the code does not store
+yet gets `sh:deactivated true` and no read or write; keep a planned model
+under Vocabulary in `NOTES.md` until the code lands.
+
+Keep every `fields()` definition in a module without React, as `src/note.ts`
+does. The skeleton's `src/contract.test.ts` compares each one with the shape
+for the same `rdf:type`: predicate, kind, optionality, language and empty
+text. Multi-valued properties and optional links the app writes as JSON-LD
+are listed, not checked. A definition in `src/examples/` is compared once it
+moves out with the layout you adopt.
+
+Adding an optional property is compatible: raise the minor version. A
+renamed property, a changed meaning or a new required value needs a new shape
+with its own IRI, a new major version and a migration note in the guidance
+that maps the deployed records to it. Keep the old shape published and mark
+it `sh:deactivated true` once the app no longer reads it. Record the reason
+under Vocabulary in `NOTES.md`.
+
+The published contract is in English: Turtle comments and the guidance. Only
+the shapes' names and descriptions follow the app's languages. `NOTES.md` and
+the conversation stay in the owner's language.
+
+### Build an existing app differently
+
+When the owner wants another app on data an existing app uses, such as the
+same shopping list for the kitchen display, start from that app's published
+`app.jsonld`, not from its repository. Its `dct:conformsTo` profile links the
+shapes, examples and guidance; `apps:readsShape` and `apps:writesShape` name
+the shapes it uses. Adopt those shapes with their exact IRIs: name them in
+this app's `apps:readsShape` or `apps:writesShape` and use the same types,
+predicates, languages and value IRIs in its fields. Follow the guidance on
+contexts, lifecycle and extension. Record the source app, the address of its
+`app.jsonld` and the contract version under Vocabulary in `NOTES.md`. Data the
+contract does not cover gets a shape of this app's own; a change to the other
+app's contract is its owner's decision.
+
 ### Create the agreed app
 
 Then create the app from the repository root with those answers:
@@ -293,8 +365,9 @@ name and icon it asks to choose per app come from the design conversation.
 
 For an editor, adapt the mounted `src/OverviewScreen.tsx` to the moment from
 the design conversation. For a different vocabulary, adapt the fields in `src/note.ts`,
-the overview, the editor in `src/NoteEditor.tsx` and the creation form in
-`src/NewNote.tsx`. If you keep the optional collection example, update its
+the overview, the editor in `src/NoteEditor.tsx`, the creation form in
+`src/NewNote.tsx` and the [data contract](#describe-the-data-contract) in
+`data/`. If you keep the optional collection example, update its
 cards and form to use the same fields. Keep the source badge when
 several contexts are shared, the read-only mark, the retry notice for each
 failed context and the grouping by subject. The `items/:id` address includes the
@@ -683,8 +756,6 @@ field names of a web app manifest:
   language as `description_localized`.
 - `categories` takes the web app manifest's known categories, such as
   `shopping`, `productivity` or `lifestyle`.
-- `publishDataContract: true` publishes the app's
-  [data contract](assistant-maintained.md#publish-the-writers-instructions).
 - The installed app's manifest takes these texts, their translations and the
   categories; a browser shows the translation for its language where it
   supports them. `pnpm run build-site` also publishes them, with the detail

@@ -102,6 +102,13 @@ describe('app.json', () => {
     assert.match(problems, /"cooking" is not a known category/);
     assert.match(validateDescription([]).join(), /must be an object/);
   });
+
+  it('asks to remove the data contract opt-in of the prereleases', () => {
+    assert.deepEqual(
+      validateDescription({ lang: 'en', name: 'Journal', publishDataContract: true }),
+      ['app.json: remove publishDataContract; every app now publishes its data contract'],
+    );
+  });
 });
 
 describe('texts of an app', () => {
