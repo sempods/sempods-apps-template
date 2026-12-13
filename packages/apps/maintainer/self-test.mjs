@@ -1488,19 +1488,32 @@ function previewOriginCheck(repo) {
   )}`;
   if (diskFirst.split('disk-first').length !== 2)
     throw new Error('the fixture vite.config.ts has no plugins list');
+  // Also when the page plugin loaded another module of the same file, here
+  // an import with a query that the disk-first plugin leaves alone.
+  const mixed = `${own}
+const metadata = import.meta.glob('./*.generated.ts', {
+  eager: true,
+  query: '?import',
+  import: 'app',
+});
+console.log(metadata);
+`;
   writeFileSync(config, diskFirst);
-  let refused;
   try {
-    refused = spawnSync('pnpm', ['run', 'build-site', '--preview-origin', origin], {
-      cwd: repo,
-      encoding: 'utf8',
-      shell: process.platform === 'win32',
-    });
+    for (const [name, source] of [['plain', own], ['mixed', mixed]]) {
+      writeFileSync(main, source);
+      const refused = spawnSync('pnpm', ['run', 'build-site', '--preview-origin', origin], {
+        cwd: repo,
+        encoding: 'utf8',
+        shell: process.platform === 'win32',
+      });
+      if (refused.status === 0 || !`${refused.stdout}${refused.stderr}`.includes('was loaded by another plugin'))
+        throw new Error(`build-site --preview-origin built a runtime configuration another plugin loaded (${name} imports)`);
+    }
   } finally {
     writeFileSync(config, ownConfig);
+    writeFileSync(main, own);
   }
-  if (refused.status === 0 || !`${refused.stdout}${refused.stderr}`.includes('was loaded by another plugin'))
-    throw new Error('build-site --preview-origin built a runtime configuration another plugin loaded');
   console.log('✓ preview build for an origin of its own, also of a reader without sign-in; refused when another plugin loads the configuration');
 }
 

@@ -74,8 +74,9 @@ export function sempodsPage({
     __THEME_TEXT_DARK__: colours.darkText,
     __APP_NAME__: escapeHtml(splashName),
   };
-  // The replacement: whether this plugin loaded the generated module, and
-  // whether the module was in the build at all, however it was loaded.
+  // The replacement: the module IDs of the generated file this plugin
+  // loaded, and those in the build, however they were loaded. A query makes
+  // another module of the same file, so each ID counts on its own.
   let runtime;
   const isGenerated = (id) =>
     runtime !== undefined && resolve(id.split('?')[0]) === runtime.generated;
@@ -87,28 +88,29 @@ export function sempodsPage({
         ? {
             generated: resolve(config.root, GENERATED_RUNTIME),
             source,
-            supplied: false,
-            built: false,
+            supplied: new Set(),
+            built: new Set(),
           }
         : undefined;
     },
     load(id) {
       if (!isGenerated(id)) return null;
-      runtime.supplied = true;
+      runtime.supplied.add(id);
       return readFileSync(runtime.source, 'utf8');
     },
     // Every module of the build passes here, whichever plugin loaded it.
     transform(code, id) {
-      if (isGenerated(id)) runtime.built = true;
+      if (isGenerated(id)) runtime.built.add(id);
       return null;
     },
     generateBundle() {
       for (const fileName of Object.keys(icons))
         this.emitFile({ type: 'asset', fileName, source: readIcon(fileName) });
       if (!runtime) return;
-      if (runtime.built && !runtime.supplied)
+      const other = [...runtime.built].find((id) => !runtime.supplied.has(id));
+      if (other)
         this.error(
-          `${GENERATED_RUNTIME} was loaded by another plugin, so this build would sign in with the identity apps.json records instead of the preview origin's. Let pageTitle load it: no plugin before it in vite.config.ts may load that file.`,
+          `${GENERATED_RUNTIME} was loaded by another plugin (${other}), so this build would sign in with the identity apps.json records instead of the preview origin's. Let pageTitle load it: no plugin before it in vite.config.ts may load that file.`,
         );
       writeFileSync(`${runtime.source}.plugin`, '');
     },

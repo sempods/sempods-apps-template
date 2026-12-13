@@ -328,6 +328,17 @@ describe('generated configuration', () => {
       page.transform('export const local = 1;', generated);
       assert.throws(() => bundle(page), /src[\\/]sempods\.generated\.ts was loaded by another plugin/);
       assert.equal(existsSync(marker), false);
+      // Also when this plugin loaded another module of the same file: an
+      // import with a query is a module of its own.
+      page = plugin();
+      page.load(`${generated}?import`);
+      page.transform('export const preview = 1;', `${generated}?import`);
+      page.transform('export const local = 1;', generated);
+      assert.throws(
+        () => bundle(page),
+        (error) => error.message.includes(`was loaded by another plugin (${generated})`),
+      );
+      assert.equal(existsSync(marker), false);
       // An app that never imports the module, such as a reader without
       // sign-in, is confirmed.
       page = plugin();
