@@ -17,6 +17,14 @@ export const APP_LANGUAGES = [AUTO, ...LANGUAGES];
 // host whose routing build-site writes for.
 export const SITE_PROFILES = ['production', 'preview'];
 const SITE_KEYS = new Set(SITE_PROFILES);
+// How the catalog lists an app: `published` (the default) on the overview and
+// in /apps.jsonld; `draft` only on its own page, for review by direct link;
+// `draft-listed` on the overview too, marked as a draft.
+export const LISTINGS = ['published', 'draft', 'draft-listed'];
+/** Whether an app of apps.json appears on the overview and in /apps.jsonld. */
+export const listed = (app) => (app.listing ?? 'published') !== 'draft';
+/** Whether an app of apps.json is a draft, listed or not. */
+export const isDraft = (app) => (app.listing ?? 'published') !== 'published';
 
 const ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 // Paths the site itself uses, and directory names that would confuse the
@@ -396,6 +404,10 @@ export function validateApps(manifest) {
         problems.push(
           `${app.id}: ${key} belongs in apps/${app.id}/app.json, not in apps.json`,
         );
+    if (app.listing !== undefined && !LISTINGS.includes(app.listing))
+      problems.push(
+        `${app.id}: listing ${JSON.stringify(app.listing)} is not known; use "published" to show the app, "draft" to keep it off the overview while its page stays reachable by link, or "draft-listed" to show it marked as a draft`,
+      );
     if (!APP_LANGUAGES.includes(app.language))
       problems.push(
         `${app.id}: language must be one of ${APP_LANGUAGES.join(', ')}`,

@@ -144,6 +144,30 @@ storage could not be opened". New apps call `moveToCallbackOrigin` from
 development and on the fixed preview address nothing changes. The publish
 guide says why a build works on one origin only (#215).
 
+An app's entry in `apps.json` takes an optional `listing`: `published`, the
+default, `draft` or `draft-listed`; `check` names the three for any other
+value. A `draft` stays off the overview and out of `apps.jsonld`, while its
+page `/apps/<id>/` is built for review by direct link and `build-site`
+prints its address. A `draft-listed` app stays on the overview and in
+`apps.jsonld`, labelled „Entwurf“ or “Draft” on its row and its page. Both
+have `"creativeWorkStatus": "Draft"` in `app.jsonld` and in their card, and
+their page asks search engines not to index it; the app's launch address,
+identity, `client.json`, `did.json` and sign-in stay. The overview names
+`/` as canonical and the catalog's description as its own, in the catalog's
+first language, gives link previews Open Graph and a summary card with the
+catalog's name and description, without an image, and embeds a
+`CollectionPage` whose main entity is the list of `apps.jsonld`; each app's
+page embeds a `WebPage` whose main entity is the app, from its
+`app.jsonld`. Markup in catalog or app texts cannot end the script.
+`_headers` links the overview to `/apps.jsonld` and each app's page and
+start page to its `app.jsonld` with a `Link` header, which JSON-LD
+processors follow. The headers every app gets alike, for `app.jsonld`, the
+data contract, `sw.js` and `manifest.webmanifest`, have one rule each for
+all apps, with the placeholder `:app`, so `_headers` stays within the 100
+rules Cloudflare Pages reads up to about 45 apps instead of 16;
+`build-site` warns beyond them. The publish guide shows how to keep an app
+as a draft and that a draft is not private (#226).
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.

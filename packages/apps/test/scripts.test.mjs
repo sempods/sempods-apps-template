@@ -145,6 +145,17 @@ describe('apps.json', () => {
     assert.match(problems(['tasks/:id', 'tasks/:id']).join(), /listed twice/);
   });
 
+  it('accepts the listing states and names the known ones otherwise', () => {
+    const problems = (listing) =>
+      validateApps({ schemaVersion: 2, apps: [{ ...app, listing }] });
+    for (const listing of [undefined, 'published', 'draft', 'draft-listed'])
+      assert.deepEqual(problems(listing), []);
+    for (const listing of ['Draft', 'hidden', '', true, null])
+      assert.match(
+        problems(listing).join(),
+        /^konsum: listing .* is not known; use "published" to show the app, "draft" to keep it off the overview while its page stays reachable by link, or "draft-listed" to show it marked as a draft$/,
+      );
+  });
   it('reports duplicate IDs and ports, wrong paths and languages', () => {
     const problems = validateApps({
       schemaVersion: 2,

@@ -1253,10 +1253,22 @@ function publish(repo) {
   ])
     if (!existsSync(join(site, file)))
       throw new Error(`build-site wrote no ${file}`);
-  // The headers revalidate the service worker and manifest the build wrote.
+  // The headers revalidate the service worker and manifest the build wrote,
+  // by a rule whose path matches the file's as the hosts match it: a
+  // placeholder such as :app stands for one path segment.
   const headers = readFileSync(join(site, '_headers'), 'utf8');
+  const matches = (rule, path) =>
+    new RegExp(
+      `^${rule.split('/').map((segment) => (segment.startsWith(':') ? '[^/]+' : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('/')}$`,
+    ).test(path);
   for (const file of ['sw.js', 'manifest.webmanifest'])
-    if (!headers.includes(`/${FIXTURE}/${file}\n  Cache-Control: public, max-age=0, must-revalidate\n`))
+    if (
+      ![...headers.matchAll(/^(\/\S*)\n((?: {2}.*\n)+)/gm)].some(
+        ([, rule, values]) =>
+          matches(rule, `/${FIXTURE}/${file}`) &&
+          values.includes('  Cache-Control: public, max-age=0, must-revalidate\n'),
+      )
+    )
       throw new Error(`_headers does not revalidate ${FIXTURE}/${file}`);
   // The plugin keeps the members its types do not know yet, and the
   // manifest names the language of its texts.
