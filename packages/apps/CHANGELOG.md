@@ -168,6 +168,18 @@ rules Cloudflare Pages reads up to about 45 apps instead of 16;
 `build-site` warns beyond them. The publish guide shows how to keep an app
 as a draft and that a draft is not private (#226).
 
+A new instruction, public resource pages, shows how an app without sign-in
+gives a shared link to one of its resources, such as `/<id>/stories/<slug>`,
+the resource's title, description, image and canonical address in the first
+HTML, for link previews and search engines. A Netlify edge function adds the
+head to the generated page and keeps its body and headers; the app sets the
+same head when it shows a resource in the browser. `public-page.ts` beside
+the instructions holds both parts and escapes every value, also in optional
+JSON-LD. A missing resource answers `404`, a failing Pod the plain page,
+nothing is cached, and the preview address gets `noindex`. The app's own
+description and page stay apart. The app workflow and the publish guide link
+to it (#219).
+
 `build-site --preview-origin <origin>`, or `SEMPODS_PREVIEW_ORIGIN` in the
 build's environment, builds the preview profile for an address that
 `apps.json` does not record, such as one per pull request. The apps sign in
