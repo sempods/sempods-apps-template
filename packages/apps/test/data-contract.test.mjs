@@ -164,6 +164,19 @@ describe('checking an app contract', () => {
     ]);
   });
 
+  it('refuses a contract whose own shapes have no target', async () => {
+    writeFileSync(
+      join(dir, 'data/shapes.ttl'),
+      `${PREFIXES}<> owl:versionInfo "1" . <../> apps:writesShape <#Copy> .
+      <#Copy> a sh:NodeShape ; sh:name "Copy"@en ;
+        sh:property [ sh:path schema:name ; sh:name "Title"@en ; sh:minCount 1 ] .`,
+    );
+    await assert.rejects(
+      checkContract(dir, { languages: ['en'] }),
+      /no shape of the app has an active target, so the examples would check nothing/,
+    );
+  });
+
   it('names a missing contract and invalid Turtle', async () => {
     rmSync(join(dir, 'data'), { recursive: true });
     await assert.rejects(

@@ -9,6 +9,7 @@ import { DataFactory, Store } from 'n3';
 import SHACLValidator from 'rdf-validate-shacl';
 import {
   contractProblems,
+  contractUse,
   EXAMPLES_FILE,
   RDF_TYPE,
   readContract,
@@ -229,7 +230,14 @@ export async function checkContract(dir, { languages, language = 'en' }) {
   const checked = shapesValidator(parse(SHAPES_FILE), base(SHAPES_FILE), { targeted: false });
   const problems = contractProblems(checked.shapes, base(SHAPES_FILE), { languages });
   if (problems.length > 0) throw new Error(problems.join('\n'));
+  // Only a contract that uses no shape of its own has nothing to target.
+  const { reads, writes } = contractUse(checked.shapes, base(SHAPES_FILE));
+  const own = [...reads, ...writes].some((iri) => iri.split('#')[0] === base(SHAPES_FILE));
   const targeted = hasTargets(checked.validator);
+  if (own && !targeted)
+    throw new Error(
+      `${SHAPES_FILE}: no shape of the app has an active target, so the examples would check nothing; give each of the app's own types a sh:targetClass`,
+    );
   const examples = parse(EXAMPLES_FILE);
   try {
     return await validateGraph(checked, examples, { language, targeted });
