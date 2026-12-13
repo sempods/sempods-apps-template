@@ -124,12 +124,13 @@ describe('theme roles of one app', () => {
     // An important declaration wins over a later one without priority.
     app(COMPLETE.replace(/--primary: [^;]*;/, `${sage} !important;\n  --primary: #ff0000;`));
     assert.equal(colours().dark.background, '#a2cbb4');
-    // Only :root, also in a layer, sets a role for the whole page; a rule
-    // under a condition or on another selector does not.
+    // Only an unlayered :root sets a role for the whole page; a rule in a
+    // layer, which the unlayered one outranks, under a condition or on
+    // another selector does not.
     app(`${COMPLETE} }\n.dark { --primary: #ff0000; }\n@media (prefers-color-scheme: dark) { :root { --primary: #ff0000; }`);
     assert.equal(colours().dark.background, '#1957ed');
-    app(`${COMPLETE} }\n@layer theme { :root { ${sage}; }`);
-    assert.equal(colours().dark.background, '#a2cbb4');
+    app(`${COMPLETE} }\n@layer theme { :root { --primary: #000000; }`);
+    assert.equal(colours().dark.background, '#1957ed');
     app(COMPLETE.replace(/--primary: [^;]*;/, '') + ' }\n.dark { --primary: #ff0000; }\n:root {');
     assert.match(themeProblems(dir, MONOGRAM_ROLES).join(), /sets no --primary;/);
     // A later declaration in another form is the one the browser uses.

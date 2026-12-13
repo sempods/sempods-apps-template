@@ -28,7 +28,8 @@ button variants without replacing colours.
 
 ## Roles the tooling reads
 
-The tooling reads four roles from the theme file. Write each of them as
+The tooling reads four roles from the theme file's `:root` rule, outside
+`@layer` and `@media`. Write each of them as
 `light-dark(#light, #dark)` with six-digit hex colours, or as one six-digit
 hex colour for the same colour in light and dark mode:
 `--primary: #1957ed`. Other notations (`oklch()`, `var()`, a short or

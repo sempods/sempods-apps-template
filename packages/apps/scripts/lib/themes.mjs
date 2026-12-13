@@ -87,18 +87,18 @@ const COLOUR = new RegExp(
   'i',
 );
 
-/** Whether a rule is a root rule the theme sets for the whole page. */
-const onRoot = (rule) => {
-  if (rule.type !== 'rule' || !rule.selectors.includes(':root')) return false;
-  for (let parent = rule.parent; parent.type !== 'root'; parent = parent.parent)
-    if (parent.type !== 'atrule' || parent.name.toLowerCase() !== 'layer')
-      return false;
-  return true;
-};
+// A root rule at the top of the theme sets a role for the whole page. A
+// rule in a layer, under a condition or on another selector does not count:
+// an unlayered declaration outranks a layered one, so the last declaration
+// would not be the one the browser uses.
+const onRoot = (rule) =>
+  rule.type === 'rule' &&
+  rule.parent.type === 'root' &&
+  rule.selectors.includes(':root');
 
 /**
- * The value a theme's CSS gives a custom property on :root, outside media
- * and other conditions, or undefined: of its declarations there, the last
+ * The value a theme's CSS gives a custom property on :root, outside layers,
+ * media and other conditions, or undefined: of its declarations there, the last
  * with !important, otherwise the last, as the cascade picks between them,
  * without the priority. Unparsable CSS sets nothing.
  */
