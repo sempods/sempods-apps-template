@@ -55,8 +55,9 @@ the overview, the app store and other readers), `<id>/client.json` (its
 client metadata for sign-in servers, not used for sign-in yet),
 `<id>/build.json` (every published file of the app with its digest), the
 site's list `apps.jsonld` and `_headers`, which lets other sites read the
-descriptions, keeps other sites from framing the pages and makes installed
-apps check their service worker and manifest on every visit. Without apps
+descriptions, keeps other sites from framing the pages, makes installed
+apps check their service worker and manifest on every visit and points each
+page to its description. Without apps
 it writes the overview with its empty state,
 `404.html`, `_headers` and an `apps.jsonld` with no entries. It stops when a
 text is missing in a language an app is shown in, as `pnpm run check`
@@ -83,6 +84,28 @@ with a configuration error instead. Previews on other addresses, such as one
 per pull request or per commit, therefore never show their own build with a
 working sign-in. Turn them off or treat them as unusable.
 
+### Show an app as a draft
+
+An app in `apps.json` is published and listed. To have an app reviewed
+before people find it on the overview, set `listing` in its entry in
+`apps.json` and build again:
+
+- `"draft"` leaves it off the overview and out of `apps.jsonld`. Its page,
+  `https://<host>/apps/<id>/`, is still built: send that address to the
+  people who review it. `build-site` prints it. An old link to `/#<id>`
+  stays on the overview, so send that address also to people who had the
+  app's old link.
+- `"draft-listed"` keeps it on the overview, marked as a draft.
+- `"published"`, or no `listing`, lists it as usual.
+
+A draft's page shows the mark too and asks search engines not to index
+it, and its `app.jsonld` says it is a draft. The app itself does not change:
+it opens at `https://<host>/<id>/` with the same identity, and people can
+sign in. A draft is not private: anyone with the address can open it, its
+page and its files. Keep an app that nobody else may see, both its folder
+`apps/<id>/` and its entry in `apps.json`, on a branch that is never
+deployed: `pnpm run check` reports a folder without an entry.
+
 ### Where screenshots and the app's page appear
 
 - **The app's page**, `https://<host>/apps/<id>/`, is the address to share.
@@ -93,7 +116,9 @@ working sign-in. Turn them off or treat them as unusable.
   language. The page lies outside the app's path, so an installed app never
   takes it over, and the app's launch address and identity stay
   `https://<host>/<id>/`. An old link to `/#<id>` on the overview leads to
-  the page.
+  the page of a listed app.
+- **The overview**, `https://<host>/`, gives a link preview the catalog's
+  name and description in its first language, without an image.
 - **Chrome** shows a larger install dialog with the description and
   screenshots once the manifest has at least one screenshot for the device:
   on Android from Chrome 94 the ones that are not `wide`, on the desktop from
@@ -112,7 +137,12 @@ working sign-in. Turn them off or treat them as unusable.
   `contentUrl`, `width`, `height`, `encodingFormat` and a `caption` per
   language. `inLanguage` lists the languages the app is shown in; `name`,
   `description` and `caption` may hold translations beyond them, for a
-  listing in that language.
+  listing in that language. A draft's card has
+  `"creativeWorkStatus": "Draft"`; an app with `"listing": "draft"` has
+  no card. The overview and each app's page carry the same description in
+  their HTML, so search engines read it too, also on GitHub Pages; on
+  Netlify and Cloudflare Pages, a `Link` header on each page names its
+  JSON-LD document.
 
 ## 3. What the host must provide
 
@@ -267,7 +297,9 @@ for a published deploy, so keep the order rather than skipping a step.
 Pages serves `<id>/callback.html` at `/<id>/callback` and reads the generated
 `_redirects` and `_headers`. Without the top-level `404.html` it would serve
 the overview for every unknown path. It reads at most 100 rules from
-`_headers`; `build-site` writes two for the site and up to six per app.
+`_headers`; `build-site` writes up to nine shared by all apps, with `:app`
+for the app's path, and two per app, so about 45 apps fit, and it warns
+when the file has more. Rules of your own count too.
 
 When Pages builds the repository, set in the project's build settings: build
 command `pnpm run build-site`, build output directory `site-dist`. For the fixed preview address, set the variable

@@ -7,7 +7,9 @@
 // client.json, did.json) and the list of its files (build.json), and at the
 // root the site catalog (apps.jsonld) and _headers. Without apps it publishes
 // the overview with its empty state, so a host can serve the site before the
-// first app. apps/<id>/dist keeps the app's local build.
+// first app. A draft (`listing` in apps.json) is built and published like any
+// app, with its page; only a `draft` stays off the overview and the catalog.
+// apps/<id>/dist keeps the app's local build.
 // Usage: pnpm run build-site [--profile production|preview]
 //        (or SEMPODS_SITE_PROFILE=<profile> in the host's environment)
 import {
@@ -21,7 +23,7 @@ import {
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { SITE_PROFILES, siteIdentity } from './lib/apps.mjs';
+import { listed, SITE_PROFILES, siteIdentity } from './lib/apps.mjs';
 import { publishContract } from './lib/data-contract.mjs';
 import { describedApps, screenshotProblems } from './lib/describe.mjs';
 import { PROFILE_MODES, staleGenerated } from './lib/generate.mjs';
@@ -41,11 +43,14 @@ import {
   APP_DESCRIPTION,
   appDescription,
   appIri,
+  appPage,
   BUILD_LIST,
   buildList,
   CLIENT_DOCUMENT,
   clientDocument,
+  collectionPage,
   headersFile,
+  headersProblem,
   identifierProblems,
   SITE_CATALOG,
   siteCatalog,
@@ -149,6 +154,8 @@ function overviewEntry(app, description, outDir) {
     // A link preview loads the largest icon from the published address.
     ...(description.image ? { image: description.image } : {}),
     ...(screenshots ? { screenshots } : {}),
+    ...(description.creativeWorkStatus === 'Draft' ? { draft: true } : {}),
+    data: appPage(description),
   };
 }
 
@@ -240,7 +247,7 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
     if (problems.length > 0) throw new Error(problems.join('; '));
     writeJson(join(appOut, APP_DESCRIPTION), description);
     writeJson(join(appOut, CLIENT_DOCUMENT), client);
-    descriptions.push(description);
+    if (listed(app)) descriptions.push(description);
     copyLicences([appDir, root], appOut, app.id);
     if (app.about.publishDataContract) publishContract(appDir, appOut);
 
@@ -267,30 +274,42 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
     for (const pattern of app.resources ?? [])
       rewrites.push(`${app.path}${pattern} ${app.path}index.html 200`);
 
-    entries.push(overviewEntry(app, description, appOut));
+    entries.push({ ...overviewEntry(app, description, appOut), listed: listed(app) });
     // Last, so it lists every file the app publishes.
     writeJson(join(appOut, BUILD_LIST), buildList(appOut, app));
   }
 
-  writeJson(join(out, SITE_CATALOG), siteCatalog(origin, descriptions, catalog));
-  writeFileSync(join(out, '_headers'), headersFile(apps));
+  const siteDocument = siteCatalog(origin, descriptions, catalog);
+  writeJson(join(out, SITE_CATALOG), siteDocument);
+  const headers = headersFile(apps);
+  writeFileSync(join(out, '_headers'), headers);
+  const tooMany = headersProblem(headers);
+  if (tooMany) warnings.push(tooMany);
 
   const customIcon = join(root, 'favicon.svg');
   const iconOut = join(out, 'favicon.svg');
   if (existsSync(customIcon)) copyFileSync(customIcon, iconOut);
   else writeFileSync(iconOut, catalogIcon(catalog?.theme));
 
-  writeFileSync(join(out, 'index.html'), renderOverview(entries, catalog));
+  const shown = entries.filter((entry) => entry.listed);
+  writeFileSync(
+    join(out, 'index.html'),
+    renderOverview(shown, catalog, collectionPage(siteDocument)),
+  );
   // Each app's page in the catalog, the address to share: outside every
-  // app's path, so no app's service worker or scope reaches it.
+  // app's path, so no app's service worker or scope reaches it. A page
+  // offers the languages the overview would have with its app listed, so an
+  // unlisted draft looks as it will once published: the catalog's languages,
+  // or without a catalog those of the apps.
   for (const entry of entries) {
     const dir = join(out, ...detailPath(entry).split('/').filter(Boolean));
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'index.html'), renderAppPage(entry, entries, catalog));
+    const site = entry.listed ? shown : [...shown, entry];
+    writeFileSync(join(dir, 'index.html'), renderAppPage(entry, site, catalog));
   }
   // Hosts serve it for unknown paths; without it, Cloudflare Pages would serve
   // the overview for every unknown path.
-  writeFileSync(join(out, '404.html'), renderNotFound(entries, catalog));
+  writeFileSync(join(out, '404.html'), renderNotFound(shown, catalog));
   // Netlify and Cloudflare Pages read it at the site root; a placeholder
   // matches one segment, and a published file at the address wins.
   if (rewrites.length > 0)
@@ -312,7 +331,16 @@ function main() {
   const { apps, site, warnings, rewrites } = buildSite(root, { profile });
   for (const warning of warnings) console.warn(`build-site: ${warning}`);
   console.log(`\nBuilt ${SITE_DIR}/ for ${site[profile]} (${profile}):`);
-  for (const app of apps) console.log(`  ${site[profile]}${app.path}`);
+  for (const app of apps)
+    console.log(
+      `  ${site[profile]}${app.path}${
+        app.listing === 'draft'
+          ? ` (draft, off the overview; review it at ${site[profile]}${detailPath(app)})`
+          : app.listing === 'draft-listed'
+            ? ' (draft, listed)'
+            : ''
+      }`,
+    );
   if (apps.length === 0)
     console.log(`  ${site[profile]}/ shows that apps will appear soon; there are no apps yet.`);
   if (rewrites.length > 0)
