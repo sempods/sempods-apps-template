@@ -91,6 +91,24 @@ describe('theme roles of one app', () => {
       });
   });
 
+  it('reads no role from a comment', () => {
+    // A commented-out earlier value before the active one, in either form.
+    for (const old of ['--primary: #ff0000;', '--primary: light-dark(#ff0000, #00ff00);']) {
+      app(`/* ${old} */\n  ${COMPLETE}`);
+      assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), []);
+      assert.equal(manifestColours(dir).theme, '#1957ed');
+      assert.equal(iconColours(readFileSync(join(dir, 'src', 'themes', 'spark.css'), 'utf8')).light.background, '#1957ed');
+    }
+    // A role that only a comment names is missing.
+    app(`${COMPLETE.replace(/--primary: [^;]*;/, '/* --primary: #1957ed; */')}`);
+    assert.deepEqual(themeProblems(dir), [
+      `apps/spark/src/themes/spark.css sets no --primary; add it as ${FORM}`,
+    ]);
+    // A value with a comment inside it is named without the comment.
+    app(COMPLETE.replace('--primary: light-dark(#1957ed, #1957ed)', '--primary: /* blue */ oklch(0.5 0.2 260)'));
+    assert.match(themeProblems(dir).join(), /sets --primary to oklch\(0\.5 0\.2 260\);/);
+  });
+
   it('names the theme file and a missing role', () => {
     app(COMPLETE.replace(/--foreground:[^;]*;/, ''));
     assert.deepEqual(themeProblems(dir), [

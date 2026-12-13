@@ -549,7 +549,8 @@ Never edit anything under `node_modules`.
   (only an app on its [own design system](#own-design-system) maps them) or
   give components colour values of their own. After any change to the theme
   or the variants, run `pnpm run check:theme <id>`; fix the roles it names
-  and run it again until it passes.
+  and run it again until it passes. It skips an app on its own design
+  system, which checks the contrast as that section says.
 - Keep the skeleton's `build.cssTarget: 'esnext'` in `vite.config.ts`: native
   `light-dark()` lets an app appearance choice override the device preference.
 - The generated HTML and PWA manifest take their initial colours from the

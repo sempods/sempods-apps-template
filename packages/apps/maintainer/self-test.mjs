@@ -312,13 +312,138 @@ function themeCheck(repo) {
   console.log('✓ theme check in light and dark, and a failing control');
 }
 
+// The native frame of a --ui none app with a synthetic creation: the
+// new-note form with two destinations, one with a long name, and a bare
+// dialog. Its build reuses the example page's HTML and Vite configuration.
+const FRAME_PAGE = {
+  'main.tsx': `import '../src/index.css';
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createBrowserRuntime } from '@sempods/app-sdk';
+import { SempodsProvider } from '@sempods/app-sdk/react';
+import { Dialog } from '../src/Dialog.tsx';
+import { NewNote } from '../src/NewNote.tsx';
+import { runtimeOptions } from '../src/sempods.generated.ts';
+
+const runtime = createBrowserRuntime(runtimeOptions);
+const pod = 'https://pod.example/';
+const source = (name: string) => ({ iri: pod + name + '/', text: name, label: name, writable: true, tint: 0, connectionId: 'c', podUrl: pod });
+const sources = [source('home'), source('organisation-wide-product-planning-and-documentation')];
+const requests: string[] = [];
+Object.assign(window, { frameCheck: { requests } });
+function Bare() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Open bare</button>
+      <Dialog title="Bare" open={open} onRequestClose={() => { requests.push('close'); setOpen(false); }}>
+        <p>Content</p>
+      </Dialog>
+    </>
+  );
+}
+createRoot(document.getElementById('root')!).render(
+  <SempodsProvider runtime={runtime} language="en">
+    <main className="grid gap-4 p-4"><NewNote podUrl={pod} sources={sources as never} /><Bare /></main>
+  </SempodsProvider>,
+);
+`,
+  'sdk.ts': `export * from 'sempods-sdk-react';
+const idle = { outcome: null, checked: false, current: undefined, unreadable: false, onCheck: async () => false, onAcknowledge: () => {} };
+export const useCreation = () => ({ draft: { name: '', text: null }, canCreate: true, canEdit: true, busy: false, change: () => {}, create: async () => ({ kind: 'created' }), notice: idle });
+export const useDraftGuard = () => {};
+export const UpdateNotice = () => null;
+`,
+};
+
+/**
+ * Drives the native frame in Chromium at 375px: a long destination stays
+ * inside the dialog with its full name shown, and the focus returns to the
+ * control that opened a dialog when Escape empties it, after a creation and
+ * after a press on the backdrop, which asks to close; a press on the
+ * dialog's own padding does not.
+ */
+async function frameCheck(repo, app) {
+  const dir = join(app, 'frame-check');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'index.html'), EXAMPLES_PAGE['index.html']);
+  writeFileSync(join(dir, 'vite.config.ts'), EXAMPLES_PAGE['vite.config.ts']);
+  for (const [file, source] of Object.entries(FRAME_PAGE))
+    writeFileSync(join(dir, file), source);
+  run('pnpm', ['exec', 'vite', 'build', '--config', 'frame-check/vite.config.ts'], app);
+  const { chromium } = createRequire(
+    realpathSync(join(repo, 'node_modules/@sempods/apps/package.json')),
+  )('playwright');
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+    const dist = join(dir, 'dist');
+    const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+    await context.route('**/*', async (route) => {
+      const file = join(dist, new URL(route.request().url()).pathname);
+      if (!existsSync(file)) return route.abort();
+      await route.fulfill({ body: readFileSync(file), contentType: mime[extname(file)] });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto('http://localhost/frame-check/index.html');
+    const opener = page.getByRole('button', { name: 'New note' });
+    const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+    const dialog = page.getByRole('dialog', { name: 'New note' });
+    const fits = () =>
+      dialog.evaluate((element) => {
+        const heading = element.querySelector('h2').getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        return element.scrollWidth <= element.clientWidth && heading.left >= box.left;
+      });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    const long = 'organisation-wide-product-planning-and-documentation';
+    await dialog.getByRole('combobox', { name: 'Save in' }).selectOption({ label: long });
+    if (!(await fits()))
+      throw new Error('a long destination widens the new-note dialog at 375px');
+    if (!(await dialog.locator('span', { hasText: long }).isVisible()))
+      throw new Error('the new-note dialog does not show the full destination');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    if ((await focused()) !== 'New note')
+      throw new Error(`Escape on an empty new note leaves the focus on ${await focused()}`);
+    await page.keyboard.press('Enter');
+    await dialog.getByRole('textbox', { name: 'Title' }).fill('Milk');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    if ((await focused()) !== 'New note')
+      throw new Error(`a created note leaves the focus on ${await focused()}`);
+    const bare = page.getByRole('dialog', { name: 'Bare' });
+    await page.getByRole('button', { name: 'Open bare' }).click();
+    const box = await bare.boundingBox();
+    await page.mouse.click(box.x + 3, box.y + 3);
+    if (!(await bare.isVisible()))
+      throw new Error("a press on the dialog's padding closed it");
+    await page.mouse.click(box.x + box.width / 2, Math.max(1, box.y - 10));
+    await bare.waitFor({ state: 'hidden' });
+    if ((await focused()) !== 'Open bare')
+      throw new Error(`a press on the backdrop leaves the focus on ${await focused()}`);
+    const requests = await page.evaluate(() => window.frameCheck.requests);
+    if (requests.length !== 1)
+      throw new Error(`the bare dialog was asked to close ${requests.length} times`);
+    if (errors.length) throw new Error(errors.join('; '));
+  } finally {
+    await browser.close();
+  }
+}
+
 /**
  * An app on its own design system: a light-only theme in single hex values
  * in the repository's themes/, and new-app --ui none. It passes check and
- * installs, lints, builds and tests on its own; then it goes again, so the
+ * installs, lints, builds and tests on its own, and its native frame keeps
+ * long names inside and the focus in place; then it goes again, so the
  * later steps see one app.
  */
-function ownDesignSystemCheck(repo) {
+async function ownDesignSystemCheck(repo) {
   const id = 'own-design';
   const app = join(repo, 'apps', id);
   const themes = join(repo, 'themes');
@@ -343,13 +468,16 @@ function ownDesignSystemCheck(repo) {
       .join('');
     if (!styles.includes('--sempods-accent') || styles.includes('--action-secondary'))
       throw new Error('the app maps the SDK tokens itself, without the kit\'s styles');
+    await frameCheck(repo, app);
   } finally {
     rmSync(app, { recursive: true, force: true });
     rmSync(themes, { recursive: true, force: true });
     writeFileSync(join(repo, 'apps.json'), manifest);
     run('pnpm', [...INSTALL], repo);
   }
-  console.log('✓ new-app --ui none from a light-only repository theme checks and builds, also on its own');
+  console.log(
+    "✓ new-app --ui none from a light-only repository theme checks and builds, also on its own; its native dialogs keep long names inside and return the focus",
+  );
 }
 
 const OWNER_SVG =
@@ -1682,7 +1810,7 @@ try {
   standaloneCheck(repo);
   writeFileSync(appSource, overviewSource);
   themeCheck(repo);
-  ownDesignSystemCheck(repo);
+  await ownDesignSystemCheck(repo);
   ownerIcon(repo);
   pnpmRun(repo, 'regenerate');
   console.log('✓ installed package creates and checks an app');

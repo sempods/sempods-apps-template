@@ -82,6 +82,10 @@ export function repositoryThemeProblems(root, name) {
 
 const HEX = '#[0-9a-f]{6}';
 
+// A theme's CSS as the browser reads it: a comment, such as a commented-out
+// earlier value, sets nothing. A space keeps the tokens around it apart.
+const withoutComments = (css) => css.replace(/\/\*[^]*?\*\//g, ' ');
+
 /**
  * A custom property's light and dark colour, from
  * `--name: light-dark(#light, #dark)`, or from a single `--name: #hex`, the
@@ -89,7 +93,7 @@ const HEX = '#[0-9a-f]{6}';
  * it in another form.
  */
 export function tokenColours(css, property) {
-  const match = css.match(
+  const match = withoutComments(css).match(
     new RegExp(
       `(?:^|[\\s;{])--${property}:\\s*(?:light-dark\\((${HEX}),\\s*(${HEX})\\)|(${HEX})(?=\\s*(?:[;}]|$)))`,
       'i',
@@ -164,7 +168,7 @@ const CONTRACT_FORM =
 
 /** The value a theme gives a custom property, or undefined. */
 function declaredValue(css, property) {
-  return css
+  return withoutComments(css)
     .match(new RegExp(`(?:^|[\\s;{])--${property}:\\s*([^;}]*)`, 'i'))?.[1]
     .trim();
 }
@@ -181,7 +185,7 @@ export function usesKitStyles(appDir) {
   if (css === undefined) return false;
   // An @import in either quote style or url(), outside comments.
   return /@import\s+(?:url\(\s*)?(["']?)@sempods\/app-ui\/styles\.css\1/.test(
-    css.replace(/\/\*[^]*?\*\//g, ''),
+    withoutComments(css),
   );
 }
 

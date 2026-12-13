@@ -6,7 +6,8 @@ says when.
 
 ## Check the theme's contrast
 
-Run `pnpm run check:theme <id>` first. It builds the app, loads its
+For an app on the UI kit's stylesheet, run `pnpm run check:theme <id>`
+first. It builds the app, loads its
 stylesheet in a browser and checks every role pair of the UI kit's theme
 contract in light and dark mode, in every action variant, the ones the page
 does not use too. Each failure names the variant, state, roles, colours and
@@ -16,7 +17,10 @@ the theme excludes is reported as not sampled, not as passing. The first run
 on a machine may ask for `pnpm run check:theme --install-browser`.
 
 The command checks the palette roles only. Classes on single controls,
-images, opacity and interaction states need the screenshots below.
+images, opacity and interaction states need the screenshots below. An app on
+its own design system (`--ui none`) does not import the kit's stylesheet, so
+the command skips it: check its contrast with the design system's own means
+and on the screenshots.
 
 ## Look at the real states
 
@@ -55,7 +59,7 @@ you saw and which still need a browser or a real Pod.
 - The app's icon and name are present in the header and on the sign-in
   gate, also after signing out, when the gate lists the remembered Pod.
 - Text and controls keep their contrast in both modes; colours come from the
-  app's theme roles, and `check:theme` passes.
+  app's theme roles, and `check:theme` passes for an app on the kit.
 - A bar fixed at the bottom is not covered and leaves room for the content
   above it; a `ScreenDialog` adds no safe-area inset of the app's own.
 - An item or action screen (`ScreenDialog`) fills the phone's screen and

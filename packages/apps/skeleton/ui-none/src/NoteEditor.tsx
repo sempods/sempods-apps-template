@@ -66,8 +66,8 @@ export function NoteDialog({
           labels={{ name: texts.name, text: texts.text }}
         >
           {(draft, change) => (
-            <div className="grid gap-4">
-              <label className="grid gap-1.5">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+              <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
                 {texts.name}
                 <input
                   className="app-field"
@@ -79,7 +79,7 @@ export function NoteDialog({
                   required
                 />
               </label>
-              <label className="grid gap-1.5">
+              <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
                 {texts.text}
                 <textarea
                   className="app-field min-h-40"

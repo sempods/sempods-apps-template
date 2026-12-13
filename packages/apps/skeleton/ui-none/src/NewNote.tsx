@@ -121,7 +121,7 @@ function NewNoteDialog({
       onRequestClose={() => close(Boolean(title) || captured)}
     >
       <form
-        className="grid gap-4"
+        className="grid grid-cols-[minmax(0,1fr)] gap-4"
         onSubmit={async (event) => {
           event.preventDefault();
           if (!canSubmit) return;
@@ -131,7 +131,7 @@ function NewNoteDialog({
           else if (result.kind !== 'not-sent') setTyped(null);
         }}
       >
-        <label className="grid gap-1.5">
+        <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
           {t.title}
           <input
             className="app-field"
@@ -142,12 +142,13 @@ function NewNoteDialog({
           />
         </label>
         {writable.length > 1 || (!destination && writable.length > 0) ? (
-          <label className="grid gap-1.5">
+          <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
             {t.saveIn}
             {/* The destination control: the design system's select can show
-                each source's label and tint (source.tint). */}
+                each source's label and tint (source.tint). It keeps to the
+                dialog's width; the full name wraps below it. */}
             <select
-              className="app-field"
+              className="app-field w-full min-w-0 truncate"
               value={destination?.iri ?? ''}
               disabled={captured}
               onChange={(event) => {
@@ -165,6 +166,11 @@ function NewNoteDialog({
                 </option>
               ))}
             </select>
+            {destination && (
+              <span aria-hidden="true" className="text-sm wrap-anywhere text-(--sempods-muted)">
+                {destination.text}
+              </span>
+            )}
           </label>
         ) : (
           showSource &&
