@@ -27,6 +27,7 @@ import {
   repositoryThemeProblems,
   themeProblems,
   tokenColours,
+  usesKitStyles,
 } from '../scripts/lib/themes.mjs';
 import { tempRepository } from './fixture.mjs';
 
@@ -124,6 +125,28 @@ describe('theme roles of one app', () => {
       themeProblems(dir, MONOGRAM_ROLES).join(),
       /sets no --primary-foreground/,
     );
+  });
+
+  it("recognizes the kit's stylesheet in any import form", () => {
+    app(COMPLETE);
+    const css = (source) => {
+      writeFileSync(join(dir, 'src', 'index.css'), source);
+      return usesKitStyles(dir);
+    };
+    for (const line of [
+      "@import '@sempods/app-ui/styles.css';",
+      '@import "@sempods/app-ui/styles.css";',
+      '@import url("@sempods/app-ui/styles.css");',
+      "@import url( '@sempods/app-ui/styles.css' ) layer(sempods);",
+      '@import url(@sempods/app-ui/styles.css);',
+    ])
+      assert.equal(css(`@import 'tailwindcss';\n${line}\n`), true, line);
+    for (const source of [
+      "@import 'tailwindcss';\n",
+      "/* @import '@sempods/app-ui/styles.css'; */\n@import 'tailwindcss';\n",
+      "@import '@sempods/app-ui/styles.css\";\n",
+    ])
+      assert.equal(css(source), false, source);
   });
 
   it('keeps the plain colours without a theme file', () => {

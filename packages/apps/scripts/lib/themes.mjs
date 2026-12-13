@@ -178,7 +178,11 @@ export function usesKitStyles(appDir) {
   const css = ifPresent(() =>
     readFileSync(join(appDir, 'src', 'index.css'), 'utf8'),
   );
-  return css?.includes(`'${UI_KIT}/styles.css'`) ?? false;
+  if (css === undefined) return false;
+  // An @import in either quote style or url(), outside comments.
+  return /@import\s+(?:url\(\s*)?(["']?)@sempods\/app-ui\/styles\.css\1/.test(
+    css.replace(/\/\*[^]*?\*\//g, ''),
+  );
 }
 
 /** Whether an app follows the UI kit's theme contract: it declares the kit. */
