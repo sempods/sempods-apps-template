@@ -3,7 +3,7 @@
 // from apps.json and app.json; its vite.config.ts stays the app's own. Runs in
 // Node, inside Vite; nothing here reaches the browser bundle.
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { escapeHtml } from '../scripts/lib/html.mjs';
 
@@ -11,7 +11,9 @@ const TOUCH_ICON = 'apple-touch-icon.png';
 
 // Set by build-site for a preview origin that apps.json does not record: a
 // file with the app's runtime configuration for that origin, built in place
-// of its src/sempods.generated.ts.
+// of its src/sempods.generated.ts. The plugin confirms it took part with an
+// empty file beside it, `<file>.plugin`, also for an app that never imports
+// the generated configuration, such as a reader without sign-in.
 const RUNTIME_SOURCE = 'SEMPODS_RUNTIME_SOURCE';
 const GENERATED_RUNTIME = join('src', 'sempods.generated.ts');
 
@@ -78,6 +80,7 @@ export function sempodsPage({
       runtime = source
         ? { generated: resolve(config.root, GENERATED_RUNTIME), source }
         : undefined;
+      if (runtime) writeFileSync(`${source}.plugin`, '');
     },
     load(id) {
       if (!runtime || resolve(id.split('?')[0]) !== runtime.generated)

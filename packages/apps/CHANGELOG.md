@@ -187,14 +187,18 @@ as `did:web:<host>:<id>` with the callback, `did.json` and `client.json` at
 that address, and `app.jsonld`, `apps.jsonld`, the overview and the app
 pages name it; no file of the repository changes. The page plugin of
 `@sempods/apps/vite` builds the app's runtime configuration for that origin
-from a temporary file, and `build-site` stops when a bundle lacks that
-identity. It refuses an origin with a path or port, one the SDK does not
-accept, the published origin and `--profile production`. Every preview
-build's `_headers` now asks search engines not to index the site with
+from a temporary file. `build-site` stops when the plugin did not take part
+or a bundle names another identity; a reader without sign-in that never
+imports the generated configuration builds as well. It refuses an origin
+with a path or port, one the SDK does not accept, the published origin and
+the production profile. Every preview build's
+`_headers` now asks search engines not to index the site with
 `X-Robots-Tag: noindex`. The publish guide adds a recipe for previews per
 pull request, with Cloudflare Pages branch aliases `pr-<n>` from GitHub
 Actions as its example, led by the warning that each such preview of
-unreviewed code becomes a trusted client of the Pod (#211).
+unreviewed code becomes a trusted client of the Pod. Its workflow replaces
+a closed pull request's preview with a page without any app, and the guide
+says how to withdraw what the preview was granted (#211).
 
 ### Upgrade notes
 

@@ -1448,7 +1448,31 @@ function previewOriginCheck(repo) {
     throw new Error('the preview app.jsonld names another address');
   if (!readFileSync(join(repo, 'site-dist', '_headers'), 'utf8').includes('  X-Robots-Tag: noindex\n'))
     throw new Error('the preview _headers let search engines index it');
-  console.log('✓ preview build for an origin of its own');
+  // A reader without sign-in needs no identity, so it need not import the
+  // generated configuration: such a preview builds too, and names none.
+  const main = join(repo, 'apps', FIXTURE, 'src', 'main.tsx');
+  const own = readFileSync(main, 'utf8');
+  const anonymous = own
+    .replace(/^import \{ runtimeOptions \} from '\.\/sempods\.generated\.ts';\n/m, '')
+    .replace('createBrowserRuntime({ ...runtimeOptions, ', 'createBrowserRuntime({ ');
+  if (anonymous.includes('runtimeOptions'))
+    throw new Error('the reader of the article check no longer spreads runtimeOptions as expected');
+  writeFileSync(main, anonymous);
+  try {
+    pnpmRun(repo, 'build-site', '--preview-origin', origin);
+  } finally {
+    writeFileSync(main, own);
+  }
+  const reader = readdirSync(join(app, 'assets'))
+    .filter((file) => file.endsWith('.js'))
+    .map((file) => readFileSync(join(app, 'assets', file), 'utf8'))
+    .join('\n');
+  // The SDK's own code mentions did:web; the app's identity is absent.
+  if (new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`).test(reader))
+    throw new Error('the anonymous reader bundle names an identity of the app');
+  if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
+    throw new Error('the anonymous reader preview did.json names another identity');
+  console.log('✓ preview build for an origin of its own, also of a reader without sign-in');
 }
 
 /** Customizes the repository, then migrates it to a later starter. */

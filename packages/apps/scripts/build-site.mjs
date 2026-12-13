@@ -75,7 +75,8 @@ import { textCompleteness } from './lib/texts.mjs';
 export const SITE_DIR = 'site-dist';
 
 // The page plugin of @sempods/apps/vite builds the app with the runtime
-// configuration in this file instead of its src/sempods.generated.ts.
+// configuration in this file instead of its src/sempods.generated.ts, and
+// confirms that with an empty `<file>.plugin`.
 const RUNTIME_SOURCE = 'SEMPODS_RUNTIME_SOURCE';
 
 /**
@@ -97,14 +98,16 @@ function appBuild(appDir, mode, outDir, { runtime } = {}) {
   return pnpm(args, { cwd: appDir, env }).status === 0;
 }
 
-/** Whether a script the build wrote below `dir` contains `text`. */
-const scriptsContain = (dir, text) =>
-  readdirSync(dir, { recursive: true, withFileTypes: true }).some(
-    (entry) =>
-      entry.isFile() &&
-      /\.m?js$/.test(entry.name) &&
-      readFileSync(join(entry.parentPath, entry.name), 'utf8').includes(text),
-  );
+/** The did:web identities of `app` in the scripts the build wrote below `dir`. */
+function scriptIdentities(dir, app) {
+  const identity = new RegExp(`did:web:[a-z0-9.-]+:${app.id}(?![a-z0-9-])`, 'g');
+  const found = new Set();
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true }))
+    if (entry.isFile() && /\.m?js$/.test(entry.name))
+      for (const [match] of readFileSync(join(entry.parentPath, entry.name), 'utf8').matchAll(identity))
+        found.add(match);
+  return [...found];
+}
 
 /**
  * Why `previewOrigin` cannot be built with `profile`, otherwise undefined.
@@ -264,6 +267,7 @@ export function buildSite(
   try {
     return {
       site,
+      profile,
       ...publishSite(root, { apps, catalog, profile, origin, build, runtimes, recorded: site }),
     };
   } finally {
@@ -294,10 +298,23 @@ function publishSite(
     if (!build(appDir, PROFILE_MODES[profile], appOut, { runtime }))
       throw new Error(`apps/${app.id}: the build failed.`);
     // Only the page plugin puts the preview origin's identity into the app.
-    if (runtime && !scriptsContain(appOut, clientId))
-      throw new Error(
-        `apps/${app.id}: the build does not sign in as ${clientId}. Its vite.config.ts must keep pageTitle from vite.sempods.generated.ts among its plugins.`,
-      );
+    // An app that never imports its generated configuration, such as a
+    // reader without sign-in, has no identity in its scripts; any it has
+    // must be one the substituted configuration names.
+    if (runtime) {
+      if (!existsSync(`${runtime}.plugin`))
+        throw new Error(
+          `apps/${app.id}: the build did not take the runtime configuration for ${origin}. Its vite.config.ts must keep pageTitle from vite.sempods.generated.ts among its plugins.`,
+        );
+      const expected = [clientId];
+      if (recorded?.production)
+        expected.push(siteIdentity(recorded.production, app).clientId);
+      const other = scriptIdentities(appOut, app).find((id) => !expected.includes(id));
+      if (other)
+        throw new Error(
+          `apps/${app.id}: the build signs in as ${other}, not as ${clientId}. Its vite.config.ts must keep pageTitle from vite.sempods.generated.ts among its plugins.`,
+        );
+    }
     const index = join(appOut, 'index.html');
     const html = ifPresent(() => readFileSync(index, 'utf8'));
     if (html === undefined)
@@ -426,19 +443,17 @@ function main() {
     },
   });
   const root = repositoryRoot();
-  // An empty variable counts as unset, so a CI workflow can set it only for
-  // pull requests.
+  // An empty SEMPODS_PREVIEW_ORIGIN counts as unset, so a CI workflow can
+  // set it only for pull requests. An empty profile stays an error: it must
+  // not turn into a production build.
   const previewOrigin =
     values['preview-origin'] ?? (process.env.SEMPODS_PREVIEW_ORIGIN || undefined);
-  const profile =
-    values.profile ?? (process.env.SEMPODS_SITE_PROFILE || undefined);
-  const { apps, origin, warnings, rewrites } = buildSite(root, {
+  const { apps, origin, profile, warnings, rewrites } = buildSite(root, {
     previewOrigin,
-    ...(profile ? { profile } : {}),
+    profile: values.profile ?? process.env.SEMPODS_SITE_PROFILE,
   });
-  const built = profile ?? (previewOrigin ? 'preview' : 'production');
   for (const warning of warnings) console.warn(`build-site: ${warning}`);
-  console.log(`\nBuilt ${SITE_DIR}/ for ${origin} (${built}):`);
+  console.log(`\nBuilt ${SITE_DIR}/ for ${origin} (${profile}):`);
   for (const app of apps)
     console.log(
       `  ${origin}${app.path}${

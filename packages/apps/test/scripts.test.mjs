@@ -300,6 +300,9 @@ describe('generated configuration', () => {
       };
       process.env.SEMPODS_RUNTIME_SOURCE = source;
       const page = plugin();
+      // It confirms it took part, before any module loads.
+      assert.equal(existsSync(`${source}.plugin`), true);
+      rmSync(`${source}.plugin`);
       assert.equal(page.load(generated), 'export const preview = 1;\n');
       assert.equal(page.load(`${generated}?import`), 'export const preview = 1;\n');
       // Every other module, and the generated file of another root, load as
@@ -309,6 +312,7 @@ describe('generated configuration', () => {
       // Without build-site's variable, the app's own file is built.
       delete process.env.SEMPODS_RUNTIME_SOURCE;
       assert.equal(plugin().load(generated), null);
+      assert.equal(existsSync(`${source}.plugin`), false);
     } finally {
       if (saved === undefined) delete process.env.SEMPODS_RUNTIME_SOURCE;
       else process.env.SEMPODS_RUNTIME_SOURCE = saved;

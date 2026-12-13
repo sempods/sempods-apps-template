@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
@@ -1127,16 +1128,18 @@ describe('build-site', () => {
           ),
         ].map((file) => [file, readFileSync(join(root, file), 'utf8')]),
       );
-    // Stands in for the page plugin: the bundle carries the runtime
-    // configuration build-site names, as Vite builds it.
+    // Stands in for the page plugin: it confirms it took part, and the
+    // bundle carries the runtime configuration build-site names, as Vite
+    // builds it, or `script` instead.
     let runtimes;
-    const previewBuild = (appDir, mode, outDir, options) => {
+    const previewBuild = (appDir, mode, outDir, options, script) => {
       build(appDir, mode, outDir);
       runtimes.push(options?.runtime);
+      if (options?.runtime) writeFileSync(`${options.runtime}.plugin`, '');
       mkdirSync(join(outDir, 'assets'), { recursive: true });
       writeFileSync(
         join(outDir, 'assets', 'index.js'),
-        options?.runtime ? readFileSync(options.runtime, 'utf8') : '',
+        script ?? (options?.runtime ? readFileSync(options.runtime, 'utf8') : ''),
       );
       return true;
     };
@@ -1259,14 +1262,80 @@ describe('build-site', () => {
       assert.deepEqual(tracked(), before);
     });
 
+    it('reads the variables on the command line; only an empty origin counts as unset', () => {
+      configureSite(root, {
+        production: 'https://apps.example.org',
+        preview: 'https://preview.apps.pages.dev',
+      });
+      const before = tracked();
+      const cli = (args, env = {}) => {
+        const variables = { ...process.env, ...env };
+        for (const name of ['SEMPODS_SITE_PROFILE', 'SEMPODS_PREVIEW_ORIGIN'])
+          if (!(name in env)) delete variables[name];
+        const result = spawnSync(
+          process.execPath,
+          [fileURLToPath(new URL('../scripts/build-site.mjs', import.meta.url)), ...args],
+          { cwd: root, env: variables, encoding: 'utf8' },
+        );
+        assert.equal(result.status, 1, result.stdout);
+        return result.stderr;
+      };
+      // An empty profile never falls back to production.
+      const unknown = /^build-site: The profile is one of production, preview\.$/m;
+      assert.match(cli(['--profile', ''], { SEMPODS_SITE_PROFILE: 'preview' }), unknown);
+      assert.match(cli([], { SEMPODS_SITE_PROFILE: '' }), unknown);
+      // An empty origin is unset: the profile alone decides.
+      assert.match(cli([], { SEMPODS_SITE_PROFILE: 'staging', SEMPODS_PREVIEW_ORIGIN: '' }), unknown);
+      // The origin from the environment, refused with production either way.
+      const production = /--preview-origin builds the preview profile, not production/;
+      assert.match(cli(['--profile', 'production'], { SEMPODS_PREVIEW_ORIGIN: PR }), production);
+      assert.match(
+        cli([], { SEMPODS_SITE_PROFILE: 'production', SEMPODS_PREVIEW_ORIGIN: PR }),
+        production,
+      );
+      assert.match(cli(['--preview-origin', 'http://pr-12.apps.pages.dev']), /must be an HTTPS origin/);
+      assert.equal(existsSync(join(root, 'site-dist')), false);
+      assert.deepEqual(tracked(), before);
+    });
+
     it('stops when the app does not build with the runtime configuration', () => {
       // An app whose vite.config.ts dropped the page plugin would sign in
       // with the identity apps.json records.
-      configureSite(root, { production: 'https://apps.example.org' });
+      configureSite(root, {
+        production: 'https://apps.example.org',
+        preview: 'https://preview.apps.pages.dev',
+      });
       assert.throws(
         () => buildSite(root, { previewOrigin: PR, build }),
-        /apps\/konsum: the build does not sign in as did:web:pr-12\.apps\.pages\.dev:konsum\. Its vite\.config\.ts must keep pageTitle/,
+        /apps\/konsum: the build did not take the runtime configuration for https:\/\/pr-12\.apps\.pages\.dev\. Its vite\.config\.ts must keep pageTitle/,
       );
+      // The plugin took part, but the bundle still has the recorded
+      // preview's identity, as from the app's own generated file.
+      const generated = (appDir) =>
+        readFileSync(join(appDir, 'src', 'sempods.generated.ts'), 'utf8');
+      assert.throws(
+        () =>
+          buildSite(root, {
+            previewOrigin: PR,
+            build: (appDir, mode, outDir, options) =>
+              previewBuild(appDir, mode, outDir, options, generated(appDir)),
+          }),
+        /apps\/konsum: the build signs in as did:web:preview\.apps\.pages\.dev:konsum, not as did:web:pr-12\.apps\.pages\.dev:konsum\./,
+      );
+    });
+
+    it('builds a reader that never imports its generated configuration', () => {
+      // A reader without sign-in (signIn: 'none' with a preset) needs no
+      // identity: its bundle names none, and the plugin still took part.
+      configureSite(root, { production: 'https://apps.example.org' });
+      buildSite(root, {
+        previewOrigin: PR,
+        build: (appDir, mode, outDir, options) =>
+          previewBuild(appDir, mode, outDir, options, 'console.log("reader");'),
+      });
+      assert.equal(read('konsum/assets/index.js'), 'console.log("reader");');
+      assert.equal(JSON.parse(read('konsum/did.json')).id, 'did:web:pr-12.apps.pages.dev:konsum');
+      assert.equal(JSON.parse(read('apps.jsonld'))['@id'], `${PR}/`);
     });
 
     it('marks only preview builds noindex', () => {

@@ -400,37 +400,47 @@ this order:
 > and wait for their decision before setting anything up.
 
 Some hosts give each pull request a stable address of its own, such as
-Cloudflare Pages' branch alias `https://pr-<n>.<project>.pages.dev` for a
-deploy to the branch `pr-<n>`. For one build, `build-site` makes that
-address the preview address without recording it in `apps.json`:
+Cloudflare Pages' branch alias `https://pr-<n>.<pages-host>` for a deploy
+to the branch `pr-<n>`, where `<pages-host>` is the address Pages assigned
+to the project. For one build, `build-site` makes that address the preview
+address without recording it in `apps.json`:
 
 ```sh
-pnpm run build-site --preview-origin https://pr-12.<project>.pages.dev
+pnpm run build-site --preview-origin https://pr-12.<pages-host>
 ```
 
 `SEMPODS_PREVIEW_ORIGIN=<origin>` in the build's environment does the same;
 empty, it counts as unset. The build uses the preview profile: each app
-signs in as `did:web:pr-12.<project>.pages.dev:<id>` with its callback at
-that address, and `did.json`, `client.json`, `app.jsonld`, `apps.jsonld`,
-the overview and the app pages name it. No file of the repository changes,
-and `_headers` asks search engines not to index the preview. The address
-must be an HTTPS origin without a path or port; the command refuses it with
+signs in as `did:web:pr-12.<pages-host>:<id>` with its callback at that
+address, and `did.json`, `client.json`, `app.jsonld`, `apps.jsonld`, the
+overview and the app pages name it. No file of the repository changes, and
+`_headers` asks search engines not to index the preview. The address must
+be an HTTPS origin without a path or port; the command refuses it with
 `--profile production`. Each pull request's preview is an identity of its
-own, so people sign in and grant access again for each one. A preview stays
-online, with the access granted to it, until its deployments are deleted on
-the host and the grants withdrawn in the Pod. Addresses that change with
-every deploy, such as one per commit, still have no working sign-in.
+own, so people sign in and grant access again for each one. Retire both
+parts when the pull request closes: the hosted preview, which stays online
+until the host serves something else at its address, and the access
+granted to it, which stays in the Pod until it is withdrawn there.
+Addresses that change with every deploy, such as one per commit, still have
+no working sign-in.
 
 With Cloudflare Pages, extend the [direct upload from GitHub
-Actions](#direct-upload-from-github-actions) once the owner has decided:
+Actions](#direct-upload-from-github-actions) once the owner has decided.
+`<pages-host>` is the project's address without `https://`, such as
+`journal.pages.dev`, or `journal-abc.pages.dev` when Cloudflare appended
+characters to a taken name; `<project>` stays the project name for
+`wrangler`.
 
-1. The Pod's operator allows the hosts `pr-<n>.<project>.pages.dev`, and
-   no other address of `pages.dev`.
+1. The Pod's operator allows the hosts `pr-<n>.<pages-host>`, and no other
+   address of `pages.dev`.
 2. Replace `.github/workflows/deploy.yml` with this version. A pull request
    from this repository deploys to the branch `pr-<n>`; pull requests from
    forks and from Dependabot get no preview: their code is not reviewed,
    and GitHub gives their runs no secrets. Never switch the trigger to
-   `pull_request_target`, which would give forks the secrets.
+   `pull_request_target`, which would give forks the secrets. When a pull
+   request closes, the `retire` job deploys a page without any app to its
+   branch: Pages keeps the latest deployment of each branch and cannot
+   delete it, so that page takes the preview's place.
 
    ```yaml
    name: Deploy
@@ -438,20 +448,22 @@ Actions](#direct-upload-from-github-actions) once the owner has decided:
      push:
        branches: [main, preview]
      pull_request:
+       types: [opened, synchronize, reopened, closed]
    permissions:
      contents: read
    concurrency:
      group: deploy-${{ github.event.pull_request.number || github.ref_name }}
+   env:
+     BRANCH: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
    jobs:
+     # Pull requests only when trusted people open them in this repository.
      deploy:
-       # Only pull requests that trusted people open in this repository.
        if: >-
          github.event_name == 'push' ||
-         (github.event.pull_request.head.repo.full_name == github.repository &&
+         (github.event.action != 'closed' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
          github.event.pull_request.user.login != 'dependabot[bot]')
        runs-on: ubuntu-latest
-       env:
-         BRANCH: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
        steps:
          - uses: actions/checkout@v7
            with:
@@ -466,18 +478,51 @@ Actions](#direct-upload-from-github-actions) once the owner has decided:
          - run: pnpm run build-site
            env:
              SEMPODS_SITE_PROFILE: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
-             SEMPODS_PREVIEW_ORIGIN: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.<project>.pages.dev', github.event.pull_request.number) || '' }}
+             SEMPODS_PREVIEW_ORIGIN: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.<pages-host>', github.event.pull_request.number) || '' }}
          - uses: cloudflare/wrangler-action@v4
            with:
              apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
              accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
              packageManager: pnpm
              command: pages deploy site-dist --project-name=<project> --branch=${{ env.BRANCH }}
+     retire:
+       if: >-
+         github.event.action == 'closed' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.user.login != 'dependabot[bot]'
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v7
+           with:
+             persist-credentials: false
+         - uses: pnpm/action-setup@v6
+         - uses: actions/setup-node@v7
+           with:
+             node-version-file: .node-version
+             cache: pnpm
+         - run: pnpm install --frozen-lockfile
+         # A page without script for every address of the preview.
+         - run: |
+             mkdir closed
+             printf '<!doctype html><title>Preview closed</title><p>This preview is closed.</p>\n' > closed/index.html
+             printf '/*\n  X-Robots-Tag: noindex\n' > closed/_headers
+         - uses: cloudflare/wrangler-action@v4
+           with:
+             apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+             accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+             packageManager: pnpm
+             command: pages deploy closed --project-name=<project> --branch=${{ env.BRANCH }}
    ```
 
-3. Open a pull request. Its run publishes
-   `https://pr-<n>.<project>.pages.dev`; check it as "Check the deployment"
-   describes, against a test context.
+3. Open a pull request. Its run publishes `https://pr-<n>.<pages-host>`;
+   check it as "Check the deployment" describes, against a test context.
+4. When it closes, check that `https://pr-<n>.<pages-host>/<id>/` shows
+   "This preview is closed." The branch's older deployments stay reachable
+   at their commit addresses and move to the closed page; delete them in
+   the Pages project's deployments if the owner wants them gone. The
+   access granted to the preview stays in the Pod: the people who granted
+   it, or the Pod's operator, withdraw it for
+   `did:web:pr-<n>.<pages-host>:<id>`.
 
 ### Cloudflare Workers and other hosts
 
