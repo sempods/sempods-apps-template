@@ -1947,6 +1947,12 @@ try {
   // Verify the executable pnpm selects, not just the installed package
   // version: the tooling's TypeScript 6 must not shadow the app's compiler.
   const app = join(repo, 'apps', FIXTURE);
+  // An owner may type import.meta.env strictly: every build of this app
+  // type-checks the generated configuration that way.
+  writeFileSync(
+    join(app, 'src', 'strict-env.d.ts'),
+    'interface ViteTypeOptions {\n  strictImportMetaEnv: unknown;\n}\n',
+  );
   const appSource = join(app, 'src/App.tsx');
   const overviewSource = readFileSync(appSource, 'utf8');
   writeFileSync(

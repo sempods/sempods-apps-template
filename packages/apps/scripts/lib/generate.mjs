@@ -181,7 +181,15 @@ function unconfigured(name: string): never {
 
 // pnpm run build-site --preview-origin: a preview at an address apps.json
 // does not record, such as one per pull request. build-site passes its
-// identity as build values; only this mode reads them.
+// identity as build values; only this mode reads them. Declared for apps
+// that type import.meta.env strictly (strictImportMetaEnv).
+declare global {
+  interface ImportMetaEnv {
+    readonly ${PREVIEW_ORIGIN_VALUES.clientId}?: string;
+    readonly ${PREVIEW_ORIGIN_VALUES.redirectUri}?: string;
+  }
+}
+
 function previewOrigin(): BrowserRuntimeOptions {
   const clientId: string | undefined = import.meta.env?.${PREVIEW_ORIGIN_VALUES.clientId};
   const redirectUri: string | undefined = import.meta.env?.${PREVIEW_ORIGIN_VALUES.redirectUri};
