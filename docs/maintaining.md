@@ -13,7 +13,8 @@ or change repository settings.
 
 - `packages/apps/`: the tooling package. `scripts/` holds the commands behind
   `sempods-apps <command>`, `api/` the exports apps import,
-  `skeleton/app/` the start of a new app,
+  `skeleton/app/` the start of a new app (`skeleton/ui-none/` its files
+  without the UI kit's components),
   `instructions/` and `skills/` what an owner's assistant follows, `starter/`
   the files of a new owner repository, `update-policy.json` the role of each
   starter file, `test/` the script tests and `maintainer/` the checks and

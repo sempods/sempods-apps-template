@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,6 +41,7 @@ import {
   manifestColours,
   PLAIN_COLOURS,
   themeCss,
+  THEME_ROLES,
   themeNames,
   tokenColours,
 } from '../scripts/lib/themes.mjs';
@@ -277,6 +279,55 @@ describe('generated configuration', () => {
     assert.equal(pwa.workbox.skipWaiting, false);
     assert.equal(pwa.workbox.clientsClaim, false);
   });
+  it('signs in at a preview origin only from the build values of its mode', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));
+    const source = generatedFiles(app, {
+      production: 'https://apps.example.org',
+      preview: 'https://preview.apps.pages.dev',
+    })['src/sempods.generated.ts'];
+    const values = {
+      VITE_SEMPODS_CLIENT_ID: 'did:web:pr-12.apps.pages.dev:demo',
+      VITE_SEMPODS_REDIRECT_URI: 'https://pr-12.apps.pages.dev/demo/callback',
+    };
+    // Vite writes import.meta.env into every module of the build.
+    let count = 0;
+    const built = (env) => {
+      const file = join(dir, `sempods.generated.${count++}.mts`);
+      writeFileSync(file, source.replaceAll('import.meta.env', `(${JSON.stringify(env)})`));
+      return import(pathToFileURL(file).href);
+    };
+    try {
+      const pr = await built({ MODE: 'sempods-preview-origin', ...values });
+      assert.equal(pr.profile, 'preview');
+      assert.deepEqual(pr.runtimeOptions.identity, {
+        kind: 'did-web',
+        clientId: 'did:web:pr-12.apps.pages.dev:demo',
+        redirectUri: 'https://pr-12.apps.pages.dev/demo/callback',
+      });
+      assert.equal(typeof pr.runtimeOptions.returnTo, 'function');
+      // Without them, the app does not start under another identity.
+      await assert.rejects(
+        built({ MODE: 'sempods-preview-origin' }),
+        /The build has no identity for the preview origin/,
+      );
+      await assert.rejects(
+        built({ MODE: 'sempods-preview-origin', VITE_SEMPODS_CLIENT_ID: values.VITE_SEMPODS_CLIENT_ID }),
+        /no identity for the preview origin/,
+      );
+      // Every other mode keeps its recorded profile, whatever the values.
+      for (const [MODE, profile] of [
+        ['sempods-preview', 'preview'],
+        ['sempods-production', 'production'],
+        ['development', 'local'],
+      ]) {
+        const other = await built({ MODE, ...values });
+        assert.equal(other.profile, profile);
+        assert.equal(other.runtimeOptions, other.profiles[profile]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('reads location only when the callback is used', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));
     try {
@@ -315,7 +366,10 @@ describe('generated configuration', () => {
     assert.equal(runtime.match(/development: 'loopback-http'/g).length, 1);
     const localOnly = generatedFiles(app)['src/sempods.generated.ts'];
     assert.match(localOnly, /^  local,\n\};$/m);
-    assert.doesNotMatch(localOnly, /did-web/);
+    // No recorded identity; only the preview origin's mode builds one, from
+    // the build's values.
+    assert.doesNotMatch(localOnly, /did:web:/);
+    assert.equal(localOnly.match(/kind: 'did-web'/g).length, 1);
   });
   it('selects the local profile outside a site build', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));
@@ -591,6 +645,11 @@ describe('repository and tooling', () => {
         recursive: true,
         filter: (src) => !src.includes('node_modules'),
       });
+      // Installed elsewhere, the tooling has its own dependencies.
+      symlinkSync(
+        join(templateRoot, 'packages', 'apps', 'node_modules'),
+        join(elsewhere, 'tooling', 'node_modules'),
+      );
       const moved = await import(
         pathToFileURL(join(elsewhere, 'tooling', 'scripts', 'new-app.mjs'))
           .href
@@ -735,6 +794,65 @@ describe('new-app', () => {
   it('refuses a directory that exists without a manifest entry', () => {
     mkdirSync(join(root, 'apps', 'orphan'), { recursive: true });
     assert.throws(() => createApp(root, { id: 'orphan' }), /already exists/);
+  });
+
+  it("leaves out the UI kit's components with --ui none", () => {
+    createApp(root, { id: 'plain', ui: 'none' });
+    const dir = join(root, 'apps', 'plain');
+    const pkg = readJson(join(dir, 'package.json'));
+    assert.equal(existsSync(join(dir, 'src', 'examples')), false);
+    assert.equal(pkg.dependencies['lucide-react'], undefined);
+    // The router and the language provider still come from the kit.
+    assert.equal(pkg.dependencies[UI_KIT], readJson(join(root, 'package.json')).devDependencies[UI_KIT]);
+    const css = readFileSync(join(dir, 'src', 'index.css'), 'utf8');
+    assert.doesNotMatch(css, /@sempods\/app-ui/);
+    assert.match(css, /^@import '\.\/themes\/sage\.css';$/m);
+    // Every --sempods-* token the kit's bridge sets is mapped here too.
+    const kit = readFileSync(
+      new URL('../node_modules/@sempods/app-ui/styles.css', import.meta.url),
+      'utf8',
+    );
+    const tokens = (source) => new Set(source.match(/--sempods-[a-z-]+(?=:)/g));
+    for (const token of tokens(kit)) assert.ok(tokens(css).has(token), token);
+    // A role a theme may leave out falls back to one check requires, so the
+    // frame's focus outline and field borders stay with a minimal theme.
+    for (const token of ['muted', 'line', 'field-line', 'focus']) {
+      const value = css.match(new RegExp(`--sempods-${token}:([^;]*);`))[1];
+      const [, role, fallback] = value.match(/^\s*var\(\s*--([a-z-]+),([^]*)\)\s*$/);
+      assert.ok(!THEME_ROLES.includes(role), role);
+      assert.match(fallback, /var\(--(foreground|primary)\)/, token);
+    }
+    const kitImports = [];
+    const visit = (path) => {
+      for (const entry of readdirSync(path, { withFileTypes: true })) {
+        const file = join(path, entry.name);
+        if (entry.isDirectory()) visit(file);
+        else if (/\.tsx?$/.test(entry.name))
+          for (const [, names] of readFileSync(file, 'utf8').matchAll(
+            /import (?:type )?\{([^}]*)\} from '@sempods\/app-ui'/g,
+          ))
+            kitImports.push(...names.split(',').map((name) => name.trim()).filter(Boolean));
+        assert.doesNotMatch(
+          entry.isFile() ? readFileSync(file, 'utf8') : '',
+          /lucide-react|from '\.\/examples\//,
+          file,
+        );
+      }
+    };
+    visit(join(dir, 'src'));
+    assert.deepEqual(
+      [...new Set(kitImports)].sort(),
+      ['AddressModel', 'I18nProvider', 'Nav', 'replaceUrl', 'useNav'].sort(),
+    );
+    assert.deepEqual(staticProblems(root), []);
+    // The kit's frame stays the default.
+    createApp(root, { id: 'kit' });
+    assert.ok(existsSync(join(root, 'apps', 'kit', 'src', 'examples')));
+    assert.throws(
+      () => createApp(root, { id: 'other', ui: 'spark' }),
+      /^Error: ui must be one of kit, none$/,
+    );
+    assert.equal(existsSync(join(root, 'apps', 'other')), false);
   });
 });
 

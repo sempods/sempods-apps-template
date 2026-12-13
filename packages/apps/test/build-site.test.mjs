@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
@@ -1179,6 +1180,204 @@ describe('build-site', () => {
     // Cloudflare Pages would otherwise serve the nested 404.html.
     assert.equal(exists('konsum/404.html'), false);
     assert.equal(exists('konsum/_redirects'), false);
+  });
+
+  describe('with a preview origin of its own', () => {
+    const PR = 'https://pr-12.apps.pages.dev';
+    // The files of the repository a build must not change.
+    const tracked = () =>
+      Object.fromEntries(
+        [
+          'apps.json',
+          ...['konsum', 'notes'].flatMap((id) =>
+            ['src/sempods.generated.ts', 'vite.sempods.generated.ts'].map(
+              (file) => `apps/${id}/${file}`,
+            ),
+          ),
+        ].map((file) => [file, readFileSync(join(root, file), 'utf8')]),
+      );
+    // Keeps the build values each app build got.
+    let values;
+    const previewBuild = (appDir, mode, outDir, buildValues) => {
+      values.push(buildValues);
+      return build(appDir, mode, outDir);
+    };
+    beforeEach(() => {
+      values = [];
+    });
+
+    it('signs in and describes the apps at that origin, without recording it', () => {
+      configureSite(root, {
+        production: 'https://apps.example.org',
+        preview: 'https://preview.apps.pages.dev',
+      });
+      const before = tracked();
+      const { origin, site } = buildSite(root, { previewOrigin: PR, build: previewBuild });
+      assert.equal(origin, PR);
+      // apps.json keeps its addresses, and so does every generated file.
+      assert.equal(site.preview, 'https://preview.apps.pages.dev');
+      assert.deepEqual(tracked(), before);
+      // The preview origin's mode, which reads the identity from the build
+      // values of each app.
+      assert.deepEqual(
+        builds.map(([id, mode]) => [id, mode]),
+        [
+          ['konsum', 'sempods-preview-origin'],
+          ['notes', 'sempods-preview-origin'],
+        ],
+      );
+      assert.deepEqual(values, [
+        {
+          VITE_SEMPODS_CLIENT_ID: 'did:web:pr-12.apps.pages.dev:konsum',
+          VITE_SEMPODS_REDIRECT_URI: `${PR}/konsum/callback`,
+        },
+        {
+          VITE_SEMPODS_CLIENT_ID: 'did:web:pr-12.apps.pages.dev:notes',
+          VITE_SEMPODS_REDIRECT_URI: `${PR}/notes/callback`,
+        },
+      ]);
+      // The identity documents and the callback.
+      assert.deepEqual(JSON.parse(read('konsum/did.json')), {
+        '@context': 'https://www.w3.org/ns/did/v1',
+        id: 'did:web:pr-12.apps.pages.dev:konsum',
+      });
+      const client = JSON.parse(read('konsum/client.json'));
+      assert.equal(client.client_id, `${PR}/konsum/client.json`);
+      assert.equal(client.client_uri, `${PR}/konsum/`);
+      assert.deepEqual(client.redirect_uris, [`${PR}/konsum/callback`]);
+      assert.equal(read('konsum/callback.html'), read('konsum/index.html'));
+      // The catalog names the apps at that origin.
+      const description = JSON.parse(read('konsum/app.jsonld'));
+      assert.equal(description['@id'], `${PR}/konsum/`);
+      assert.ok(description.identifier.includes('did:web:pr-12.apps.pages.dev:konsum'));
+      assert.equal(description.mainEntityOfPage['@id'], `${PR}/apps/konsum/`);
+      const catalog = JSON.parse(read('apps.jsonld'));
+      assert.equal(catalog['@id'], `${PR}/`);
+      assert.deepEqual(
+        catalog.itemListElement.map((item) => item.item['@id']),
+        [`${PR}/konsum/`, `${PR}/notes/`],
+      );
+      const page = read('apps/konsum/index.html');
+      assert.ok(page.includes(`<link rel="canonical" href="${PR}/apps/konsum/" />`));
+      assert.ok(page.includes(`<meta property="og:url" content="${PR}/apps/konsum/" />`));
+      assert.ok(read('index.html').includes(`<link rel="canonical" href="${PR}/" />`));
+      assert.doesNotMatch(
+        [read('index.html'), page, read('konsum/app.jsonld'), read('apps.jsonld')].join(),
+        /preview\.apps\.pages\.dev|apps\.example\.org/,
+      );
+      // The Link headers name documents by path, the same on every origin;
+      // search engines keep out of a preview.
+      const headers = read('_headers');
+      assert.ok(
+        headers.includes(
+          '/apps/konsum/\n  Link: </konsum/app.jsonld>; rel="alternate"; type="application/ld+json"',
+        ),
+      );
+      assert.ok(
+        headers.includes(
+          "/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Robots-Tag: noindex\n",
+        ),
+      );
+    });
+
+    it('needs no recorded preview or site', () => {
+      // Without configure-site: the generated runtime has only the local
+      // profile, so the preview's comes from the build values alone.
+      const before = tracked();
+      buildSite(root, { previewOrigin: PR, build: previewBuild });
+      assert.deepEqual(tracked(), before);
+      assert.equal(values[1].VITE_SEMPODS_CLIENT_ID, 'did:web:pr-12.apps.pages.dev:notes');
+      assert.equal(JSON.parse(read('apps.jsonld'))['@id'], `${PR}/`);
+    });
+
+    it('passes build values to no other build', () => {
+      configureSite(root, {
+        production: 'https://apps.example.org',
+        preview: 'https://preview.apps.pages.dev',
+      });
+      buildSite(root, { profile: 'preview', build: previewBuild });
+      buildSite(root, { build: previewBuild });
+      assert.deepEqual(values, [undefined, undefined, undefined, undefined]);
+      assert.deepEqual(
+        builds.map(([, mode]) => mode),
+        ['sempods-preview', 'sempods-preview', 'sempods-production', 'sempods-production'],
+      );
+    });
+
+    it('refuses an origin it cannot sign in on and the production profile', () => {
+      configureSite(root, { production: 'https://apps.example.org' });
+      const before = tracked();
+      const refused = [
+        ['http://pr-12.apps.pages.dev', /must be an HTTPS origin/],
+        [`${PR}/`, /must be an HTTPS origin without a path/],
+        [`${PR}/pr`, /must be an HTTPS origin without a path/],
+        [`${PR}:8443`, /without a path or port/],
+        ['https://PR-12.apps.pages.dev', /must be an HTTPS origin/],
+        ['', /must be an HTTPS origin/],
+        ['https://localhost', /not a published address the SDK accepts/],
+        ['https://127.0.0.1', /not a published address the SDK accepts/],
+        ['https://apps.example.org', /is the published site; build it with --profile production/],
+      ];
+      for (const [previewOrigin, message] of refused)
+        assert.throws(
+          () => buildSite(root, { previewOrigin, build: previewBuild }),
+          message,
+          previewOrigin,
+        );
+      assert.throws(
+        () => buildSite(root, { previewOrigin: PR, profile: 'production', build: previewBuild }),
+        /--preview-origin builds the preview profile, not production/,
+      );
+      assert.equal(builds.length, 0);
+      assert.deepEqual(tracked(), before);
+    });
+
+    it('reads the variables on the command line; only an empty origin counts as unset', () => {
+      configureSite(root, {
+        production: 'https://apps.example.org',
+        preview: 'https://preview.apps.pages.dev',
+      });
+      const before = tracked();
+      const cli = (args, env = {}) => {
+        const variables = { ...process.env, ...env };
+        for (const name of ['SEMPODS_SITE_PROFILE', 'SEMPODS_PREVIEW_ORIGIN'])
+          if (!(name in env)) delete variables[name];
+        const result = spawnSync(
+          process.execPath,
+          [fileURLToPath(new URL('../scripts/build-site.mjs', import.meta.url)), ...args],
+          { cwd: root, env: variables, encoding: 'utf8' },
+        );
+        assert.equal(result.status, 1, result.stdout);
+        return result.stderr;
+      };
+      // An empty profile never falls back to production.
+      const unknown = /^build-site: The profile is one of production, preview\.$/m;
+      assert.match(cli(['--profile', ''], { SEMPODS_SITE_PROFILE: 'preview' }), unknown);
+      assert.match(cli([], { SEMPODS_SITE_PROFILE: '' }), unknown);
+      // An empty origin is unset: the profile alone decides.
+      assert.match(cli([], { SEMPODS_SITE_PROFILE: 'staging', SEMPODS_PREVIEW_ORIGIN: '' }), unknown);
+      // The origin from the environment, refused with production either way.
+      const production = /--preview-origin builds the preview profile, not production/;
+      assert.match(cli(['--profile', 'production'], { SEMPODS_PREVIEW_ORIGIN: PR }), production);
+      assert.match(
+        cli([], { SEMPODS_SITE_PROFILE: 'production', SEMPODS_PREVIEW_ORIGIN: PR }),
+        production,
+      );
+      assert.match(cli(['--preview-origin', 'http://pr-12.apps.pages.dev']), /must be an HTTPS origin/);
+      assert.equal(existsSync(join(root, 'site-dist')), false);
+      assert.deepEqual(tracked(), before);
+    });
+
+    it('marks only preview builds noindex', () => {
+      configureSite(root, {
+        production: 'https://apps.example.org',
+        preview: 'https://preview.apps.pages.dev',
+      });
+      buildSite(root, { build });
+      assert.doesNotMatch(read('_headers'), /X-Robots-Tag/);
+      buildSite(root, { profile: 'preview', build });
+      assert.match(read('_headers'), /^\/\*\n(?: {2}.*\n)*? {2}X-Robots-Tag: noindex\n/m);
+    });
   });
 
   it('stops when an app build fails or writes nowhere', () => {

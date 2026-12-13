@@ -65,7 +65,8 @@ reports it, and when an app's names make `client.json` larger than 5,000
 bytes, more than a sign-in server reads. The layout is the same for every
 host. Each app also publishes its
 [data contract](app-workflow.md#describe-the-data-contract), its shapes,
-examples and guidance, under `<id>/data/`.
+examples and guidance, under `<id>/data/`. A preview build's `_headers`
+also asks search engines not to index the site.
 `site-dist/` is build output; do not commit it. `apps/<id>/dist` is not
 touched, so `pnpm run build` and `pnpm run preview` in an app keep the local
 identity.
@@ -82,8 +83,10 @@ an app moves to its callback's origin with the same path, query and fragment
 before it starts: the skeleton's `src/main.tsx` calls `moveToCallbackOrigin`
 from `@sempods/apps/callback-origin` first. An app without that call stops
 with a configuration error instead. Previews on other addresses, such as one
-per pull request or per commit, therefore never show their own build with a
-working sign-in. Turn them off or treat them as unusable.
+per commit, therefore never show their own build with a working sign-in.
+Turn them off or treat them as unusable. A host that gives each pull request
+a stable address of its own can show it with sign-in, at a price for the
+Pod's safety: see [Previews per pull request](#previews-per-pull-request-not-tested-by-sempods-apps).
 
 ### Show an app as a draft
 
@@ -342,7 +345,8 @@ this order:
 4. Write `.github/workflows/deploy.yml` with the project name. A push to
    `main` publishes production and a push to `preview` the fixed preview
    address; without a preview address, leave `preview` out of `branches`.
-   Pull requests deploy nothing: their builds would have no working sign-in.
+   Pull requests deploy nothing here; [Previews per pull request](#previews-per-pull-request-not-tested-by-sempods-apps)
+   adds them.
 
    ```yaml
    name: Deploy
@@ -382,6 +386,179 @@ this order:
    if the repository does so for its other workflows.
 5. Push the workflow to `main`. The first run publishes the overview; check
    it as "Check the deployment" describes before anyone signs in.
+
+### Previews per pull request (not tested by sempods apps)
+
+> **Every preview of a pull request becomes a trusted client of the Pod.**
+> The preview runs the pull request's code before anyone has reviewed it, at
+> an address the Pod accepts, with the access people grant it when they sign
+> in. Whoever can open such a pull request can read and change what that
+> access reaches. Set this up only in a repository whose pull requests come
+> from trusted people, never for pull requests from forks, and let previews
+> use a test Pod or a test context, never real data. The Pod must allow-list
+> the preview hosts: a Pod that admits only listed apps needs exactly these
+> hosts on its list, which its operator decides. Explain this to the owner
+> and wait for their decision before setting anything up.
+
+Some hosts give each pull request a stable address of its own, such as
+Cloudflare Pages' branch alias `https://pr-<n>.<pages-host>` for a deploy
+to the branch `pr-<n>`, where `<pages-host>` is the address Pages assigned
+to the project. For one build, `build-site` makes that address the preview
+address without recording it in `apps.json`:
+
+```sh
+pnpm run build-site --preview-origin https://pr-12.<pages-host>
+```
+
+`SEMPODS_PREVIEW_ORIGIN=<origin>` in the build's environment does the same;
+empty, it counts as unset. The build uses the preview profile: each app
+signs in as `did:web:pr-12.<pages-host>:<id>` with its callback at that
+address, and `did.json`, `client.json`, `app.jsonld`, `apps.jsonld`, the
+overview and the app pages name it. No file of the repository changes, and
+`_headers` asks search engines not to index the preview. The identity
+reaches each app as Vite build values that start with `VITE_`: an app whose
+`vite.config.ts` sets `envPrefix` keeps `VITE_` in it. The address must
+be an HTTPS origin without a path or port; the command refuses it with
+`--profile production`. Each pull request's preview is an identity of its
+own, so people sign in and grant access again for each one. Retire both
+parts when the pull request closes: the hosted preview, which stays online
+until the host serves something else at its address, and the access
+granted to it, which stays in the Pod until it is withdrawn there.
+Addresses that change with every deploy, such as one per commit, still have
+no working sign-in.
+
+With Cloudflare Pages, extend the [direct upload from GitHub
+Actions](#direct-upload-from-github-actions) once the owner has decided.
+`<pages-host>` is the project's address without `https://`, such as
+`journal.pages.dev`, or `journal-abc.pages.dev` when Cloudflare appended
+characters to a taken name; `<project>` stays the project name for
+`wrangler`.
+
+1. The Pod's operator allows the hosts `pr-<n>.<pages-host>`, and no other
+   address of `pages.dev`.
+2. Replace `.github/workflows/deploy.yml` with this version. A pull request
+   from this repository deploys to the branch `pr-<n>`; pull requests from
+   forks and from Dependabot get no preview: their code is not reviewed,
+   and GitHub gives their runs no secrets. Never switch the trigger to
+   `pull_request_target`, which would give forks the secrets. When a pull
+   request closes, the `retire` job deploys a page without any app to its
+   branch: Pages keeps the latest deployment of each branch and cannot
+   delete it, so that page takes the preview's place. A browser that kept
+   an installable app runs it from its service worker, which would ignore
+   the page; the page's `_redirects` therefore answers every
+   `/<id>/sw.js`, also of an app the preview no longer has, with a service
+   worker that removes the app, its caches included, and reloads it.
+
+   ```yaml
+   name: Deploy
+   on:
+     push:
+       branches: [main, preview]
+     pull_request:
+       types: [opened, synchronize, reopened, closed]
+     # Retires the preview of a closed pull request by hand.
+     workflow_dispatch:
+       inputs:
+         pull_request:
+           description: Number of the closed pull request
+           required: true
+           type: number
+   permissions:
+     contents: read
+   concurrency:
+     group: deploy-${{ github.event.pull_request.number || inputs.pull_request || github.ref_name }}
+   env:
+     BRANCH: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('pr-{0}', inputs.pull_request) || github.ref_name }}
+   jobs:
+     # Pull requests only when trusted people open them in this repository.
+     deploy:
+       if: >-
+         github.event_name == 'push' ||
+         (github.event_name == 'pull_request' &&
+         github.event.action != 'closed' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.user.login != 'dependabot[bot]')
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v7
+           with:
+             persist-credentials: false
+         # Installs the pnpm version that packageManager pins.
+         - uses: pnpm/action-setup@v6
+         - uses: actions/setup-node@v7
+           with:
+             node-version-file: .node-version
+             cache: pnpm
+         - run: pnpm install --frozen-lockfile
+         - run: pnpm run build-site
+           env:
+             SEMPODS_SITE_PROFILE: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
+             SEMPODS_PREVIEW_ORIGIN: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.<pages-host>', github.event.pull_request.number) || '' }}
+         - uses: cloudflare/wrangler-action@v4
+           with:
+             apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+             accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+             packageManager: pnpm
+             command: pages deploy site-dist --project-name=<project> --branch=${{ env.BRANCH }}
+     retire:
+       if: >-
+         github.event_name == 'workflow_dispatch' ||
+         (github.event_name == 'pull_request' &&
+         github.event.action == 'closed' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.user.login != 'dependabot[bot]')
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v7
+           with:
+             persist-credentials: false
+         - uses: pnpm/action-setup@v6
+         - uses: actions/setup-node@v7
+           with:
+             node-version-file: .node-version
+             cache: pnpm
+         - run: pnpm install --frozen-lockfile
+         # A page without script for every address of the preview, and at
+         # every app's sw.js a service worker that removes the app a browser
+         # keeps, so that browser shows the page too.
+         - run: |
+             mkdir closed
+             printf '<!doctype html><title>Preview closed</title><p>This preview is closed.</p>\n' > closed/index.html
+             printf '/:app/sw.js /retire-sw.js 200\n' > closed/_redirects
+             printf '/*\n  X-Robots-Tag: noindex\n/:app/sw.js\n  Cache-Control: public, max-age=0, must-revalidate\n' > closed/_headers
+             cat > closed/retire-sw.js <<'JS'
+             self.addEventListener('install', () => self.skipWaiting());
+             self.addEventListener('activate', (event) => {
+               event.waitUntil((async () => {
+                 await self.registration.unregister();
+                 for (const key of await caches.keys()) await caches.delete(key);
+                 for (const client of await self.clients.matchAll({ type: 'window' }))
+                   client.navigate(client.url).catch(() => {});
+               })());
+             });
+             JS
+         - uses: cloudflare/wrangler-action@v4
+           with:
+             apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+             accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+             packageManager: pnpm
+             command: pages deploy closed --project-name=<project> --branch=${{ env.BRANCH }}
+   ```
+
+3. Open a pull request. Its run publishes `https://pr-<n>.<pages-host>`;
+   check it as "Check the deployment" describes, against a test context.
+4. When it closes, check that `https://pr-<n>.<pages-host>/<id>/` shows
+   "This preview is closed." and that `/<id>/sw.js` of an installable app
+   returns the removing worker as JavaScript; a browser that kept the app
+   shows the page a few seconds after its next visit. GitHub runs no
+   workflow for a pull request with a merge conflict, so closing such a
+   pull request retires nothing: run the workflow by hand under Actions →
+   Deploy → Run workflow with the pull request's number. The branch's older deployments stay reachable
+   at their commit addresses and move to the closed page; delete them in
+   the Pages project's deployments if the owner wants them gone. The
+   access granted to the preview stays in the Pod: the people who granted
+   it, or the Pod's operator, withdraw it for
+   `did:web:pr-<n>.<pages-host>:<id>`.
 
 ### Cloudflare Workers and other hosts
 

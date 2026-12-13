@@ -3,7 +3,8 @@
 // @sempods/apps and @sempods/create-apps, check what the tarball contains,
 // create a repository with the creator, install the tooling from its tarball,
 // then create an app, refuse a rerun, check it including a standalone
-// install/build with a dependency patch and a repository lint rule, check its theme in a browser (and a broken one), render its
+// install/build with a dependency patch and a repository lint rule, check its theme in a browser (and a broken one), create
+// an app without the UI kit's components from a repository theme and check it, render its
 // example screens with synthetic rows in a browser, regenerate,
 // configure a site, build it and assert the profile each build mode selects. Finally an update: the owner customizes the
 // repository, a later version changes the starter, and migrate applies it
@@ -270,8 +271,13 @@ it('selects the profile of the build mode', () => {
 
 /**
  * Checks the app's theme in a browser, then a theme whose muted text is
- * unreadable: the command must fail and name the role.
+ * unreadable: the command must fail and name the role, also when the kit's
+ * stylesheet comes through another file and the page links it with a
+ * version query.
  */
+// A web font stylesheet from another origin, which Vite keeps as an import.
+const FONT_IMPORT = '@import url("https://fonts.example.invalid/family.css");';
+
 function themeCheck(repo) {
   pnpmRun(repo, 'check:theme', FIXTURE);
   const theme = join(repo, 'apps', FIXTURE, 'src', 'themes', 'sage.css');
@@ -289,7 +295,11 @@ function themeCheck(repo) {
   );
   if (broken === original) throw new Error('the sage theme sets no muted text');
   writeFileSync(theme, broken);
-  try {
+  const app = join(repo, 'apps', FIXTURE);
+  const index = join(app, 'src', 'index.css');
+  const config = join(app, 'vite.config.ts');
+  const [indexCss, viteConfig] = [readFileSync(index, 'utf8'), readFileSync(config, 'utf8')];
+  const fails = (where) => {
     const result = pnpm(['run', 'check:theme', FIXTURE], {
       cwd: repo,
       stdio: 'pipe',
@@ -303,12 +313,219 @@ function themeCheck(repo) {
       !/✓ apps\/self-test dark/.test(result.stdout)
     )
       throw new Error(
-        `check:theme did not fail on unreadable muted text:\n${result.stdout}${result.stderr}`,
+        `check:theme did not fail on unreadable muted text${where}:\n${result.stdout}${result.stderr}`,
       );
+  };
+  try {
+    fails('');
+    const kit = "@import '@sempods/app-ui/styles.css';";
+    if (!indexCss.includes(kit)) throw new Error('the app does not import the kit');
+    // A web font imported from another origin stays unloaded in the check.
+    writeFileSync(
+      index,
+      `${FONT_IMPORT}\n${indexCss.replace(kit, "@import './kit.css';")}`,
+    );
+    writeFileSync(join(app, 'src', 'kit.css'), `${kit}\n`);
+    writeFileSync(
+      config,
+      viteConfig.replace(
+        'plugins: [',
+        "plugins: [{ name: 'version', transformIndexHtml: (html) => html.replace(/\\.css\"/g, '.css?v=42\"') }, ",
+      ),
+    );
+    fails(' with the kit imported through src/kit.css, a versioned stylesheet and a web font from another origin');
   } finally {
     writeFileSync(theme, original);
+    writeFileSync(index, indexCss);
+    writeFileSync(config, viteConfig);
+    rmSync(join(app, 'src', 'kit.css'), { force: true });
   }
-  console.log('✓ theme check in light and dark, and a failing control');
+  console.log(
+    '✓ theme check in light and dark, and a failing control, also with the kit imported indirectly, a versioned stylesheet and a web font from another origin',
+  );
+}
+
+// The native frame of a --ui none app with a synthetic creation: the
+// new-note form with two destinations, one with a long name, and a bare
+// dialog. Its build reuses the example page's HTML and Vite configuration.
+const FRAME_PAGE = {
+  'main.tsx': `import '../src/index.css';
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createBrowserRuntime } from '@sempods/app-sdk';
+import { SempodsProvider } from '@sempods/app-sdk/react';
+import { Dialog } from '../src/Dialog.tsx';
+import { NewNote } from '../src/NewNote.tsx';
+import { runtimeOptions } from '../src/sempods.generated.ts';
+
+const runtime = createBrowserRuntime(runtimeOptions);
+const pod = 'https://pod.example/';
+const source = (name: string) => ({ iri: pod + name + '/', text: name, label: name, writable: true, tint: 0, connectionId: 'c', podUrl: pod });
+const sources = [source('home'), source('organisation-wide-product-planning-and-documentation')];
+const requests: string[] = [];
+Object.assign(window, { frameCheck: { requests } });
+function Bare() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Open bare</button>
+      <Dialog title="Bare" open={open} onRequestClose={() => { requests.push('close'); setOpen(false); }}>
+        <p>Content</p>
+      </Dialog>
+    </>
+  );
+}
+createRoot(document.getElementById('root')!).render(
+  <SempodsProvider runtime={runtime} language="en">
+    <main className="grid gap-4 p-4"><NewNote podUrl={pod} sources={sources as never} /><Bare /></main>
+  </SempodsProvider>,
+);
+`,
+  'sdk.ts': `export * from 'sempods-sdk-react';
+const idle = { outcome: null, checked: false, current: undefined, unreadable: false, onCheck: async () => false, onAcknowledge: () => {} };
+export const useCreation = () => ({ draft: { name: '', text: null }, canCreate: true, canEdit: true, busy: false, change: () => {}, create: async () => ({ kind: 'created' }), notice: idle });
+export const useDraftGuard = () => {};
+export const UpdateNotice = () => null;
+`,
+};
+
+/**
+ * Drives the native frame in Chromium at 375px: a long destination stays
+ * inside the dialog with its full name shown, and the focus returns to the
+ * control that opened a dialog when Escape empties it, after a creation and
+ * after a press on the backdrop, which asks to close; a press on the
+ * dialog's own padding does not.
+ */
+async function frameCheck(repo, app) {
+  const dir = join(app, 'frame-check');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'index.html'), EXAMPLES_PAGE['index.html']);
+  writeFileSync(join(dir, 'vite.config.ts'), EXAMPLES_PAGE['vite.config.ts']);
+  for (const [file, source] of Object.entries(FRAME_PAGE))
+    writeFileSync(join(dir, file), source);
+  run('pnpm', ['exec', 'vite', 'build', '--config', 'frame-check/vite.config.ts'], app);
+  const { chromium } = createRequire(
+    realpathSync(join(repo, 'node_modules/@sempods/apps/package.json')),
+  )('playwright');
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+    const dist = join(dir, 'dist');
+    const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+    await context.route('**/*', async (route) => {
+      const file = join(dist, new URL(route.request().url()).pathname);
+      if (!existsSync(file)) return route.abort();
+      await route.fulfill({ body: readFileSync(file), contentType: mime[extname(file)] });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto('http://localhost/frame-check/index.html');
+    const opener = page.getByRole('button', { name: 'New note' });
+    const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+    const dialog = page.getByRole('dialog', { name: 'New note' });
+    const fits = () =>
+      dialog.evaluate((element) => {
+        const heading = element.querySelector('h2').getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        return element.scrollWidth <= element.clientWidth && heading.left >= box.left;
+      });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    const long = 'organisation-wide-product-planning-and-documentation';
+    await dialog.getByRole('combobox', { name: 'Save in' }).selectOption({ label: long });
+    if (!(await fits()))
+      throw new Error('a long destination widens the new-note dialog at 375px');
+    if (!(await dialog.locator('span', { hasText: long }).isVisible()))
+      throw new Error('the new-note dialog does not show the full destination');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    if ((await focused()) !== 'New note')
+      throw new Error(`Escape on an empty new note leaves the focus on ${await focused()}`);
+    await page.keyboard.press('Enter');
+    await dialog.getByRole('textbox', { name: 'Title' }).fill('Milk');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    if ((await focused()) !== 'New note')
+      throw new Error(`a created note leaves the focus on ${await focused()}`);
+    const bare = page.getByRole('dialog', { name: 'Bare' });
+    await page.getByRole('button', { name: 'Open bare' }).click();
+    const box = await bare.boundingBox();
+    await page.mouse.click(box.x + 3, box.y + 3);
+    if (!(await bare.isVisible()))
+      throw new Error("a press on the dialog's padding closed it");
+    await page.mouse.click(box.x + box.width / 2, Math.max(1, box.y - 10));
+    await bare.waitFor({ state: 'hidden' });
+    if ((await focused()) !== 'Open bare')
+      throw new Error(`a press on the backdrop leaves the focus on ${await focused()}`);
+    const requests = await page.evaluate(() => window.frameCheck.requests);
+    if (requests.length !== 1)
+      throw new Error(`the bare dialog was asked to close ${requests.length} times`);
+    if (errors.length) throw new Error(errors.join('; '));
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
+ * An app on its own design system: a light-only theme in single hex values
+ * in the repository's themes/, and new-app --ui none. It passes check and
+ * installs, lints, builds and tests on its own, and its native frame keeps
+ * long names inside and the focus in place; then it goes again, so the
+ * later steps see one app.
+ */
+async function ownDesignSystemCheck(repo) {
+  const id = 'own-design';
+  const app = join(repo, 'apps', id);
+  const themes = join(repo, 'themes');
+  const manifest = readFileSync(join(repo, 'apps.json'), 'utf8');
+  mkdirSync(themes);
+  writeFileSync(
+    join(themes, 'spark.css'),
+    ':root {\n  color-scheme: light;\n  --background: #ffffff;\n  --foreground: #1d1d1f;\n  --primary: #1957ed;\n  --primary-foreground: #ffffff;\n}\n',
+  );
+  try {
+    pnpmRun(repo, 'new-app', id, '--title', 'Own design', '--theme', 'spark', '--ui', 'none');
+    const pkg = readJson(join(app, 'package.json'));
+    if (pkg.dependencies['lucide-react'] || existsSync(join(app, 'src', 'examples')))
+      throw new Error('new-app --ui none kept the kit-only dependency or the examples');
+    pnpmRun(repo, 'check', '--standalone', id);
+    const page = readFileSync(join(app, 'dist', 'index.html'), 'utf8');
+    if (!page.includes('content="#ffffff"') || !/light-dark\(#ffffff, ?#ffffff\)/.test(page))
+      throw new Error('the built page does not take its colours from the single-value theme');
+    const styles = readdirSync(join(app, 'dist', 'assets'))
+      .filter((name) => name.endsWith('.css'))
+      .map((name) => readFileSync(join(app, 'dist', 'assets', name), 'utf8'))
+      .join('');
+    if (!styles.includes('--sempods-accent') || styles.includes('--action-secondary'))
+      throw new Error('the app maps the SDK tokens itself, without the kit\'s styles');
+    // An action colour of the app's own, mapped to the SDK's tokens or on a
+    // component, does not make it a kit app.
+    const index = join(app, 'src', 'index.css');
+    const own = readFileSync(index, 'utf8').replace(
+      '--sempods-primary-bg: var(--primary);',
+      '--action: #1957ed;\n    --sempods-primary-bg: var(--action);',
+    );
+    if (!own.includes('var(--action)')) throw new Error('the app maps no primary background');
+    writeFileSync(
+      index,
+      `${FONT_IMPORT}\n${own}\n.toolbar {\n  --action-secondary: #123456;\n  color: var(--action-secondary);\n}\n`,
+    );
+    const skipped = pnpm(['run', 'check:theme', id], { cwd: repo, stdio: 'pipe', encoding: 'utf8' });
+    if (skipped.status !== 0 || !/apps\/own-design builds without the stylesheet of @sempods\/app-ui/.test(skipped.stdout))
+      throw new Error(`check:theme did not skip the app on its own design system:\n${skipped.stdout}${skipped.stderr}`);
+    await frameCheck(repo, app);
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+    rmSync(themes, { recursive: true, force: true });
+    writeFileSync(join(repo, 'apps.json'), manifest);
+    run('pnpm', [...INSTALL], repo);
+  }
+  console.log(
+    "✓ new-app --ui none from a light-only repository theme checks and builds, also on its own; its native dialogs keep long names inside and return the focus",
+  );
 }
 
 const OWNER_SVG =
@@ -1370,6 +1587,11 @@ function publish(repo) {
   const test = join(dir, 'src', 'site-profile.test.ts');
   writeFileSync(test, PROFILE_TEST);
   const callback = (origin) => `${origin}/${FIXTURE}/callback`;
+  // What build-site passes for a preview origin of its own.
+  const pullRequest = {
+    VITE_SEMPODS_CLIENT_ID: `did:web:pr-3.apps.example.org:${FIXTURE}`,
+    VITE_SEMPODS_REDIRECT_URI: callback('https://pr-3.apps.example.org'),
+  };
   const cases = [
     [[], { profile: 'local', kind: 'dynamic', development: 'loopback-http' }],
     [
@@ -1389,15 +1611,27 @@ function publish(repo) {
         clientId: `did:web:preview--apps.example.org:${FIXTURE}`,
         redirectUri: callback(preview),
       },
+      // The values of a preview origin of its own change no other mode.
+      pullRequest,
+    ],
+    [
+      ['--mode', 'sempods-preview-origin'],
+      {
+        profile: 'preview',
+        kind: 'did-web',
+        clientId: pullRequest.VITE_SEMPODS_CLIENT_ID,
+        redirectUri: pullRequest.VITE_SEMPODS_REDIRECT_URI,
+      },
+      pullRequest,
     ],
   ];
   try {
-    for (const [args, expected] of cases) {
+    for (const [args, expected, values = {}] of cases) {
       const result = pnpm(
         ['exec', 'vitest', 'run', 'src/site-profile.test.ts', ...args],
         {
           cwd: dir,
-          env: { ...process.env, SEMPODS_EXPECTED: JSON.stringify(expected) },
+          env: { ...process.env, ...values, SEMPODS_EXPECTED: JSON.stringify(expected) },
         },
       );
       if (result.status !== 0)
@@ -1407,6 +1641,111 @@ function publish(repo) {
     rmSync(test);
   }
   console.log('✓ site build and profile selection');
+}
+
+/**
+ * Builds a preview for an origin apps.json does not record, as for one pull
+ * request: the real bundle signs in at that origin, and the repository stays
+ * as it was.
+ */
+function previewOriginCheck(repo) {
+  const origin = 'https://pr-7.apps.example.org';
+  const files = [
+    'apps.json',
+    `apps/${FIXTURE}/src/sempods.generated.ts`,
+    `apps/${FIXTURE}/vite.sempods.generated.ts`,
+  ];
+  const contents = () => files.map((file) => readFileSync(join(repo, file), 'utf8')).join('\0');
+  const before = contents();
+  pnpmRun(repo, 'build-site', '--preview-origin', origin);
+  if (contents() !== before)
+    throw new Error('build-site --preview-origin changed the repository');
+  const app = join(repo, 'site-dist', FIXTURE);
+  const bundle = () =>
+    readdirSync(join(app, 'assets'))
+      .filter((file) => file.endsWith('.js'))
+      .map((file) => readFileSync(join(app, 'assets', file), 'utf8'))
+      .join('\n');
+  // The preview origin's identity and callback; any other is one apps.json
+  // records, which the bundler may leave in even though no mode selects it.
+  const hosts = ['pr-7.apps.example.org', 'apps.example.org', 'preview--apps.example.org'];
+  const IDENTITY = new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`, 'g');
+  const CALLBACK = new RegExp(`https://[a-z0-9.-]+/${FIXTURE}/callback`, 'g');
+  // Every name the pattern finds is one of `allowed`, and the first is there.
+  const namesOnly = (code, pattern, allowed) => {
+    const names = new Set(code.match(pattern));
+    if (!names.has(allowed[0]) || [...names].some((name) => !allowed.includes(name)))
+      throw new Error(`the preview bundle names ${[...names].join(' ')}, not ${allowed[0]}`);
+  };
+  const signsIn = (code) => {
+    namesOnly(code, IDENTITY, hosts.map((host) => `did:web:${host}:${FIXTURE}`));
+    namesOnly(code, CALLBACK, hosts.map((host) => `https://${host}/${FIXTURE}/callback`));
+  };
+  signsIn(bundle());
+  if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
+    throw new Error('the preview did.json names another identity');
+  if (readJson(join(app, 'app.jsonld'))['@id'] !== `${origin}/${FIXTURE}/`)
+    throw new Error('the preview app.jsonld names another address');
+  if (!readFileSync(join(repo, 'site-dist', '_headers'), 'utf8').includes('  X-Robots-Tag: noindex\n'))
+    throw new Error('the preview _headers let search engines index it');
+  // A reader without sign-in needs no identity, so it need not import the
+  // generated configuration: such a preview builds too, and names none.
+  const main = join(repo, 'apps', FIXTURE, 'src', 'main.tsx');
+  const own = readFileSync(main, 'utf8');
+  const anonymous = own
+    .replace(/^import \{ runtimeOptions \} from '\.\/sempods\.generated\.ts';\n/m, '')
+    .replace('createBrowserRuntime({ ...runtimeOptions, ', 'createBrowserRuntime({ ');
+  if (anonymous.includes('runtimeOptions'))
+    throw new Error('the reader of the article check no longer spreads runtimeOptions as expected');
+  writeFileSync(main, anonymous);
+  try {
+    pnpmRun(repo, 'build-site', '--preview-origin', origin);
+  } finally {
+    writeFileSync(main, own);
+  }
+  const reader = bundle();
+  // The SDK's own code mentions did:web; the app's identity is absent.
+  if (new RegExp(`did:web:[a-z0-9.-]+:${FIXTURE}`).test(reader))
+    throw new Error('the anonymous reader bundle names an identity of the app');
+  if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
+    throw new Error('the anonymous reader preview did.json names another identity');
+  // A plugin that loads the generated configuration before the page plugin
+  // changes nothing: Vite writes the build values into every module.
+  const config = join(repo, 'apps', FIXTURE, 'vite.config.ts');
+  const ownConfig = readFileSync(config, 'utf8');
+  const diskFirst = `import { readFileSync as readFromDisk } from 'node:fs';\n${ownConfig.replace(
+    'plugins: [',
+    `plugins: [
+    {
+      name: 'disk-first',
+      enforce: 'pre' as const,
+      load: (id: string) =>
+        id.endsWith('/src/sempods.generated.ts') ? readFromDisk(id, 'utf8') : null,
+    },`,
+  )}`;
+  if (diskFirst.split('disk-first').length !== 2)
+    throw new Error('the fixture vite.config.ts has no plugins list');
+  // Also with a second module of the same file, an import with a query.
+  const mixed = `${own}
+const metadata = import.meta.glob('./*.generated.ts', {
+  eager: true,
+  query: '?import',
+  import: 'app',
+});
+console.log(metadata);
+`;
+  writeFileSync(config, diskFirst);
+  try {
+    for (const source of [own, mixed]) {
+      writeFileSync(main, source);
+      pnpmRun(repo, 'build-site', '--preview-origin', origin);
+      signsIn(bundle());
+    }
+  } finally {
+    writeFileSync(config, ownConfig);
+    writeFileSync(main, own);
+  }
+  console.log('✓ preview build for an origin of its own, also of a reader without sign-in and with another plugin loading the configuration');
 }
 
 /** Customizes the repository, then migrates it to a later starter. */
@@ -1608,6 +1947,12 @@ try {
   // Verify the executable pnpm selects, not just the installed package
   // version: the tooling's TypeScript 6 must not shadow the app's compiler.
   const app = join(repo, 'apps', FIXTURE);
+  // An owner may type import.meta.env strictly: every build of this app
+  // type-checks the generated configuration that way.
+  writeFileSync(
+    join(app, 'src', 'strict-env.d.ts'),
+    'interface ViteTypeOptions {\n  strictImportMetaEnv: unknown;\n}\n',
+  );
   const appSource = join(app, 'src/App.tsx');
   const overviewSource = readFileSync(appSource, 'utf8');
   writeFileSync(
@@ -1641,6 +1986,7 @@ try {
   standaloneCheck(repo);
   writeFileSync(appSource, overviewSource);
   themeCheck(repo);
+  await ownDesignSystemCheck(repo);
   ownerIcon(repo);
   pnpmRun(repo, 'regenerate');
   console.log('✓ installed package creates and checks an app');
@@ -1654,6 +2000,7 @@ try {
   )('playwright');
   await settingsCheck({ app, site: join(repo, 'site-dist'), fixture: FIXTURE, chromium });
   await articleReaderCheck({ repo, fixture: FIXTURE, pnpmRun, chromium });
+  previewOriginCheck(repo);
   // Without an ID, dev lists the apps instead of starting one.
   if (!run('pnpm', ['run', '--silent', 'dev'], repo, true).includes(`${FIXTURE}  Self test  http://127.0.0.1:`))
     throw new Error('pnpm run dev without an ID does not list the app');

@@ -26,7 +26,12 @@ import { describedApp, readDescription, screenshotProblems } from './lib/describ
 import { textCompleteness, uiLanguages } from './lib/texts.mjs';
 import { staleGenerated } from './lib/generate.mjs';
 import { iconProblems, OWNER_ICON } from './lib/icon.mjs';
-import { MONOGRAM_ROLES, PAGE_ROLES, themeProblems } from './lib/themes.mjs';
+import {
+  MONOGRAM_ROLES,
+  PAGE_ROLES,
+  repositoryThemeProblems,
+  themeProblems,
+} from './lib/themes.mjs';
 import { builtPageProblems, pageProblems } from './lib/page.mjs';
 import { migrationState } from './migrate.mjs';
 import { PACKAGE } from './lib/shared.mjs';
@@ -108,6 +113,9 @@ export function staticProblems(root, { tooling = TOOLING } = {}) {
       problems.push(
         `apps/${dir} is not listed in apps.json; add it there or remove the directory`,
       );
+  // A new app copies a repository theme and draws its icon from it, so each
+  // one is held to the full theme contract before an app starts from it.
+  problems.push(...repositoryThemeProblems(root));
 
   const rootManifest = readJson(join(root, 'package.json'));
   const toolingManifest = readJson(join(tooling, 'package.json'));

@@ -12,7 +12,9 @@ Create a repository with `pnpm create @sempods/apps <directory>`
 `package.json` runs the other commands through `sempods-apps <command>`:
 
 - `pnpm run new-app <id>` creates `apps/<id>` with the root's SDK version,
-  built with the UI kit `@sempods/app-ui`.
+  built with the UI kit `@sempods/app-ui`; `--ui none` leaves out the kit's
+  components for an app on its own design system, and `--theme <name>`
+  also takes a theme from `themes/` at the repository root.
 - `pnpm run icon <id>` draws an app's icons again: from `apps/<id>/icon.svg`
   when there is one, otherwise the monogram in its theme's primary colour.
 - `pnpm run dev <id>` starts that app; without an ID, it lists the apps with
@@ -46,8 +48,8 @@ Create a repository with `pnpm create @sempods/apps <directory>`
   and names problems with the shapes' names, in English or with
   `--language de`.
   See [assistant-maintained apps](instructions/assistant-maintained.md).
-- `pnpm run check:theme [<id>]` checks the contrast of each app's theme in
-  light and dark mode and every action variant, in Chromium through
+- `pnpm run check:theme [<id>]` checks the contrast of the theme of each
+  app on the kit's stylesheet in light and dark mode and every action variant, in Chromium through
   Playwright; `--json` prints the reports, and `--install-browser` installs
   the browser once.
 
@@ -57,7 +59,8 @@ Contents:
   the publish guide; `skills/` holds the skill entries that route to them.
 - `skeleton/app/`: what a new app starts from: Tailwind CSS 4 and
   `@sempods/app-ui`, its themes, its address model and the list,
-  collection, log and context switch examples. Files named `*.generated.ts` in
+  collection, log and context switch examples. `skeleton/ui-none/` holds
+  the files that replace the kit's components for `--ui none`. Files named `*.generated.ts` in
   an app are written from `apps.json`; do not edit them. `check` reports any
   difference, and `regenerate` rewrites them.
 - `shared/`: the starter of this release, its files stored by content hash in
