@@ -87,45 +87,46 @@ const COLOUR = new RegExp(
   'i',
 );
 
-// A root rule at the top of the theme sets a role for the whole page. A
-// rule in a layer, under a condition or on another selector does not count:
-// an unlayered declaration outranks a layered one, so the last declaration
-// would not be the one the browser uses.
-const onRoot = (rule) =>
-  rule.type === 'rule' &&
-  rule.parent.type === 'root' &&
-  rule.selectors.includes(':root');
+// A root rule sets a role for the whole page, also in a cascade layer; a
+// rule under a condition or on another selector does not.
+const onRoot = (rule) => {
+  if (rule.type !== 'rule' || !rule.selectors.includes(':root')) return false;
+  for (let parent = rule.parent; parent.type !== 'root'; parent = parent.parent)
+    if (parent.type !== 'atrule' || parent.name.toLowerCase() !== 'layer')
+      return false;
+  return true;
+};
 
 /**
- * The value a theme's CSS gives a custom property on :root, outside layers,
- * media and other conditions, or undefined: of its declarations there, the last
- * with !important, otherwise the last, as the cascade picks between them,
- * without the priority. Unparsable CSS sets nothing.
+ * The values a theme's CSS gives a custom property on :root, one per
+ * declaration, without its priority. The tooling reads a role only when the
+ * theme declares it once: between several, the cascade decides by layers
+ * and priority, which the tooling does not follow. Unparsable CSS sets
+ * nothing.
  */
-function declaredValue(css, property) {
+function declaredValues(css, property) {
   let tree;
   try {
     tree = postcss.parse(css);
   } catch {
-    return undefined;
+    return [];
   }
-  const declarations = [];
+  const values = [];
   tree.walkDecls(`--${property}`, (declaration) => {
-    if (onRoot(declaration.parent)) declarations.push(declaration);
+    if (onRoot(declaration.parent)) values.push(declaration.value.trim());
   });
-  const winner =
-    declarations.findLast(({ important }) => important) ?? declarations.at(-1);
-  return winner?.value.trim();
+  return values;
 }
 
 /**
  * A custom property's light and dark colour, from
  * `--name: light-dark(#light, #dark)`, or from a single `--name: #hex`, the
- * same colour in both schemes; undefined when the theme lacks it or writes
- * it in another form.
+ * same colour in both schemes; undefined when the theme lacks it, declares
+ * it more than once or writes it in another form.
  */
 export function tokenColours(css, property) {
-  const match = declaredValue(css, property)?.match(COLOUR);
+  const values = declaredValues(css, property);
+  const match = values.length === 1 ? values[0].match(COLOUR) : undefined;
   if (!match) return undefined;
   const [light, dark] = match[3] ? [match[3], match[3]] : [match[1], match[2]];
   return { light: light.toLowerCase(), dark: dark.toLowerCase() };
@@ -223,11 +224,15 @@ export function themeProblems(appDir, roles = PAGE_ROLES) {
 function roleProblems(css, file, roles) {
   return roles.flatMap((role) => {
     if (tokenColours(css, role)) return [];
-    const value = declaredValue(css, role);
+    const values = declaredValues(css, role);
+    if (values.length > 1)
+      return [
+        `${file} sets --${role} ${values.length} times on :root; keep one declaration, as ${CONTRACT_FORM}`,
+      ];
     return [
-      value === undefined
+      values.length === 0
         ? `${file} sets no --${role}; add it as ${CONTRACT_FORM}`
-        : `${file} sets --${role} to ${value}; write it as ${CONTRACT_FORM}`,
+        : `${file} sets --${role} to ${values[0]}; write it as ${CONTRACT_FORM}`,
     ];
   });
 }

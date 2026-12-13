@@ -108,34 +108,50 @@ describe('theme roles of one app', () => {
     assert.match(themeProblems(dir).join(), /sets --primary to oklch\(0\.5 0\.2 260\);/);
   });
 
-  it('reads the declaration the cascade picks', () => {
+  it('reads a role the theme declares once on :root', () => {
     const sage = '--primary: light-dark(#3e6b56, #a2cbb4)';
     const colours = () => iconColours(readFileSync(join(dir, 'src', 'themes', 'spark.css'), 'utf8'));
-    // A fallback before light-dark() gives way to it.
-    app(COMPLETE.replace(/--primary: [^;]*;/, `--primary: #3e6b56;\n  ${sage};`));
-    assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), []);
-    assert.equal(colours().dark.background, '#a2cbb4');
+    const twice = `apps/spark/src/themes/spark.css sets --primary 2 times on :root; keep one declaration, as ${FORM}`;
     // A priority is not part of the colour, in either form.
     app(COMPLETE.replace(/--primary: [^;]*;/, `${sage} !important;`));
     assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), []);
     assert.equal(colours().dark.background, '#a2cbb4');
     app(COMPLETE.replace(/--primary: [^;]*;/, '--primary: #3e6b56!IMPORTANT;'));
     assert.equal(colours().dark.background, '#3e6b56');
-    // An important declaration wins over a later one without priority.
-    app(COMPLETE.replace(/--primary: [^;]*;/, `${sage} !important;\n  --primary: #ff0000;`));
+    // The theme file as written, around the other roles on :root.
+    const theme = (around) => {
+      app('');
+      const others = COMPLETE.replace(/--primary: [^;]*;/, '');
+      writeFileSync(join(dir, 'src', 'themes', 'spark.css'), around(others));
+    };
+    // A whole theme in a cascade layer, as before.
+    theme((others) => `@layer base {\n  :root {\n    ${others}\n    ${sage};\n  }\n}\n`);
+    assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), []);
     assert.equal(colours().dark.background, '#a2cbb4');
-    // Only an unlayered :root sets a role for the whole page; a rule in a
-    // layer, which the unlayered one outranks, under a condition or on
-    // another selector does not.
+    // Between two declarations the cascade decides by layer and priority;
+    // the theme is told to keep one instead of the tooling guessing.
+    for (const [first, second] of [
+      ['--primary: #3e6b56', sage],
+      [`${sage} !important`, '--primary: #ff0000'],
+      ['--primary: #123456', '--primary: oklch(0.5 0.1 160)'],
+    ])
+      for (const layer of [false, true]) {
+        theme((others) =>
+          layer
+            ? `:root { ${others} ${first}; }\n@layer theme { :root { ${second}; } }\n`
+            : `:root { ${others} ${first}; ${second}; }\n`,
+        );
+        assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), [twice]);
+        assert.throws(() => colours(), /sets no --primary and --primary-foreground/);
+      }
+    theme((others) => `:root { ${others} --primary: #123456 !important; }\n@layer theme { :root { --primary: #9c4128 !important; } }\n`);
+    assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), [twice]);
+    // A rule under a condition or on another selector does not count.
     app(`${COMPLETE} }\n.dark { --primary: #ff0000; }\n@media (prefers-color-scheme: dark) { :root { --primary: #ff0000; }`);
-    assert.equal(colours().dark.background, '#1957ed');
-    app(`${COMPLETE} }\n@layer theme { :root { --primary: #000000; }`);
+    assert.deepEqual(themeProblems(dir, MONOGRAM_ROLES), []);
     assert.equal(colours().dark.background, '#1957ed');
     app(COMPLETE.replace(/--primary: [^;]*;/, '') + ' }\n.dark { --primary: #ff0000; }\n:root {');
     assert.match(themeProblems(dir, MONOGRAM_ROLES).join(), /sets no --primary;/);
-    // A later declaration in another form is the one the browser uses.
-    app(COMPLETE.replace(/--primary: [^;]*;/, `${sage};\n  --primary: oklch(0.5 0.1 160);`));
-    assert.match(themeProblems(dir, MONOGRAM_ROLES).join(), /sets --primary to oklch\(0\.5 0\.1 160\);/);
   });
 
   it('reads a role by its exact name', () => {

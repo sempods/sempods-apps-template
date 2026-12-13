@@ -186,8 +186,9 @@ Apps on a design system of their own (#213, #217):
   `--primary: #1957ed`, for the same colour in light and dark mode; a theme
   for light mode only no longer repeats each colour in `light-dark()`.
   `regenerate`, `icon`, `check` and the generated page, manifest and splash
-  read it. Other notations still stop `regenerate` with the theme file and
-  the role. The colour workflow names the four roles in one table and says
+  read it. Other notations, and a role declared more than once on `:root`,
+  stop `regenerate` with the theme file and the role; the roles may sit in
+  a cascade layer. The colour workflow names the four roles in one table and says
   to pin `color-scheme: light` in a light-only theme.
 - `pnpm run new-app <id> --ui none` creates the app's frame from native
   elements and a `<dialog>` of the app's own, without the kit's components,
@@ -264,10 +265,12 @@ and drop the script and the step. Ask the owner first.
 
 If `regenerate`, `migrate` or `check` names a theme role, fix it in the
 named theme file as the [colour instructions](instructions/colours.md#roles-the-tooling-reads)
-say, then run `pnpm run regenerate`. A theme for light mode only writes
-each role as one six-digit hex colour, as in `--primary: #1957ed`, and sets
-`color-scheme: light` in its `:root`. Without
-an `icon.svg`, also run `pnpm run icon <id>` after adding
+say, then run `pnpm run regenerate`. A role the theme declares more than
+once on `:root`, such as a fallback before `light-dark()`, is named too:
+keep the declaration the app uses and remove the others. A theme for light
+mode only writes each role as one six-digit hex colour, as in
+`--primary: #1957ed`, and sets `color-scheme: light` in its `:root`.
+Without an `icon.svg`, also run `pnpm run icon <id>` after adding
 `--primary-foreground`.
 
 An app that uses `src/examples/SourceBadge.tsx` from 0.11.0 keeps working.

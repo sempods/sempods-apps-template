@@ -132,9 +132,9 @@ const TYPES = { '.css': 'text/css', '.js': 'text/javascript' };
 /**
  * The reports of one built app under each colour preference: `{ scheme:
  * report }`, with `error` for a scheme whose check threw; null when the
- * app's stylesheets, as the browser loaded them, do not bridge the UI kit's
- * action roles, which the check measures, to the SDK's tokens: the app is
- * on its own design system.
+ * app's stylesheets, as the browser loaded them, do not carry the UI kit's
+ * action variants, which the check measures, and their bridge to the SDK's
+ * tokens: the app is on its own design system.
  * Throws when a stylesheet the page links does not load.
  */
 export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
@@ -180,22 +180,33 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
         `the built page links a stylesheet that does not load: ${unloaded.join(', ')}`,
       );
     // The kit's stylesheet bridges its action roles to the SDK's tokens on
-    // the root (part 3 of @sempods/app-ui/styles.css); an app on its own
-    // design system maps them to its own, and may use an action token of
-    // its own on a component. Read from the declarations as the browser
-    // parsed them, through imports, layers and media rules.
+    // the root and sets those roles per action variant, the root's
+    // data-actions and data-secondary (parts 2 and 3 of
+    // @sempods/app-ui/styles.css): the variants this check measures. An app
+    // on its own design system may map an SDK token to an action colour of
+    // its own, but has no such variants. Read from the declarations as the
+    // browser parsed them, through imports, layers and media rules.
     const kit = await page.evaluate(() => {
-      const bridges = (rules) =>
-        [...rules].some(
-          (rule) =>
-            (/:root\b/.test(rule.selectorText ?? '') &&
-              rule.style
-                .getPropertyValue('--sempods-primary-bg')
-                .replace(/\s+/g, '') === 'var(--action)') ||
-            (rule.cssRules && bridges(rule.cssRules)) ||
-            (rule.styleSheet && bridges(rule.styleSheet.cssRules)),
-        );
-      return [...document.styleSheets].some((sheet) => bridges(sheet.cssRules));
+      const found = { bridge: false, variant: false };
+      const walk = (rules) => {
+        for (const rule of rules) {
+          const selector = rule.selectorText ?? '';
+          if (
+            /:root\b/.test(selector) &&
+            rule.style.getPropertyValue('--sempods-primary-bg').replace(/\s+/g, '') === 'var(--action)'
+          )
+            found.bridge = true;
+          if (
+            /:root\[data-(?:actions|secondary)=/.test(selector) &&
+            rule.style.getPropertyValue('--action-secondary')
+          )
+            found.variant = true;
+          if (rule.cssRules) walk(rule.cssRules);
+          if (rule.styleSheet) walk(rule.styleSheet.cssRules);
+        }
+      };
+      for (const sheet of document.styleSheets) walk(sheet.cssRules);
+      return found.bridge && found.variant;
     });
     if (!kit) return null;
     const reports = {};

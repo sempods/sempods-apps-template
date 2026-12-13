@@ -494,12 +494,17 @@ async function ownDesignSystemCheck(repo) {
       .join('');
     if (!styles.includes('--sempods-accent') || styles.includes('--action-secondary'))
       throw new Error('the app maps the SDK tokens itself, without the kit\'s styles');
-    // An action token of the app's own on a component does not make it a
-    // kit app.
+    // An action colour of the app's own, mapped to the SDK's tokens or on a
+    // component, does not make it a kit app.
     const index = join(app, 'src', 'index.css');
+    const own = readFileSync(index, 'utf8').replace(
+      '--sempods-primary-bg: var(--primary);',
+      '--action: #1957ed;\n    --sempods-primary-bg: var(--action);',
+    );
+    if (!own.includes('var(--action)')) throw new Error('the app maps no primary background');
     writeFileSync(
       index,
-      `${readFileSync(index, 'utf8')}\n.toolbar {\n  --action-secondary: #123456;\n  color: var(--action-secondary);\n}\n`,
+      `${own}\n.toolbar {\n  --action-secondary: #123456;\n  color: var(--action-secondary);\n}\n`,
     );
     const skipped = pnpm(['run', 'check:theme', id], { cwd: repo, stdio: 'pipe', encoding: 'utf8' });
     if (skipped.status !== 0 || !/apps\/own-design builds without the stylesheet of @sempods\/app-ui/.test(skipped.stdout))
