@@ -5,6 +5,7 @@
 // its icon takes that theme's primary colour.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import postcss from 'postcss';
 import { ifPresent, readJson } from './json.mjs';
 import { SKELETON } from './paths.mjs';
 import { UI_KIT } from './sdk.mjs';
@@ -86,29 +87,35 @@ const COLOUR = new RegExp(
   'i',
 );
 
+/** Whether a rule is a root rule the theme sets for the whole page. */
+const onRoot = (rule) => {
+  if (rule.type !== 'rule' || !rule.selectors.includes(':root')) return false;
+  for (let parent = rule.parent; parent.type !== 'root'; parent = parent.parent)
+    if (parent.type !== 'atrule' || parent.name.toLowerCase() !== 'layer')
+      return false;
+  return true;
+};
+
 /**
- * The value a theme's CSS gives a custom property, or undefined: of its
- * declarations, the last with !important, otherwise the last, as the cascade
- * picks between declarations of equal specificity, without the priority. A
- * comment sets nothing, and a custom property's name is case-sensitive.
- * Selectors and at-rules are not told apart: a theme declares its roles in
- * :root.
+ * The value a theme's CSS gives a custom property on :root, outside media
+ * and other conditions, or undefined: of its declarations there, the last
+ * with !important, otherwise the last, as the cascade picks between them,
+ * without the priority. Unparsable CSS sets nothing.
  */
 function declaredValue(css, property) {
-  const name = `--${property}`;
-  const declarations = [
-    ...css
-      .replace(/\/\*[^]*?\*\//g, ' ')
-      .matchAll(/(?:^|[;{}])\s*(--[\w-]+)\s*:([^;{}]*)/g),
-  ]
-    .filter(([, declared]) => declared === name)
-    .map(([, , text]) => {
-      const value = text.replace(/!\s*important\s*$/i, '');
-      return { value: value.trim(), important: value !== text };
-    });
+  let tree;
+  try {
+    tree = postcss.parse(css);
+  } catch {
+    return undefined;
+  }
+  const declarations = [];
+  tree.walkDecls(`--${property}`, (declaration) => {
+    if (onRoot(declaration.parent)) declarations.push(declaration);
+  });
   const winner =
     declarations.findLast(({ important }) => important) ?? declarations.at(-1);
-  return winner?.value;
+  return winner?.value.trim();
 }
 
 /**

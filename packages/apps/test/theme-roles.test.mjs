@@ -78,12 +78,12 @@ describe('theme roles of one app', () => {
       text: '#1d1d1f',
       darkText: '#1d1d1f',
     });
-    assert.deepEqual(iconColours(single), {
+    assert.deepEqual(iconColours(`:root {\n  ${single}\n}`), {
       light: { background: '#1957ed', letter: '#ffffff' },
       dark: { background: '#1957ed', letter: '#ffffff' },
     });
     // Upper case, no space and the end of the rule are read the same.
-    for (const css of ['--primary:#1957ED}', '--primary: #1957ed\n}', '--primary: #1957ed ;'])
+    for (const css of ['--primary:#1957ED}', '--primary: #1957ed\n}', '--primary: #1957ed ;}'])
       assert.deepEqual(tokenColours(`:root{${css}`, 'primary'), {
         light: '#1957ed',
         dark: '#1957ed',
@@ -124,6 +124,14 @@ describe('theme roles of one app', () => {
     // An important declaration wins over a later one without priority.
     app(COMPLETE.replace(/--primary: [^;]*;/, `${sage} !important;\n  --primary: #ff0000;`));
     assert.equal(colours().dark.background, '#a2cbb4');
+    // Only :root, also in a layer, sets a role for the whole page; a rule
+    // under a condition or on another selector does not.
+    app(`${COMPLETE} }\n.dark { --primary: #ff0000; }\n@media (prefers-color-scheme: dark) { :root { --primary: #ff0000; }`);
+    assert.equal(colours().dark.background, '#1957ed');
+    app(`${COMPLETE} }\n@layer theme { :root { ${sage}; }`);
+    assert.equal(colours().dark.background, '#a2cbb4');
+    app(COMPLETE.replace(/--primary: [^;]*;/, '') + ' }\n.dark { --primary: #ff0000; }\n:root {');
+    assert.match(themeProblems(dir, MONOGRAM_ROLES).join(), /sets no --primary;/);
     // A later declaration in another form is the one the browser uses.
     app(COMPLETE.replace(/--primary: [^;]*;/, `${sage};\n  --primary: oklch(0.5 0.1 160);`));
     assert.match(themeProblems(dir, MONOGRAM_ROLES).join(), /sets --primary to oklch\(0\.5 0\.1 160\);/);

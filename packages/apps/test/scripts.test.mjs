@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -592,6 +593,11 @@ describe('repository and tooling', () => {
         recursive: true,
         filter: (src) => !src.includes('node_modules'),
       });
+      // Installed elsewhere, the tooling has its own dependencies.
+      symlinkSync(
+        join(templateRoot, 'packages', 'apps', 'node_modules'),
+        join(elsewhere, 'tooling', 'node_modules'),
+      );
       const moved = await import(
         pathToFileURL(join(elsewhere, 'tooling', 'scripts', 'new-app.mjs'))
           .href
