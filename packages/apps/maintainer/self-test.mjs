@@ -275,6 +275,9 @@ it('selects the profile of the build mode', () => {
  * stylesheet comes through another file and the page links it with a
  * version query.
  */
+// A web font stylesheet from another origin, which Vite keeps as an import.
+const FONT_IMPORT = '@import url("https://fonts.example.invalid/family.css");';
+
 function themeCheck(repo) {
   pnpmRun(repo, 'check:theme', FIXTURE);
   const theme = join(repo, 'apps', FIXTURE, 'src', 'themes', 'sage.css');
@@ -317,7 +320,11 @@ function themeCheck(repo) {
     fails('');
     const kit = "@import '@sempods/app-ui/styles.css';";
     if (!indexCss.includes(kit)) throw new Error('the app does not import the kit');
-    writeFileSync(index, indexCss.replace(kit, "@import './kit.css';"));
+    // A web font imported from another origin stays unloaded in the check.
+    writeFileSync(
+      index,
+      `${FONT_IMPORT}\n${indexCss.replace(kit, "@import './kit.css';")}`,
+    );
     writeFileSync(join(app, 'src', 'kit.css'), `${kit}\n`);
     writeFileSync(
       config,
@@ -326,7 +333,7 @@ function themeCheck(repo) {
         "plugins: [{ name: 'version', transformIndexHtml: (html) => html.replace(/\\.css\"/g, '.css?v=42\"') }, ",
       ),
     );
-    fails(' with the kit imported through src/kit.css and a versioned stylesheet');
+    fails(' with the kit imported through src/kit.css, a versioned stylesheet and a web font from another origin');
   } finally {
     writeFileSync(theme, original);
     writeFileSync(index, indexCss);
@@ -334,7 +341,7 @@ function themeCheck(repo) {
     rmSync(join(app, 'src', 'kit.css'), { force: true });
   }
   console.log(
-    '✓ theme check in light and dark, and a failing control, also with the kit imported indirectly and a versioned stylesheet',
+    '✓ theme check in light and dark, and a failing control, also with the kit imported indirectly, a versioned stylesheet and a web font from another origin',
   );
 }
 
@@ -504,7 +511,7 @@ async function ownDesignSystemCheck(repo) {
     if (!own.includes('var(--action)')) throw new Error('the app maps no primary background');
     writeFileSync(
       index,
-      `${own}\n.toolbar {\n  --action-secondary: #123456;\n  color: var(--action-secondary);\n}\n`,
+      `${FONT_IMPORT}\n${own}\n.toolbar {\n  --action-secondary: #123456;\n  color: var(--action-secondary);\n}\n`,
     );
     const skipped = pnpm(['run', 'check:theme', id], { cwd: repo, stdio: 'pipe', encoding: 'utf8' });
     if (skipped.status !== 0 || !/apps\/own-design builds without the stylesheet of @sempods\/app-ui/.test(skipped.stdout))

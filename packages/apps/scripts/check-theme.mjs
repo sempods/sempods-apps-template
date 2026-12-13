@@ -185,9 +185,18 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
     // @sempods/app-ui/styles.css): the variants this check measures. An app
     // on its own design system may map an SDK token to an action colour of
     // its own, but has no such variants. Read from the declarations as the
-    // browser parsed them, through imports, layers and media rules.
+    // browser parsed them, through imports, layers and media rules. A
+    // stylesheet from another origin, such as an imported web font, stays
+    // unloaded and its rules unreadable: skip it.
     const kit = await page.evaluate(() => {
       const found = { bridge: false, variant: false };
+      const rulesOf = (sheet) => {
+        try {
+          return sheet?.cssRules ?? [];
+        } catch {
+          return [];
+        }
+      };
       const walk = (rules) => {
         for (const rule of rules) {
           const selector = rule.selectorText ?? '';
@@ -202,10 +211,10 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
           )
             found.variant = true;
           if (rule.cssRules) walk(rule.cssRules);
-          if (rule.styleSheet) walk(rule.styleSheet.cssRules);
+          if (rule.styleSheet) walk(rulesOf(rule.styleSheet));
         }
       };
-      for (const sheet of document.styleSheets) walk(sheet.cssRules);
+      for (const sheet of document.styleSheets) walk(rulesOf(sheet));
       return found.bridge && found.variant;
     });
     if (!kit) return null;
