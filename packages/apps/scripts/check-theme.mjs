@@ -131,7 +131,11 @@ const TYPES = { '.css': 'text/css', '.js': 'text/javascript' };
 
 /**
  * The reports of one built app under each colour preference: `{ scheme:
- * report }`, with `error` for a scheme whose check threw.
+ * report }`, with `error` for a scheme whose check threw; null when the
+ * app's stylesheets, as the browser loaded them, do not carry the UI kit's
+ * action variants, which the check measures, and their bridge to the SDK's
+ * tokens: the app is on its own design system.
+ * Throws when a stylesheet the page links does not load.
  */
 export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
   const html = readFileSync(join(outDir, 'index.html'), 'utf8');
@@ -139,6 +143,7 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
   if (stylesheets.length === 0)
     throw new Error('the built page links no stylesheet');
   const page = await browser.newPage();
+  const unloaded = [];
   const checkDir = join(kitDir, 'dist', 'theme-check');
   await page.route(`${ORIGIN}/**`, (route) => {
     const { pathname } = new URL(route.request().url());
@@ -152,7 +157,11 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
       : pathname.startsWith('/theme-check/')
         ? fileFrom(checkDir, '/theme-check/', pathname)
         : undefined;
-    if (!file) return route.fulfill({ status: 404, body: '' });
+    if (!file) {
+      if (route.request().resourceType() === 'stylesheet')
+        unloaded.push(pathname.replace(/^\/app\//, basePath));
+      return route.fulfill({ status: 404, body: '' });
+    }
     return route.fulfill({
       contentType: TYPES[file.slice(file.lastIndexOf('.'))] ?? 'text/plain',
       body: readFileSync(file),
@@ -166,6 +175,49 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
   try {
     await page.goto(`${ORIGIN}/`);
     await page.waitForFunction(() => 'themeCheck' in window);
+    if (unloaded.length > 0)
+      throw new Error(
+        `the built page links a stylesheet that does not load: ${unloaded.join(', ')}`,
+      );
+    // The kit's stylesheet bridges its action roles to the SDK's tokens on
+    // the root and sets those roles per action variant, the root's
+    // data-actions and data-secondary (parts 2 and 3 of
+    // @sempods/app-ui/styles.css): the variants this check measures. An app
+    // on its own design system may map an SDK token to an action colour of
+    // its own, but has no such variants. Read from the declarations as the
+    // browser parsed them, through imports, layers and media rules. A
+    // stylesheet from another origin, such as an imported web font, stays
+    // unloaded and its rules unreadable: skip it.
+    const kit = await page.evaluate(() => {
+      const found = { bridge: false, variant: false };
+      const rulesOf = (sheet) => {
+        try {
+          return sheet?.cssRules ?? [];
+        } catch {
+          return [];
+        }
+      };
+      const walk = (rules) => {
+        for (const rule of rules) {
+          const selector = rule.selectorText ?? '';
+          if (
+            /:root\b/.test(selector) &&
+            rule.style.getPropertyValue('--sempods-primary-bg').replace(/\s+/g, '') === 'var(--action)'
+          )
+            found.bridge = true;
+          if (
+            /:root\[data-(?:actions|secondary)=/.test(selector) &&
+            rule.style.getPropertyValue('--action-secondary')
+          )
+            found.variant = true;
+          if (rule.cssRules) walk(rule.cssRules);
+          if (rule.styleSheet) walk(rulesOf(rule.styleSheet));
+        }
+      };
+      for (const sheet of document.styleSheets) walk(rulesOf(sheet));
+      return found.bridge && found.variant;
+    });
+    if (!kit) return null;
     const reports = {};
     for (const scheme of SCHEMES) {
       await page.emulateMedia({ colorScheme: scheme });
@@ -329,7 +381,13 @@ export async function checkThemes(
         const reports = inspect
           ? await inspect(target)
           : await inspectBuild((browser ??= await start()), target);
-        results.push({ id: app.id, reports });
+        // A build without the kit's action roles is on its own design
+        // system, however its source imports its styles.
+        if (reports === null)
+          skipped.push(
+            `apps/${app.id} builds without the stylesheet of ${UI_KIT}, so it is built on its own design system; check its contrast with that design system's means and on the screens`,
+          );
+        else results.push({ id: app.id, reports });
       } catch (error) {
         if (error.message === MISSING_BROWSER) throw error;
         results.push({ id: app.id, error: error.message });
@@ -378,7 +436,7 @@ async function main() {
   else {
     for (const line of skipped) console.log(`– ${line}`);
     for (const line of lines) console.log(line);
-    if (results.length === 0) console.log('No app uses the UI kit yet.');
+    if (results.length === 0) console.log("No app uses the UI kit's styles yet.");
     console.log(
       ok
         ? '\ncheck:theme passed. Check the screens visually as well.'

@@ -15,7 +15,9 @@ Use `pnpm run new-app <id> --theme sage` or change the one theme import in
 CSS file in `src/themes/` belongs to the app: change role values there,
 without copying components or introducing a theme provider. Keep foreground
 and background pairs together. Run `pnpm run check:theme <id>` after changes
-and inspect the actual screens in both modes.
+and inspect the actual screens in both modes. An app on its own design
+system has no kit stylesheet for the command to check; see
+[own design system](app-workflow.md#own-design-system).
 
 Use roles such as `--background`, `--primary` and `--muted-foreground` in
 components. The UI kit maps them to the SDK's `--sempods-*` tokens; do not
@@ -26,9 +28,14 @@ button variants without replacing colours.
 
 ## Roles the tooling reads
 
-The tooling reads four roles from the theme file. Write each of them as
-`light-dark(#light, #dark)` with six-digit hex colours, also in a theme for
-one colour scheme only: `--primary: light-dark(#1957ed, #1957ed)`.
+The tooling reads four roles from the theme file's `:root` rule, also
+inside `@layer`, not under `@media` or another selector. Declare each role
+there once; between several declarations the browser decides by layer and
+priority, so `check` asks to keep one. Write each of them as
+`light-dark(#light, #dark)` with six-digit hex colours, or as one six-digit
+hex colour for the same colour in light and dark mode:
+`--primary: #1957ed`. Other notations (`oklch()`, `var()`, a short or
+transparent hex colour) work in the browser, but the tooling cannot read them.
 
 | Role | Read by | Without it |
 | --- | --- | --- |
@@ -39,7 +46,17 @@ one colour scheme only: `--primary: light-dark(#1957ed, #1957ed)`.
 
 `pnpm run check` names the theme file and the role when one is missing or in
 another form. `pnpm run check:theme <id>` checks the contrast of all roles
-in a browser.
+in a browser for an app on the UI kit's stylesheet.
+
+A theme for light mode only, such as one from a design system without dark
+tokens, writes single colours and also sets `color-scheme: light` in its
+`:root`. Otherwise the browser's own controls and scrollbars, and the SDK's
+surfaces in any token the theme leaves unset, still turn dark in dark mode.
+For an app on the kit, `check:theme` then samples light mode only.
+
+A repository whose apps share a design system ships its theme once, as
+`themes/<name>.css` at the repository root; see
+[own design system](app-workflow.md#own-design-system).
 
 ## Page, installed app and catalog
 

@@ -87,7 +87,7 @@ with storage or privacy claims only as the app provides them (#227).
 
 `regenerate` stops when an app's theme lacks `--background`, `--foreground`
 or `--primary`, or writes one of them in another form than
-`light-dark(#light, #dark)`. Before, it fell back to the sage colours without
+`light-dark(#light, #dark)` or a single six-digit hex colour. Before, it fell back to the sage colours without
 a word. It names the theme file and the role, regenerates the other apps and
 leaves that app's generated files as they are; `migrate` notes the same.
 Without an imported theme file the plain colours still apply. `check` names
@@ -180,6 +180,33 @@ nothing is cached, and the preview address gets `noindex`. The app's own
 description and page stay apart. The app workflow and the publish guide link
 to it (#219).
 
+Apps on a design system of their own (#213, #217):
+
+- A theme role the tooling reads may be a single six-digit hex colour,
+  `--primary: #1957ed`, for the same colour in light and dark mode; a theme
+  for light mode only no longer repeats each colour in `light-dark()`.
+  `regenerate`, `icon`, `check` and the generated page, manifest and splash
+  read it. Other notations, and a role declared more than once on `:root`,
+  stop `regenerate` with the theme file and the role; the roles may sit in
+  a cascade layer. The colour workflow names the four roles in one table and says
+  to pin `color-scheme: light` in a light-only theme.
+- `pnpm run new-app <id> --ui none` creates the app's frame from native
+  elements and a `<dialog>` of the app's own, without the kit's components,
+  `src/examples/`, `lucide-react` and the kit's stylesheet. Its
+  `src/index.css` maps the SDK's `--sempods-*` tokens from the theme for
+  the owner to point at the design system's tokens. The app keeps the
+  router and `I18nProvider` from `@sempods/app-ui`. `check:theme` builds every
+  app and skips one whose build does not carry the kit's stylesheet, also
+  when named, and says why.
+- `themes/<name>.css` at the repository root offers a repository's own theme
+  to `new-app --theme <name>`, beside the skeleton's; the new app gets a copy.
+  A skeleton theme's name keeps choosing the skeleton's theme. `check`
+  reports such a clash, a name the import line cannot name and every role a
+  repository theme lacks, `--primary-foreground` included.
+- The app workflow's "Own design system" says when to use both, lists the
+  `--sempods-*` tokens to map and where the installed packages define them,
+  and covers the light-only case and the icon.
+
 `build-site --preview-origin <origin>`, or `SEMPODS_PREVIEW_ORIGIN` in the
 build's environment, builds the preview profile for an address that
 `apps.json` does not record, such as one per pull request. The apps sign in
@@ -263,9 +290,12 @@ and drop the script and the step. Ask the owner first.
 
 If `regenerate`, `migrate` or `check` names a theme role, fix it in the
 named theme file as the [colour instructions](instructions/colours.md#roles-the-tooling-reads)
-say, then run `pnpm run regenerate`. A theme for one colour scheme repeats
-the light colour, as in `--primary: light-dark(#1957ed, #1957ed)`. Without
-an `icon.svg`, also run `pnpm run icon <id>` after adding
+say, then run `pnpm run regenerate`. A role the theme declares more than
+once on `:root`, such as a fallback before `light-dark()`, is named too:
+keep the declaration the app uses and remove the others. A theme for light
+mode only writes each role as one six-digit hex colour, as in
+`--primary: #1957ed`, and sets `color-scheme: light` in its `:root`.
+Without an `icon.svg`, also run `pnpm run icon <id>` after adding
 `--primary-foreground`.
 
 An app that uses `src/examples/SourceBadge.tsx` from 0.11.0 keeps working.

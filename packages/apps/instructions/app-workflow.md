@@ -52,8 +52,10 @@ know their names") is worth more than a question about style. The moment
 settles the first screen; the questions below about people and data still
 settle who reads and changes what.
 
-Propose a fitting layout, name, monogram and theme yourself. Offer "choose
-for me" with the sage theme; explain the other themes only if the owner
+Propose a fitting layout, name, monogram and theme yourself. When the
+repository's `AGENTS.md` or a `themes/` folder at its root names a design
+system of its own, follow [own design system](#own-design-system) instead of
+proposing a theme. Otherwise offer "choose for me" with the sage theme; explain the other themes only if the owner
 wants a choice: fresh (petrol) or warm (terracotta on cream). Calm (neutral
 graphite) and playful (violet) remain available. See the
 [colour workflow](colours.md) for palette roles, PWA colours and overrides.
@@ -254,7 +256,8 @@ pnpm run dev konsum
 
 `--text-language` names the language the title and description are written
 in (`de` or `en`). `new-app` also accepts `--language de` or `--language en`
-for one fixed UI language, which is then also the text language, and
+for one fixed UI language, which is then also the text language,
+`--ui none` for an app on its [own design system](#own-design-system) and
 `--no-pwa`. It writes the title and description to `apps/<id>/app.json`; an
 app shown in both languages needs the description in the other one too, as
 in [the app's description](#describe-the-app-in-appjson). It never
@@ -272,6 +275,69 @@ the browser missing, run `pnpm run check:theme --install-browser` once. The
 first app adds its dependency tree to `pnpm-lock.yaml` (several thousand
 lines); that is expected, so point the owner to the app's own files when they
 review the change.
+
+### Own design system
+
+Some repositories require another design system than the UI kit for every
+app, such as a company's Tailwind design system. Create those apps with
+`--ui none` and the repository's theme, and record both in the owner section
+of `AGENTS.md` so every new app gets them:
+
+```sh
+pnpm run new-app <id> --title "<title>" --text-language en \
+  --theme <name> --ui none
+```
+
+- **`--ui none`** creates the same frame (header, `AppAccess`, `Notices`, the
+  overview, the editor and the creation form) from native elements and a
+  small `src/Dialog.tsx` on the browser's `<dialog>`, without `src/examples/`,
+  `lucide-react` and the kit's stylesheet. Replace these elements with the
+  design system's components and keep their behaviour. Where this workflow
+  names a kit component (`ScreenDialog`, `ActionButton`, `ContextSwitch`, …),
+  use the design system's counterpart for the behaviour it describes. The
+  app still imports the router (`useNav`, `replaceUrl`, `AddressModel`,
+  `Nav`) and `I18nProvider` from `@sempods/app-ui`, which has no entry point
+  without components yet; a lint rule that bans the kit has to allow these
+  names. `pnpm run check:theme` checks only apps on the kit's stylesheet:
+  check the contrast with the design system's own means and on the screens.
+- **A repository theme**, `themes/<name>.css` at the repository root, sets
+  the [roles the tooling reads](colours.md#roles-the-tooling-reads) once for
+  all apps; `--theme <name>` offers it beside the skeleton's themes. Name it
+  in lowercase words joined by hyphens and not after a skeleton theme (sage,
+  calm, fresh, playful, warm): such a name keeps choosing the skeleton's
+  theme, and `pnpm run check` reports the clash. `check` holds every
+  repository theme to all four roles, as `new-app` draws the icon from it.
+  `new-app` copies it to the app's `src/themes/`, and the app owns that copy:
+  to bring a later change of the repository theme to an app, copy the file
+  there again, then run `pnpm run regenerate` and `pnpm run icon <id>`.
+- **The SDK's tokens.** The SDK's sign-in, dialogs, editor and notices read
+  `--sempods-*` tokens. Without the kit's stylesheet, the app's
+  `src/index.css` sets them from the theme's roles; point each at the
+  design system's token instead. A token left unset keeps the SDK's sage
+  default, the font `system-ui`.
+
+  | Token | For |
+  | --- | --- |
+  | `--sempods-bg`, `--sempods-text`, `--sempods-muted` | Surface, text and secondary text |
+  | `--sempods-line`, `--sempods-field-line` | Separators; field borders, 3:1 against the surface |
+  | `--sempods-accent`, `--sempods-on-accent` | Accent and the text on it |
+  | `--sempods-primary-bg`, `--sempods-primary-text`, `--sempods-primary-border` | Primary actions |
+  | `--sempods-secondary-bg`, `--sempods-secondary-text`, `--sempods-secondary-border` | Secondary actions |
+  | `--sempods-focus` | Focus outline |
+  | `--sempods-danger`, `--sempods-warning` | Errors and warnings in notices |
+  | `--sempods-font`, `--sempods-radius` | Font family and corner radius |
+
+  The installed packages define them: the kit's mapping in part 3 of
+  `node_modules/@sempods/app-ui/styles.css`, the notice colours and the
+  frame an app dialog gives the editor (`data-sempods-frame`,
+  `--sempods-frame-*`) in the SDK's `react-authoring.md`.
+- **Light mode only.** For a design system without dark tokens, write the
+  theme's roles as single hex colours and pin `color-scheme: light`, as the
+  [colour workflow](colours.md#roles-the-tooling-reads) describes.
+- **The icon.** Without an `icon.svg` of the app's own, `pnpm run icon <id>`
+  draws the monogram from `--primary` and `--primary-foreground`, and
+  `pnpm run check` reports a missing `--primary-foreground` until the theme
+  sets it.
 
 ### Build the screen
 
@@ -479,10 +545,12 @@ Never edit anything under `node_modules`.
   variants, never single components: "a warmer palette" changes the palette
   roles, "filled action buttons" sets
   `data-actions="solid"` on `<html>` in `index.html`, "outlined secondary
-  actions" `data-secondary="outline"`. Do not set the `--sempods-*` tokens or
+  actions" `data-secondary="outline"`. Do not set the `--sempods-*` tokens
+  (only an app on its [own design system](#own-design-system) maps them) or
   give components colour values of their own. After any change to the theme
   or the variants, run `pnpm run check:theme <id>`; fix the roles it names
-  and run it again until it passes.
+  and run it again until it passes. It skips an app on its own design
+  system, which checks the contrast as that section says.
 - Keep the skeleton's `build.cssTarget: 'esnext'` in `vite.config.ts`: native
   `light-dark()` lets an app appearance choice override the device preference.
 - The generated HTML and PWA manifest take their initial colours from the
@@ -498,7 +566,8 @@ Never edit anything under `node_modules`.
   as a stable installed-app brand colour; browser/installed chrome support
   depends on the platform. Existing app files remain the owner's.
 - Keep `src/index.css` as the skeleton has it: the layer order first, then
-  Tailwind, the UI kit and the theme. Put the app's own global rules in
+  Tailwind, the UI kit and the theme; an app on its own design system has
+  its token mapping in place of the kit. Put the app's own global rules in
   `@layer base`; an unlayered element rule (`button { … }`) overrides every
   SDK rule, the sign-in screen's included.
 - Tick a row with the kit's `Checkbox`, named with `aria-label` ("Done:

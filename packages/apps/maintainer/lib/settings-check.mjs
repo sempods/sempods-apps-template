@@ -199,11 +199,12 @@ async function exercise(page, where, returnTo, settingsLabel, sizes) {
   assert.equal((await shown(page)).fontSize, sizes.large, `${where}: larger text`);
   await page.keyboard.press('Escape');
   await german.waitFor({ state: 'hidden' });
-  assert.equal(
-    await returnTo().evaluate((el) => el === document.activeElement),
-    true,
-    `${where}: Escape returns the focus`,
-  );
+  // React Aria's FocusScope returns the focus in the animation frame after
+  // the dialog unmounts, so it can still be on <body> when hidden resolves.
+  const returned = await page
+    .waitForFunction((el) => el === document.activeElement, await returnTo().elementHandle())
+    .then(() => true, () => false);
+  assert.equal(returned, true, `${where}: Escape returns the focus`);
   return german;
 }
 
