@@ -306,6 +306,27 @@ describe('fields() against the shapes', () => {
     assert.deepEqual(compareFields({ copy }, shapes), { problems: [], notCovered: [] });
   });
 
+  it('matches a tag against sh:languageIn as language ranges', () => {
+    writeFileSync(
+      shapes,
+      `${PREFIXES}@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+      <#Copy> a sh:NodeShape ; sh:targetClass schema:Copy ;
+        sh:property [ sh:path schema:headline ; sh:datatype rdf:langString ; sh:uniqueLang true ; sh:minLength 1 ;
+          sh:languageIn ("EN" "de") ],
+          [ sh:path schema:headline ; sh:languageIn ("en-GB" "fr") ] .`,
+    );
+    const headline = (language) =>
+      definition({ headline: text(`${schema}headline`, { language, optional: true }) }, `${schema}Copy`);
+    assert.deepEqual(compareFields({ copy: headline('en-gb') }, shapes).problems, []);
+    // Each sh:languageIn holds: de passes the first, not the second.
+    assert.deepEqual(compareFields({ copy: headline('de') }, shapes).problems, [
+      'copy.headline (https://schema.org/headline) is text tagged de in fields(), which sh:languageIn does not allow',
+    ]);
+    assert.deepEqual(compareFields({ copy: headline('en') }, shapes).problems, [
+      'copy.headline (https://schema.org/headline) is text tagged en in fields(), which sh:languageIn does not allow',
+    ]);
+  });
+
   it('reaches a shared type through sh:node and leaves staged shapes out', () => {
     writeFileSync(
       shapes,

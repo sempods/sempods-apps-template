@@ -65,7 +65,8 @@ function both(a, b) {
     maxCount: lower(a.maxCount, b.maxCount),
     minLength: Math.max(a.minLength, b.minLength),
     uniqueLang: a.uniqueLang || b.uniqueLang,
-    languageIn: meet(a.languageIn, b.languageIn),
+    // Each sh:languageIn holds on its own: a tag must match one range of each.
+    languageIn: [...a.languageIn, ...b.languageIn],
     in: meet(a.in, b.in),
     class: a.class ?? b.class,
   };
@@ -91,12 +92,23 @@ function properties(store, shapes) {
         maxCount: number('maxCount'),
         minLength: number('minLength') ?? 0,
         uniqueLang: value('uniqueLang')?.value === 'true',
-        languageIn: value('languageIn') && list(store, value('languageIn')),
+        languageIn: value('languageIn') ? [list(store, value('languageIn'))] : [],
         in: value('in') && list(store, value('in')),
         class: value('class')?.value,
       }));
     }
   return result;
+}
+
+/**
+ * Whether a language tag matches a basic language range, as SPARQL's
+ * langMatches and so sh:languageIn compare them: case-insensitively, the
+ * range itself or the range followed by a subtag, and "*" any tag.
+ */
+function matchesRange(tag, range) {
+  const t = tag.toLowerCase();
+  const r = range.toLowerCase();
+  return r === '*' ? t !== '' : t === r || t.startsWith(`${r}-`);
 }
 
 const SINGLE = new Set(['flag', 'iri', 'date', 'dateTime']);
@@ -120,7 +132,7 @@ function fieldProblems(field, p) {
     } else {
       if (p.datatype !== LANG_STRING)
         problems.push(`is text tagged ${field.language} in fields(): use sh:datatype rdf:langString`);
-      if (p.languageIn && !p.languageIn.includes(field.language))
+      if (!p.languageIn.every((ranges) => ranges.some((range) => matchesRange(field.language, range))))
         problems.push(`is text tagged ${field.language} in fields(), which sh:languageIn does not allow`);
       if (p.maxCount !== 1 && !p.uniqueLang)
         problems.push('holds one value per language in fields(): add sh:uniqueLang true');
