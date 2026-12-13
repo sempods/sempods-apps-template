@@ -55,8 +55,10 @@ const CONTENT = ['in', 'hasValue', 'pattern', 'flags', 'minLength', 'maxLength',
   'lessThanOrEquals'].map((name) => `${SH}${name}`);
 const LINK_CONTENT = [...CONTENT, `${SH}class`, `${SH}node`];
 const TARGETS = ['targetClass', 'targetNode', 'targetSubjectsOf', 'targetObjectsOf'].map((name) => `${SH}${name}`);
-const QUALIFIED = ['qualifiedValueShape', 'qualifiedMinCount', 'qualifiedMaxCount', 'qualifiedValueShapesDisjoint']
-  .map((name) => `${SH}${name}`);
+// What a broader qualified value shape makes too strict: more values match
+// it, so an upper bound or disjointness from its siblings may fail where the
+// full shape passes. A lower bound only gets easier and stays.
+const QUALIFIED_UPPER = ['qualifiedMaxCount', 'qualifiedValueShapesDisjoint'].map((name) => `${SH}${name}`);
 const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
 
 /** The items of an RDF list. */
@@ -89,8 +91,9 @@ function rdfList(graph, items) {
  * sh:or, sh:xone and sh:not, the only ways SHACL Core nests shapes. Nested
  * shapes are replaced by copies, so a shape used elsewhere stays as it is.
  * Says whether it removed anything. Without content rules, sh:xone
- * alternatives may all match, so it becomes sh:or; sh:not and a qualified
- * value shape would then reject values the full shape accepts, so they go.
+ * alternatives may all match, so it becomes sh:or; sh:not would then reject
+ * values the full shape accepts, so it goes, as do the upper bound and
+ * disjointness of a qualified value shape; its lower bound stays.
  */
 function withoutContent(graph, shape, link, copies = new Map()) {
   let removed = false;
@@ -116,8 +119,8 @@ function withoutContent(graph, shape, link, copies = new Map()) {
       graph.removeQuad(quad(shape, at(key), target));
       removed ||= changed;
       if (changed && key === 'qualifiedValueShape')
-        for (const parameter of QUALIFIED) graph.removeQuads(graph.getQuads(shape, parameter, null, null));
-      else if (!(changed && key === 'not')) graph.addQuad(quad(shape, at(key), copy));
+        for (const parameter of QUALIFIED_UPPER) graph.removeQuads(graph.getQuads(shape, parameter, null, null));
+      if (!(changed && key === 'not')) graph.addQuad(quad(shape, at(key), copy));
     }
   for (const key of ['and', 'or', 'xone'])
     for (const members of graph.getObjects(shape, at(key), null)) {
@@ -318,13 +321,19 @@ async function probe(store, shapes, name, definition, fields, instants, inShape)
     }
 
   // The form of every value counts; the content rules only for empty text,
-  // the one chosen value fields() itself may write.
+  // the one chosen value fields() itself may write: a result on "", or a
+  // result without a value, such as a qualified count, that the record with
+  // every field, which has no empty text, does not have.
   const paths = new Set([...fields.map(([, field]) => field.predicate), ...instants.map(([, predicate]) => predicate)]);
   const onPath = (result) => result.path?.termType === 'NamedNode' && paths.has(result.path.value);
   const empty = (result) => result.value?.termType === 'Literal' && result.value.value === '';
+  const full = (await new SHACLValidator(graph).validate(data)).results.filter(onPath);
+  const key = (result) =>
+    [result.path.value, result.sourceShape?.value, result.sourceConstraintComponent?.value].join(' ');
+  const everyField = new Set(full.filter((result) => result.focusNode?.value === samples[0].subject.value).map(key));
   const results = [
     ...(await new SHACLValidator(form).validate(data)).results.filter(onPath),
-    ...(await new SHACLValidator(graph).validate(data)).results.filter((result) => onPath(result) && empty(result)),
+    ...full.filter((result) => empty(result) || (!result.value && !everyField.has(key(result)))),
   ];
   const bySubject = new Map(samples.map((item) => [item.subject.value, []]));
   for (const result of results) bySubject.get(result.focusNode?.value)?.push(result);

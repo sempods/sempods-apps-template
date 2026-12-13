@@ -480,6 +480,24 @@ describe('fields() against the shapes', () => {
     // something; that is the app's to keep.
     write('sh:qualifiedValueShape [ sh:pattern "^X" ] ; sh:qualifiedMaxCount 0');
     assert.deepEqual((await compareFields({ copy }, shapes)).problems, []);
+    // Its lower bound still holds against the broader shape: a required
+    // field described only through it stays required.
+    writeFileSync(
+      shapes,
+      `${PREFIXES}<#Copy> a sh:NodeShape ; sh:targetClass schema:Copy ;
+        sh:property [ sh:path schema:name ; sh:maxCount 1 ;
+          sh:qualifiedValueShape [ sh:datatype xsd:string ; sh:minLength 1 ] ; sh:qualifiedMinCount 1 ] .`,
+    );
+    assert.deepEqual((await compareFields({ copy }, shapes)).problems, []);
+    writeFileSync(
+      shapes,
+      `${PREFIXES}<#Copy> a sh:NodeShape ; sh:targetClass schema:Copy ;
+        sh:property [ sh:path schema:name ; sh:maxCount 1 ;
+          sh:qualifiedValueShape [ sh:datatype xsd:string ] ; sh:qualifiedMinCount 1 ] .`,
+    );
+    assert.deepEqual((await compareFields({ copy }, shapes)).problems, [
+      'copy.name (https://schema.org/name) rejects empty text in fields(): add sh:minLength 1',
+    ]);
     write('sh:qualifiedValueShape [ sh:datatype xsd:string ] ; sh:qualifiedMinCount 2');
     assert.deepEqual((await compareFields({ copy }, shapes)).problems, [
       'copy.name (https://schema.org/name) needs at least 2 values that match its nested rules, in a record with every field',
