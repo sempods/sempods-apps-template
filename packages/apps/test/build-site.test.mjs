@@ -834,6 +834,10 @@ describe('build-site', () => {
     const catalog = json('apps.jsonld');
     assert.equal(catalog.numberOfItems, 0);
     assert.deepEqual(catalog.itemListElement, []);
+    // A preview without a catalog names the default title and no description.
+    assert.ok(overview.includes('<meta property="og:title" content="Apps" />'));
+    assert.ok(overview.includes('<meta property="og:locale:alternate" content="de_DE" />'));
+    assert.doesNotMatch(overview, /og:description|name="description"/);
     const data = embedded(overview);
     assert.equal(data['@type'], 'CollectionPage');
     assert.equal(data.mainEntity.numberOfItems, 0);
@@ -867,8 +871,21 @@ describe('build-site', () => {
     const overview = read('index.html');
     assert.equal(overview.match(/<h1\b/g).length, 1);
     assert.ok(overview.includes('<link rel="canonical" href="https://apps.example.org/" />'));
-    // The description in the catalog's first language.
+    // The description in the catalog's first language, and a link preview
+    // with the catalog's name and description, without an image.
     assert.ok(overview.includes('<meta name="description" content="Kleine Apps." />'));
+    for (const tag of [
+      '<meta property="og:type" content="website" />',
+      '<meta property="og:url" content="https://apps.example.org/" />',
+      '<meta property="og:title" content="Danilos Apps" />',
+      '<meta property="og:description" content="Kleine Apps." />',
+      '<meta property="og:site_name" content="Danilos Apps" />',
+      '<meta property="og:locale" content="de_DE" />',
+      '<meta property="og:locale:alternate" content="en_US" />',
+      '<meta name="twitter:card" content="summary" />',
+    ])
+      assert.ok(overview.includes(tag), tag);
+    assert.doesNotMatch(overview, /og:image/);
     const catalog = json('apps.jsonld');
     const { '@context': context, ...list } = catalog;
     const data = embedded(overview);
@@ -921,11 +938,9 @@ describe('build-site', () => {
     }
     assert.equal(embedded(read('index.html')).name.de, `Apps ${evil}`);
     assert.equal(embedded(read('apps/konsum/index.html')).mainEntity.name.de, `Einkauf ${evil}`);
-    assert.ok(
-      read('index.html').includes(
-        '<meta name="description" content="Kurz &#60;/script&#62;&#60;script&#62;alert(1)&#60;/script&#62; &#60;b&#62; &#38; --&#62;" />',
-      ),
-    );
+    const escaped = '&#60;/script&#62;&#60;script&#62;alert(1)&#60;/script&#62; &#60;b&#62; &#38; --&#62;';
+    assert.ok(read('index.html').includes(`<meta name="description" content="Kurz ${escaped}" />`));
+    assert.ok(read('index.html').includes(`<meta property="og:title" content="Apps ${escaped}" />`));
   });
 
   it('refuses screenshots that do not match their files', () => {

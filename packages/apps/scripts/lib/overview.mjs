@@ -806,11 +806,22 @@ export function renderOverview(entries, catalog, data) {
       catalog.lang,
     ).text;
   const address = data?.mainEntity['@id'];
-  // Machines find the same list in the site catalog, and embedded here.
+  const [first, ...others] = languages;
+  // Machines find the same list in the site catalog, and embedded here. A
+  // link preview shows the catalog's name and description in its first
+  // language, without an image: the catalog has none a preview can show.
   const head = [
     address ? `\n    <link rel="canonical" href="${escape(address)}" />` : '',
     '\n    <link rel="alternate" type="application/ld+json" href="/apps.jsonld" />',
     description ? meta('name', 'description', description) : '',
+    meta('property', 'og:type', 'website'),
+    address ? meta('property', 'og:url', address) : '',
+    meta('property', 'og:title', titles[first]),
+    description ? meta('property', 'og:description', description) : '',
+    meta('property', 'og:site_name', titles[first]),
+    meta('property', 'og:locale', OG_LOCALES[first]),
+    ...others.map((language) => meta('property', 'og:locale:alternate', OG_LOCALES[language])),
+    meta('name', 'twitter:card', 'summary'),
     data ? linkedData(data) : '',
     entries.length ? forward(entries) : '',
   ].join('');

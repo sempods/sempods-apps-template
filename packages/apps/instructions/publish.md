@@ -114,6 +114,8 @@ page and its files. Leave an app that nobody else may see out of
   takes it over, and the app's launch address and identity stay
   `https://<host>/<id>/`. An old link to `/#<id>` on the overview leads to
   the page.
+- **The overview**, `https://<host>/`, gives a link preview the catalog's
+  name and description in its first language, without an image.
 - **Chrome** shows a larger install dialog with the description and
   screenshots once the manifest has at least one screenshot for the device:
   on Android from Chrome 94 the ones that are not `wide`, on the desktop from

@@ -154,9 +154,11 @@ have `"creativeWorkStatus": "Draft"` in `app.jsonld` and in their card, and
 their page asks search engines not to index it; the app's launch address,
 identity, `client.json`, `did.json` and sign-in stay. The overview names
 `/` as canonical and the catalog's description as its own, in the catalog's
-first language, and embeds a `CollectionPage` whose main entity is the
-list of `apps.jsonld`; each app's page embeds a `WebPage` whose main entity
-is the app, from its `app.jsonld`. Markup in catalog or app texts cannot
+first language, gives link previews Open Graph and a summary card with the
+catalog's name and description, without an image, and embeds a
+`CollectionPage` whose main entity is the list of `apps.jsonld`; each app's
+page embeds a `WebPage` whose main entity is the app, from its
+`app.jsonld`. Markup in catalog or app texts cannot
 end the script. `_headers` links the overview to `/apps.jsonld` and each
 app's page and start page to its `app.jsonld` with a `Link` header, which
 JSON-LD processors follow. The publish guide shows how to keep an app as a
