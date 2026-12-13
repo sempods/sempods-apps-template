@@ -92,7 +92,9 @@ before people find it on the overview, set `listing` in its entry in
 
 - `"draft"` leaves it off the overview and out of `apps.jsonld`. Its page,
   `https://<host>/apps/<id>/`, is still built: send that address to the
-  people who review it. `build-site` prints it.
+  people who review it. `build-site` prints it. An old link to `/#<id>`
+  stays on the overview, so send that address also to people who had the
+  app's old link.
 - `"draft-listed"` keeps it on the overview, marked as a draft.
 - `"published"`, or no `listing`, lists it as usual.
 
@@ -100,8 +102,9 @@ A draft's page shows the mark too and asks search engines not to index
 it, and its `app.jsonld` says it is a draft. The app itself does not change:
 it opens at `https://<host>/<id>/` with the same identity, and people can
 sign in. A draft is not private: anyone with the address can open it, its
-page and its files. Leave an app that nobody else may see out of
-`apps.json` on the branch that is published.
+page and its files. Keep an app that nobody else may see, both its folder
+`apps/<id>/` and its entry in `apps.json`, on a branch that is never
+deployed: `pnpm run check` reports a folder without an entry.
 
 ### Where screenshots and the app's page appear
 
@@ -113,7 +116,7 @@ page and its files. Leave an app that nobody else may see out of
   language. The page lies outside the app's path, so an installed app never
   takes it over, and the app's launch address and identity stay
   `https://<host>/<id>/`. An old link to `/#<id>` on the overview leads to
-  the page.
+  the page of a listed app.
 - **The overview**, `https://<host>/`, gives a link preview the catalog's
   name and description in its first language, without an image.
 - **Chrome** shows a larger install dialog with the description and

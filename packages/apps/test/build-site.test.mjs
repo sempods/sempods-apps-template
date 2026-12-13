@@ -814,6 +814,40 @@ describe('build-site', () => {
     }
   });
 
+  it("shows an unlisted draft's page as it will look once listed", () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    writeFileSync(
+      join(root, 'apps', 'konsum', 'app.json'),
+      JSON.stringify({
+        lang: 'de',
+        name: 'Einkauf',
+        name_localized: { en: 'Shopping' },
+        description: 'Was fehlt.',
+        description_localized: { en: 'What is missing.' },
+      }),
+    );
+    regenerate(root);
+    const page = (state, catalog) => {
+      listing({ konsum: state }, catalog);
+      buildSite(root, { build });
+      return read('apps/konsum/index.html').replace(/<meta name="robots"[^>]*>|\n {4}<script type="application\/ld\+json">.*<\/script>/g, '');
+    };
+    // Without a catalog, the apps' languages; with one, the catalog's.
+    for (const catalog of [undefined, { lang: 'en', name: 'Catalog' }]) {
+      const draft = page('draft', catalog);
+      assert.equal(draft, page('draft-listed', catalog));
+      assert.match(
+        draft,
+        catalog ? /<html lang="en" data-languages="en">/ : /<html lang="en" data-languages="en de">/,
+      );
+    }
+    // The catalog's language shows the translation; the German texts stay in
+    // the page's JSON-LD and app.jsonld.
+    const html = read('apps/konsum/index.html');
+    assert.match(html, /<h1><span lang="en">Shopping<\/span><\/h1>/);
+    assert.equal(embedded(html).mainEntity.name.de, 'Einkauf');
+  });
+
   it('refuses an unknown listing in plain words', () => {
     configureSite(root, { production: 'https://apps.example.org' });
     listing({ konsum: 'hidden' });
@@ -843,7 +877,7 @@ describe('build-site', () => {
     assert.equal(data.mainEntity.numberOfItems, 0);
     assert.deepEqual(data.mainEntity.itemListElement, []);
     for (const id of ['konsum', 'notes']) assert.ok(exists(`apps/${id}/index.html`));
-    // Each draft's page offers its own language, as the overview has none.
+    // Each draft's page offers the languages it would have once listed.
     assert.match(read('apps/konsum/index.html'), /<html lang="de" data-languages="de">/);
   });
 

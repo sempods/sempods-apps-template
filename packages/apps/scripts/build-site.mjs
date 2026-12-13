@@ -294,7 +294,9 @@ export function buildSite(root, { profile = 'production', build = appBuild } = {
   );
   // Each app's page in the catalog, the address to share: outside every
   // app's path, so no app's service worker or scope reaches it. A page
-  // offers the overview's languages, and an unlisted draft's own.
+  // offers the languages the overview would have with its app listed, so an
+  // unlisted draft looks as it will once published: the catalog's languages,
+  // or without a catalog those of the apps.
   for (const entry of entries) {
     const dir = join(out, ...detailPath(entry).split('/').filter(Boolean));
     mkdirSync(dir, { recursive: true });
