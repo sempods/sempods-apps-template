@@ -440,7 +440,10 @@ characters to a taken name; `<project>` stays the project name for
    `pull_request_target`, which would give forks the secrets. When a pull
    request closes, the `retire` job deploys a page without any app to its
    branch: Pages keeps the latest deployment of each branch and cannot
-   delete it, so that page takes the preview's place.
+   delete it, so that page takes the preview's place. A browser that kept
+   an installable app runs it from its service worker, which would ignore
+   the page; the job therefore puts a service worker at each app's
+   `/<id>/sw.js` that removes the app, its caches included, and reloads it.
 
    ```yaml
    name: Deploy
@@ -501,11 +504,28 @@ characters to a taken name; `<project>` stays the project name for
              node-version-file: .node-version
              cache: pnpm
          - run: pnpm install --frozen-lockfile
-         # A page without script for every address of the preview.
+         # A page without script for every address of the preview, and for
+         # each installable app a service worker that removes the app a
+         # browser keeps, so that browser shows the page too.
          - run: |
              mkdir closed
              printf '<!doctype html><title>Preview closed</title><p>This preview is closed.</p>\n' > closed/index.html
-             printf '/*\n  X-Robots-Tag: noindex\n' > closed/_headers
+             printf '/*\n  X-Robots-Tag: noindex\n/:app/sw.js\n  Cache-Control: public, max-age=0, must-revalidate\n' > closed/_headers
+             cat > retire-sw.js <<'JS'
+             self.addEventListener('install', () => self.skipWaiting());
+             self.addEventListener('activate', (event) => {
+               event.waitUntil((async () => {
+                 await self.registration.unregister();
+                 for (const key of await caches.keys()) await caches.delete(key);
+                 for (const client of await self.clients.matchAll({ type: 'window' }))
+                   client.navigate(client.url).catch(() => {});
+               })());
+             });
+             JS
+             for id in $(node -p "require('./apps.json').apps.filter((app) => app.pwa).map((app) => app.id).join(' ')"); do
+               mkdir -p "closed/$id"
+               cp retire-sw.js "closed/$id/sw.js"
+             done
          - uses: cloudflare/wrangler-action@v4
            with:
              apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -517,7 +537,9 @@ characters to a taken name; `<project>` stays the project name for
 3. Open a pull request. Its run publishes `https://pr-<n>.<pages-host>`;
    check it as "Check the deployment" describes, against a test context.
 4. When it closes, check that `https://pr-<n>.<pages-host>/<id>/` shows
-   "This preview is closed." The branch's older deployments stay reachable
+   "This preview is closed." and that `/<id>/sw.js` of an installable app
+   returns the removing worker as JavaScript; a browser that kept the app
+   shows the page a few seconds after its next visit. The branch's older deployments stay reachable
    at their commit addresses and move to the closed page; delete them in
    the Pages project's deployments if the owner wants them gone. The
    access granted to the preview stays in the Pod: the people who granted

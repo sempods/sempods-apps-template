@@ -197,8 +197,9 @@ the production profile. Every preview build's
 pull request, with Cloudflare Pages branch aliases `pr-<n>` from GitHub
 Actions as its example, led by the warning that each such preview of
 unreviewed code becomes a trusted client of the Pod. Its workflow replaces
-a closed pull request's preview with a page without any app, and the guide
-says how to withdraw what the preview was granted (#211).
+a closed pull request's preview with a page without any app and a service
+worker that removes an installable app a browser keeps, and the guide says
+how to withdraw what the preview was granted (#211).
 
 ### Upgrade notes
 
