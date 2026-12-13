@@ -142,6 +142,8 @@ For an app dedicated to a known context, set `preset.contextIri` with its
 Pod and use a context-bound screen. A public catalogue can use
 `signIn: 'optional'` or `signIn: 'none'` with a fixed Pod. Before sign-in it
 can read public data. See “Apps without sign-in” in `browser-runtime.md`.
+For shared links that preview a public resource, follow
+[public resource pages](public-pages.md).
 When one action really creates records in several contexts, follow the SDK's
 task-with-note recipe with one explicit `useCreation` per destination and
 an outcome for each.
