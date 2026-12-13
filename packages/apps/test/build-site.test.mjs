@@ -1309,19 +1309,24 @@ describe('build-site', () => {
         () => buildSite(root, { previewOrigin: PR, build }),
         /apps\/konsum: the build did not take the runtime configuration for https:\/\/pr-12\.apps\.pages\.dev\. Its vite\.config\.ts must keep pageTitle/,
       );
-      // The plugin took part, but the bundle still has the recorded
-      // preview's identity, as from the app's own generated file.
-      const generated = (appDir) =>
-        readFileSync(join(appDir, 'src', 'sempods.generated.ts'), 'utf8');
-      assert.throws(
-        () =>
-          buildSite(root, {
-            previewOrigin: PR,
-            build: (appDir, mode, outDir, options) =>
-              previewBuild(appDir, mode, outDir, options, generated(appDir)),
-          }),
-        /apps\/konsum: the build signs in as did:web:preview\.apps\.pages\.dev:konsum, not as did:web:pr-12\.apps\.pages\.dev:konsum\./,
-      );
+    });
+
+    it('leaves the bundle\'s text to the page plugin', () => {
+      // The plugin confirms the configuration; a text in the app that
+      // mentions another identity, such as a description, is no sign-in.
+      configureSite(root, { production: 'https://apps.example.org' });
+      buildSite(root, {
+        previewOrigin: PR,
+        build: (appDir, mode, outDir, options) =>
+          previewBuild(
+            appDir,
+            mode,
+            outDir,
+            options,
+            `${readFileSync(options.runtime, 'utf8')}\nconst about = "Also reads articles from did:web:archive.example.org:konsum";\n`,
+          ),
+      });
+      assert.equal(JSON.parse(read('konsum/did.json')).id, 'did:web:pr-12.apps.pages.dev:konsum');
     });
 
     it('builds a reader that never imports its generated configuration', () => {

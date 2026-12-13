@@ -22,7 +22,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -76,7 +75,7 @@ export const SITE_DIR = 'site-dist';
 
 // The page plugin of @sempods/apps/vite builds the app with the runtime
 // configuration in this file instead of its src/sempods.generated.ts, and
-// confirms that with an empty `<file>.plugin`.
+// confirms that with an empty `<file>.plugin` once the bundle is complete.
 const RUNTIME_SOURCE = 'SEMPODS_RUNTIME_SOURCE';
 
 /**
@@ -96,17 +95,6 @@ function appBuild(appDir, mode, outDir, { runtime } = {}) {
   delete env[RUNTIME_SOURCE];
   if (runtime) env[RUNTIME_SOURCE] = runtime;
   return pnpm(args, { cwd: appDir, env }).status === 0;
-}
-
-/** The did:web identities of `app` in the scripts the build wrote below `dir`. */
-function scriptIdentities(dir, app) {
-  const identity = new RegExp(`did:web:[a-z0-9.-]+:${app.id}(?![a-z0-9-])`, 'g');
-  const found = new Set();
-  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true }))
-    if (entry.isFile() && /\.m?js$/.test(entry.name))
-      for (const [match] of readFileSync(join(entry.parentPath, entry.name), 'utf8').matchAll(identity))
-        found.add(match);
-  return [...found];
 }
 
 /**
@@ -297,24 +285,13 @@ function publishSite(
     }
     if (!build(appDir, PROFILE_MODES[profile], appOut, { runtime }))
       throw new Error(`apps/${app.id}: the build failed.`);
-    // Only the page plugin puts the preview origin's identity into the app.
-    // An app that never imports its generated configuration, such as a
-    // reader without sign-in, has no identity in its scripts; any it has
-    // must be one the substituted configuration names.
-    if (runtime) {
-      if (!existsSync(`${runtime}.plugin`))
-        throw new Error(
-          `apps/${app.id}: the build did not take the runtime configuration for ${origin}. Its vite.config.ts must keep pageTitle from vite.sempods.generated.ts among its plugins.`,
-        );
-      const expected = [clientId];
-      if (recorded?.production)
-        expected.push(siteIdentity(recorded.production, app).clientId);
-      const other = scriptIdentities(appOut, app).find((id) => !expected.includes(id));
-      if (other)
-        throw new Error(
-          `apps/${app.id}: the build signs in as ${other}, not as ${clientId}. Its vite.config.ts must keep pageTitle from vite.sempods.generated.ts among its plugins.`,
-        );
-    }
+    // Only the page plugin puts the preview origin's identity into the app;
+    // it confirms that it built every module of the configuration, if the
+    // app imports it at all.
+    if (runtime && !existsSync(`${runtime}.plugin`))
+      throw new Error(
+        `apps/${app.id}: the build did not take the runtime configuration for ${origin}. Its vite.config.ts must keep pageTitle from vite.sempods.generated.ts among its plugins.`,
+      );
     const index = join(appOut, 'index.html');
     const html = ifPresent(() => readFileSync(index, 'utf8'));
     if (html === undefined)

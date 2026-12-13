@@ -283,6 +283,7 @@ describe('generated configuration', () => {
     const saved = process.env.SEMPODS_RUNTIME_SOURCE;
     try {
       const source = join(dir, 'demo.ts');
+      const marker = `${source}.plugin`;
       writeFileSync(source, 'export const preview = 1;\n');
       const generated = join(dir, 'app', 'src', 'sempods.generated.ts');
       const plugin = () => {
@@ -298,21 +299,50 @@ describe('generated configuration', () => {
         page.configResolved({ root: join(dir, 'app').replaceAll('\\', '/') });
         return page;
       };
+      // What Vite's plugin context offers generateBundle here.
+      const bundle = (page) =>
+        page.generateBundle.call({
+          emitFile: () => assert.fail('no icons to emit'),
+          error: (message) => {
+            throw new Error(message);
+          },
+        });
       process.env.SEMPODS_RUNTIME_SOURCE = source;
-      const page = plugin();
-      // It confirms it took part, before any module loads.
-      assert.equal(existsSync(`${source}.plugin`), true);
-      rmSync(`${source}.plugin`);
+      // The plugin loads the generated module from the file build-site
+      // names, and confirms once the bundle is complete.
+      let page = plugin();
       assert.equal(page.load(generated), 'export const preview = 1;\n');
       assert.equal(page.load(`${generated}?import`), 'export const preview = 1;\n');
+      assert.equal(page.transform('export const preview = 1;', generated), null);
+      assert.equal(existsSync(marker), false);
+      bundle(page);
+      assert.equal(existsSync(marker), true);
+      rmSync(marker);
       // Every other module, and the generated file of another root, load as
       // usual.
       assert.equal(page.load(join(dir, 'app', 'src', 'main.tsx')), null);
       assert.equal(page.load(join(dir, 'other', 'src', 'sempods.generated.ts')), null);
-      // Without build-site's variable, the app's own file is built.
+      // Another plugin loaded the generated module first: the build fails
+      // and nothing is confirmed.
+      page = plugin();
+      page.transform('export const local = 1;', generated);
+      assert.throws(() => bundle(page), /src[\\/]sempods\.generated\.ts was loaded by another plugin/);
+      assert.equal(existsSync(marker), false);
+      // An app that never imports the module, such as a reader without
+      // sign-in, is confirmed.
+      page = plugin();
+      page.transform('console.log(1);', join(dir, 'app', 'src', 'main.tsx'));
+      bundle(page);
+      assert.equal(existsSync(marker), true);
+      rmSync(marker);
+      // Without build-site's variable, the app's own file is built and
+      // nothing is confirmed.
       delete process.env.SEMPODS_RUNTIME_SOURCE;
-      assert.equal(plugin().load(generated), null);
-      assert.equal(existsSync(`${source}.plugin`), false);
+      page = plugin();
+      assert.equal(page.load(generated), null);
+      page.transform('export const local = 1;', generated);
+      bundle(page);
+      assert.equal(existsSync(marker), false);
     } finally {
       if (saved === undefined) delete process.env.SEMPODS_RUNTIME_SOURCE;
       else process.env.SEMPODS_RUNTIME_SOURCE = saved;

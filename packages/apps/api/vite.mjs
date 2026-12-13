@@ -11,9 +11,11 @@ const TOUCH_ICON = 'apple-touch-icon.png';
 
 // Set by build-site for a preview origin that apps.json does not record: a
 // file with the app's runtime configuration for that origin, built in place
-// of its src/sempods.generated.ts. The plugin confirms it took part with an
-// empty file beside it, `<file>.plugin`, also for an app that never imports
-// the generated configuration, such as a reader without sign-in.
+// of its src/sempods.generated.ts. Once the bundle is complete, the plugin
+// confirms with an empty file beside it, `<file>.plugin`, that every module
+// of that configuration in the bundle came from this file. An app that never
+// imports the configuration, such as a reader without sign-in, gets the
+// confirmation as well.
 const RUNTIME_SOURCE = 'SEMPODS_RUNTIME_SOURCE';
 const GENERATED_RUNTIME = join('src', 'sempods.generated.ts');
 
@@ -72,24 +74,43 @@ export function sempodsPage({
     __THEME_TEXT_DARK__: colours.darkText,
     __APP_NAME__: escapeHtml(splashName),
   };
+  // The replacement: whether this plugin loaded the generated module, and
+  // whether the module was in the build at all, however it was loaded.
   let runtime;
+  const isGenerated = (id) =>
+    runtime !== undefined && resolve(id.split('?')[0]) === runtime.generated;
   return {
     name: 'sempods-page-title',
     configResolved(config) {
       const source = process.env[RUNTIME_SOURCE];
       runtime = source
-        ? { generated: resolve(config.root, GENERATED_RUNTIME), source }
+        ? {
+            generated: resolve(config.root, GENERATED_RUNTIME),
+            source,
+            supplied: false,
+            built: false,
+          }
         : undefined;
-      if (runtime) writeFileSync(`${source}.plugin`, '');
     },
     load(id) {
-      if (!runtime || resolve(id.split('?')[0]) !== runtime.generated)
-        return null;
+      if (!isGenerated(id)) return null;
+      runtime.supplied = true;
       return readFileSync(runtime.source, 'utf8');
+    },
+    // Every module of the build passes here, whichever plugin loaded it.
+    transform(code, id) {
+      if (isGenerated(id)) runtime.built = true;
+      return null;
     },
     generateBundle() {
       for (const fileName of Object.keys(icons))
         this.emitFile({ type: 'asset', fileName, source: readIcon(fileName) });
+      if (!runtime) return;
+      if (runtime.built && !runtime.supplied)
+        this.error(
+          `${GENERATED_RUNTIME} was loaded by another plugin, so this build would sign in with the identity apps.json records instead of the preview origin's. Let pageTitle load it: no plugin before it in vite.config.ts may load that file.`,
+        );
+      writeFileSync(`${runtime.source}.plugin`, '');
     },
     configureServer(server) {
       server.middlewares.use((request, response, next) => {

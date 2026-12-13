@@ -1472,7 +1472,36 @@ function previewOriginCheck(repo) {
     throw new Error('the anonymous reader bundle names an identity of the app');
   if (readJson(join(app, 'did.json')).id !== `did:web:pr-7.apps.example.org:${FIXTURE}`)
     throw new Error('the anonymous reader preview did.json names another identity');
-  console.log('✓ preview build for an origin of its own, also of a reader without sign-in');
+  // A plugin that loads the generated configuration before the page plugin
+  // would build the recorded identities: the build fails and says so.
+  const config = join(repo, 'apps', FIXTURE, 'vite.config.ts');
+  const ownConfig = readFileSync(config, 'utf8');
+  const diskFirst = `import { readFileSync as readFromDisk } from 'node:fs';\n${ownConfig.replace(
+    'plugins: [',
+    `plugins: [
+    {
+      name: 'disk-first',
+      enforce: 'pre' as const,
+      load: (id: string) =>
+        id.endsWith('/src/sempods.generated.ts') ? readFromDisk(id, 'utf8') : null,
+    },`,
+  )}`;
+  if (diskFirst.split('disk-first').length !== 2)
+    throw new Error('the fixture vite.config.ts has no plugins list');
+  writeFileSync(config, diskFirst);
+  let refused;
+  try {
+    refused = spawnSync('pnpm', ['run', 'build-site', '--preview-origin', origin], {
+      cwd: repo,
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    });
+  } finally {
+    writeFileSync(config, ownConfig);
+  }
+  if (refused.status === 0 || !`${refused.stdout}${refused.stderr}`.includes('was loaded by another plugin'))
+    throw new Error('build-site --preview-origin built a runtime configuration another plugin loaded');
+  console.log('✓ preview build for an origin of its own, also of a reader without sign-in; refused when another plugin loads the configuration');
 }
 
 /** Customizes the repository, then migrates it to a later starter. */

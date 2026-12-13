@@ -442,8 +442,9 @@ characters to a taken name; `<project>` stays the project name for
    branch: Pages keeps the latest deployment of each branch and cannot
    delete it, so that page takes the preview's place. A browser that kept
    an installable app runs it from its service worker, which would ignore
-   the page; the job therefore puts a service worker at each app's
-   `/<id>/sw.js` that removes the app, its caches included, and reloads it.
+   the page; the page's `_redirects` therefore answers every
+   `/<id>/sw.js`, also of an app the preview no longer has, with a service
+   worker that removes the app, its caches included, and reloads it.
 
    ```yaml
    name: Deploy
@@ -452,18 +453,26 @@ characters to a taken name; `<project>` stays the project name for
        branches: [main, preview]
      pull_request:
        types: [opened, synchronize, reopened, closed]
+     # Retires the preview of a closed pull request by hand.
+     workflow_dispatch:
+       inputs:
+         pull_request:
+           description: Number of the closed pull request
+           required: true
+           type: number
    permissions:
      contents: read
    concurrency:
-     group: deploy-${{ github.event.pull_request.number || github.ref_name }}
+     group: deploy-${{ github.event.pull_request.number || inputs.pull_request || github.ref_name }}
    env:
-     BRANCH: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
+     BRANCH: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('pr-{0}', inputs.pull_request) || github.ref_name }}
    jobs:
      # Pull requests only when trusted people open them in this repository.
      deploy:
        if: >-
          github.event_name == 'push' ||
-         (github.event.action != 'closed' &&
+         (github.event_name == 'pull_request' &&
+         github.event.action != 'closed' &&
          github.event.pull_request.head.repo.full_name == github.repository &&
          github.event.pull_request.user.login != 'dependabot[bot]')
        runs-on: ubuntu-latest
@@ -490,9 +499,11 @@ characters to a taken name; `<project>` stays the project name for
              command: pages deploy site-dist --project-name=<project> --branch=${{ env.BRANCH }}
      retire:
        if: >-
+         github.event_name == 'workflow_dispatch' ||
+         (github.event_name == 'pull_request' &&
          github.event.action == 'closed' &&
          github.event.pull_request.head.repo.full_name == github.repository &&
-         github.event.pull_request.user.login != 'dependabot[bot]'
+         github.event.pull_request.user.login != 'dependabot[bot]')
        runs-on: ubuntu-latest
        steps:
          - uses: actions/checkout@v7
@@ -504,14 +515,15 @@ characters to a taken name; `<project>` stays the project name for
              node-version-file: .node-version
              cache: pnpm
          - run: pnpm install --frozen-lockfile
-         # A page without script for every address of the preview, and for
-         # each installable app a service worker that removes the app a
-         # browser keeps, so that browser shows the page too.
+         # A page without script for every address of the preview, and at
+         # every app's sw.js a service worker that removes the app a browser
+         # keeps, so that browser shows the page too.
          - run: |
              mkdir closed
              printf '<!doctype html><title>Preview closed</title><p>This preview is closed.</p>\n' > closed/index.html
+             printf '/:app/sw.js /retire-sw.js 200\n' > closed/_redirects
              printf '/*\n  X-Robots-Tag: noindex\n/:app/sw.js\n  Cache-Control: public, max-age=0, must-revalidate\n' > closed/_headers
-             cat > retire-sw.js <<'JS'
+             cat > closed/retire-sw.js <<'JS'
              self.addEventListener('install', () => self.skipWaiting());
              self.addEventListener('activate', (event) => {
                event.waitUntil((async () => {
@@ -522,10 +534,6 @@ characters to a taken name; `<project>` stays the project name for
                })());
              });
              JS
-             for id in $(node -p "require('./apps.json').apps.filter((app) => app.pwa).map((app) => app.id).join(' ')"); do
-               mkdir -p "closed/$id"
-               cp retire-sw.js "closed/$id/sw.js"
-             done
          - uses: cloudflare/wrangler-action@v4
            with:
              apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -539,7 +547,10 @@ characters to a taken name; `<project>` stays the project name for
 4. When it closes, check that `https://pr-<n>.<pages-host>/<id>/` shows
    "This preview is closed." and that `/<id>/sw.js` of an installable app
    returns the removing worker as JavaScript; a browser that kept the app
-   shows the page a few seconds after its next visit. The branch's older deployments stay reachable
+   shows the page a few seconds after its next visit. GitHub runs no
+   workflow for a pull request with a merge conflict, so closing such a
+   pull request retires nothing: run the workflow by hand under Actions →
+   Deploy → Run workflow with the pull request's number. The branch's older deployments stay reachable
    at their commit addresses and move to the closed page; delete them in
    the Pages project's deployments if the owner wants them gone. The
    access granted to the preview stays in the Pod: the people who granted
