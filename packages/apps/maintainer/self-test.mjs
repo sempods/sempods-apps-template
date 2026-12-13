@@ -3,7 +3,8 @@
 // @sempods/apps and @sempods/create-apps, check what the tarball contains,
 // create a repository with the creator, install the tooling from its tarball,
 // then create an app, refuse a rerun, check it including a standalone
-// install/build with a dependency patch and a repository lint rule, check its theme in a browser (and a broken one), render its
+// install/build with a dependency patch and a repository lint rule, check its theme in a browser (and a broken one), create
+// an app without the UI kit's components from a repository theme and check it, render its
 // example screens with synthetic rows in a browser, regenerate,
 // configure a site, build it and assert the profile each build mode selects. Finally an update: the owner customizes the
 // repository, a later version changes the starter, and migrate applies it
@@ -309,6 +310,46 @@ function themeCheck(repo) {
     writeFileSync(theme, original);
   }
   console.log('✓ theme check in light and dark, and a failing control');
+}
+
+/**
+ * An app on its own design system: a light-only theme in single hex values
+ * in the repository's themes/, and new-app --ui none. It passes check and
+ * installs, lints, builds and tests on its own; then it goes again, so the
+ * later steps see one app.
+ */
+function ownDesignSystemCheck(repo) {
+  const id = 'own-design';
+  const app = join(repo, 'apps', id);
+  const themes = join(repo, 'themes');
+  const manifest = readFileSync(join(repo, 'apps.json'), 'utf8');
+  mkdirSync(themes);
+  writeFileSync(
+    join(themes, 'spark.css'),
+    ':root {\n  color-scheme: light;\n  --background: #ffffff;\n  --foreground: #1d1d1f;\n  --primary: #1957ed;\n  --primary-foreground: #ffffff;\n}\n',
+  );
+  try {
+    pnpmRun(repo, 'new-app', id, '--title', 'Own design', '--theme', 'spark', '--ui', 'none');
+    const pkg = readJson(join(app, 'package.json'));
+    if (pkg.dependencies['lucide-react'] || existsSync(join(app, 'src', 'examples')))
+      throw new Error('new-app --ui none kept the kit-only dependency or the examples');
+    pnpmRun(repo, 'check', '--standalone', id);
+    const page = readFileSync(join(app, 'dist', 'index.html'), 'utf8');
+    if (!page.includes('content="#ffffff"') || !/light-dark\(#ffffff, ?#ffffff\)/.test(page))
+      throw new Error('the built page does not take its colours from the single-value theme');
+    const styles = readdirSync(join(app, 'dist', 'assets'))
+      .filter((name) => name.endsWith('.css'))
+      .map((name) => readFileSync(join(app, 'dist', 'assets', name), 'utf8'))
+      .join('');
+    if (!styles.includes('--sempods-accent') || styles.includes('--action-secondary'))
+      throw new Error('the app maps the SDK tokens itself, without the kit\'s styles');
+  } finally {
+    rmSync(app, { recursive: true, force: true });
+    rmSync(themes, { recursive: true, force: true });
+    writeFileSync(join(repo, 'apps.json'), manifest);
+    run('pnpm', [...INSTALL], repo);
+  }
+  console.log('✓ new-app --ui none from a light-only repository theme checks and builds, also on its own');
 }
 
 const OWNER_SVG =
@@ -1641,6 +1682,7 @@ try {
   standaloneCheck(repo);
   writeFileSync(appSource, overviewSource);
   themeCheck(repo);
+  ownDesignSystemCheck(repo);
   ownerIcon(repo);
   pnpmRun(repo, 'regenerate');
   console.log('✓ installed package creates and checks an app');

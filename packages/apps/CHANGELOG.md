@@ -168,6 +168,31 @@ rules Cloudflare Pages reads up to about 45 apps instead of 16;
 `build-site` warns beyond them. The publish guide shows how to keep an app
 as a draft and that a draft is not private (#226).
 
+Apps on a design system of their own (#213, #217):
+
+- A theme role the tooling reads may be a single six-digit hex colour,
+  `--primary: #1957ed`, for the same colour in light and dark mode; a theme
+  for light mode only no longer repeats each colour in `light-dark()`.
+  `regenerate`, `icon`, `check` and the generated page, manifest and splash
+  read it. Other notations still stop `regenerate` with the theme file and
+  the role. The colour workflow names the four roles in one table and says
+  to pin `color-scheme: light` in a light-only theme.
+- `pnpm run new-app <id> --ui none` creates the app's frame from native
+  elements and a `<dialog>` of the app's own, without the kit's components,
+  `src/examples/`, `lucide-react` and the kit's stylesheet. Its
+  `src/index.css` maps the SDK's `--sempods-*` tokens from the theme for
+  the owner to point at the design system's tokens. The app keeps the
+  router and `I18nProvider` from `@sempods/app-ui`. `check:theme` skips an
+  app that does not import the kit's stylesheet and says why.
+- `themes/<name>.css` at the repository root offers a repository's own theme
+  to `new-app --theme <name>`, beside the skeleton's; the new app gets a copy.
+  A skeleton theme's name keeps choosing the skeleton's theme. `check`
+  reports such a clash, a name the import line cannot name and every role a
+  repository theme lacks, `--primary-foreground` included.
+- The app workflow's "Own design system" says when to use both, lists the
+  `--sempods-*` tokens to map and where the installed packages define them,
+  and covers the light-only case and the icon.
+
 ### Upgrade notes
 
 After `migrate`, `check` reports the SDK as outside the supported range.

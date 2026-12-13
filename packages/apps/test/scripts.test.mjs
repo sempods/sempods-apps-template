@@ -736,6 +736,57 @@ describe('new-app', () => {
     mkdirSync(join(root, 'apps', 'orphan'), { recursive: true });
     assert.throws(() => createApp(root, { id: 'orphan' }), /already exists/);
   });
+
+  it("leaves out the UI kit's components with --ui none", () => {
+    createApp(root, { id: 'plain', ui: 'none' });
+    const dir = join(root, 'apps', 'plain');
+    const pkg = readJson(join(dir, 'package.json'));
+    assert.equal(existsSync(join(dir, 'src', 'examples')), false);
+    assert.equal(pkg.dependencies['lucide-react'], undefined);
+    // The router and the language provider still come from the kit.
+    assert.equal(pkg.dependencies[UI_KIT], readJson(join(root, 'package.json')).devDependencies[UI_KIT]);
+    const css = readFileSync(join(dir, 'src', 'index.css'), 'utf8');
+    assert.doesNotMatch(css, /@sempods\/app-ui/);
+    assert.match(css, /^@import '\.\/themes\/sage\.css';$/m);
+    // Every --sempods-* token the kit's bridge sets is mapped here too.
+    const kit = readFileSync(
+      new URL('../node_modules/@sempods/app-ui/styles.css', import.meta.url),
+      'utf8',
+    );
+    const tokens = (source) => new Set(source.match(/--sempods-[a-z-]+(?=:)/g));
+    for (const token of tokens(kit)) assert.ok(tokens(css).has(token), token);
+    const kitImports = [];
+    const visit = (path) => {
+      for (const entry of readdirSync(path, { withFileTypes: true })) {
+        const file = join(path, entry.name);
+        if (entry.isDirectory()) visit(file);
+        else if (/\.tsx?$/.test(entry.name))
+          for (const [, names] of readFileSync(file, 'utf8').matchAll(
+            /import (?:type )?\{([^}]*)\} from '@sempods\/app-ui'/g,
+          ))
+            kitImports.push(...names.split(',').map((name) => name.trim()).filter(Boolean));
+        assert.doesNotMatch(
+          entry.isFile() ? readFileSync(file, 'utf8') : '',
+          /lucide-react|from '\.\/examples\//,
+          file,
+        );
+      }
+    };
+    visit(join(dir, 'src'));
+    assert.deepEqual(
+      [...new Set(kitImports)].sort(),
+      ['AddressModel', 'I18nProvider', 'Nav', 'replaceUrl', 'useNav'].sort(),
+    );
+    assert.deepEqual(staticProblems(root), []);
+    // The kit's frame stays the default.
+    createApp(root, { id: 'kit' });
+    assert.ok(existsSync(join(root, 'apps', 'kit', 'src', 'examples')));
+    assert.throws(
+      () => createApp(root, { id: 'other', ui: 'spark' }),
+      /^Error: ui must be one of kit, none$/,
+    );
+    assert.equal(existsSync(join(root, 'apps', 'other')), false);
+  });
 });
 
 describe('app icon', () => {

@@ -26,6 +26,7 @@ import { readJson } from './lib/json.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { pnpm, scriptArgs } from './lib/pnpm.mjs';
 import { UI_KIT } from './lib/sdk.mjs';
+import { usesKitStyles } from './lib/themes.mjs';
 
 export const SCHEMES = ['light', 'dark'];
 // The page's origin: requests to it are answered from local files, nothing
@@ -311,6 +312,14 @@ export async function checkThemes(
         if (ids.length) results.push({ id: app.id, error: skipped.at(-1) });
         continue;
       }
+      // The kit's check measures the kit's components and action roles.
+      if (!usesKitStyles(appDir)) {
+        skipped.push(
+          `apps/${app.id} does not import ${UI_KIT}/styles.css, so it is built on its own design system; check its contrast with that design system's means and on the screens`,
+        );
+        if (ids.length) results.push({ id: app.id, error: skipped.at(-1) });
+        continue;
+      }
       const kitDir = installedKit(root, appDir);
       if (!kitDir) {
         results.push({
@@ -378,7 +387,7 @@ async function main() {
   else {
     for (const line of skipped) console.log(`– ${line}`);
     for (const line of lines) console.log(line);
-    if (results.length === 0) console.log('No app uses the UI kit yet.');
+    if (results.length === 0) console.log("No app uses the UI kit's styles yet.");
     console.log(
       ok
         ? '\ncheck:theme passed. Check the screens visually as well.'

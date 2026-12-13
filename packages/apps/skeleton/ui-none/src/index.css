@@ -1,0 +1,71 @@
+/* The app's stylesheet, without the UI kit's styles: the app is built on its
+   own design system. The layer order comes first: Tailwind's reset (base)
+   stays below the SDK's styles (sempods), and the app's classes (components,
+   utilities) apply on and inside SDK surfaces. Then Tailwind and the app's
+   theme; add the design system's stylesheet as its own guide says. Keep
+   unlayered element rules (`button { … }`) out of this file: they would
+   override every SDK rule. */
+@layer theme, base, sempods, components, utilities;
+@import 'tailwindcss';
+/* The app's theme: its roles colour the generated page, manifest and icon. */
+@import './themes/__APP_THEME__.css';
+
+@layer base {
+  /* The SDK's sign-in, dialogs, editor and notices read the --sempods-*
+     tokens. Point each one at the design system's token instead of the
+     theme's role; the app workflow lists them. A theme that pins
+     `color-scheme: light` outside a layer wins over this rule. */
+  :root {
+    color-scheme: light dark;
+    --sempods-bg: var(--background);
+    --sempods-text: var(--foreground);
+    --sempods-muted: var(--muted-foreground);
+    --sempods-line: var(--border);
+    --sempods-field-line: var(--input);
+    --sempods-accent: var(--primary);
+    --sempods-on-accent: var(--primary-foreground);
+    --sempods-primary-bg: var(--primary);
+    --sempods-primary-text: var(--primary-foreground);
+    --sempods-primary-border: var(--primary);
+    --sempods-secondary-bg: transparent;
+    --sempods-secondary-text: var(--primary);
+    --sempods-secondary-border: transparent;
+    --sempods-focus: var(--ring);
+    --sempods-danger: var(--destructive);
+    /* --sempods-warning: the design system's warning colour; unset, the
+       SDK's own. */
+    --sempods-font: var(--font-sans);
+    --sempods-radius: 0.625rem;
+  }
+  body {
+    background-color: var(--sempods-bg);
+    color: var(--sempods-text);
+  }
+  /* App elements; SDK surfaces bring their own focus style. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--sempods-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* The frame's own controls, until the design system's replace them. */
+@layer components {
+  .app-button {
+    min-height: 2.75rem;
+    padding-inline: 1rem;
+    border: 1px solid var(--sempods-primary-border);
+    border-radius: var(--sempods-radius);
+    background: var(--sempods-primary-bg);
+    color: var(--sempods-primary-text);
+  }
+  .app-button:disabled {
+    opacity: 0.5;
+  }
+  .app-field {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--sempods-field-line);
+    border-radius: var(--sempods-radius);
+    background: transparent;
+  }
+}

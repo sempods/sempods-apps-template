@@ -235,4 +235,19 @@ describe('check-theme apps', () => {
     });
     assert.match(failing.results[0].error, /the build failed/);
   });
+
+  it('leaves an app on its own design system to that design system', async () => {
+    createApp(root, { id: 'plain', ui: 'none' });
+    const all = await checkThemes(root, [], {
+      build: () => assert.fail('nothing to build for an app without the kit'),
+      inspect: () => assert.fail('nothing to inspect'),
+    });
+    assert.match(
+      all.skipped.join('\n'),
+      /^apps\/plain does not import @sempods\/app-ui\/styles\.css, so it is built on its own design system;/m,
+    );
+    assert.ok(all.results.every(({ id }) => id !== 'plain'));
+    const named = await checkThemes(root, ['plain']);
+    assert.match(named.results[0].error, /built on its own design system/);
+  });
 });
