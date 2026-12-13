@@ -85,11 +85,14 @@ describe('public resource pages', () => {
     for (const name of ['content-length', 'etag'])
       assert.equal(response.headers.get(name), null, name);
 
-    // Everything but the head's additions stays as generated.
-    assert.equal(
-      html.replace(/<title>[^<]*<\/title>/, '<title>Journal</title>').replace(/<(meta|link|script) data-page-head[^\n]*\n/g, ''),
-      shell,
-    );
+    // Everything but the title and the added tags stays as generated: the
+    // page up to its title, from its title to the tags, and from </head> on.
+    const titleStart = shell.indexOf('<title>');
+    const titleEnd = shell.indexOf('</title>') + '</title>'.length;
+    const headEnd = shell.indexOf('</head>');
+    assert.ok(html.startsWith(shell.slice(0, titleStart)));
+    assert.ok(html.includes(shell.slice(titleEnd, headEnd) + headMarkup(head(production)) + '\n</head>'));
+    assert.ok(html.endsWith(shell.slice(headEnd)));
     const inHead = headOf(html);
     assert.match(inHead, /<title>Ferry &amp; sea &lt;\/script&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt; · Journal<\/title>/);
     assert.match(inHead, /<link data-page-head rel="canonical" href="https:\/\/apps\.example\.org\/journal\/stories\/night-ferry">/);
