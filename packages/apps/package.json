@@ -70,8 +70,8 @@
     "mdast-util-from-markdown": "2.1.0",
     "micromark": "4.0.3",
     "n3": "2.13.12",
-    "playwright": "1.65.2",
-    "postcss": "8.5.33",
+    "playwright": "1.66.0",
+    "postcss": "8.5.35",
     "rdf-validate-shacl": "0.7.0",
     "semver": "7.8.6",
     "typescript": "6.0.3"
