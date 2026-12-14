@@ -5,28 +5,34 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { anonymous, createPod } from '@sempods/client-sdk';
-import { DataFactory, Parser, Store } from 'n3';
+import { DataFactory, Store } from 'n3';
 import SHACLValidator from 'rdf-validate-shacl';
-import { EXAMPLES_FILE, readContract, SHAPES_FILE } from './lib/data-contract.mjs';
+import {
+  contractProblems,
+  contractUse,
+  EXAMPLES_FILE,
+  readContract,
+  SH,
+  SHAPES_FILE,
+  turtle,
+} from './lib/data-contract.mjs';
+import { explain } from './lib/shacl-report.mjs';
 import { scriptArgs } from './lib/pnpm.mjs';
 
-const USAGE = 'Usage: sempods-apps check-content <shapes.ttl or URL> (--pod <url> --context <iri> | --data <file.ttl or file.srj>)';
-const SH = 'http://www.w3.org/ns/shacl#';
+const USAGE = 'Usage: sempods-apps check-content <shapes.ttl or URL> (--pod <url> --context <iri> | --data <file.ttl or file.srj>) [--language de|en]';
 const IRI = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s\u0000-\u0020<>"{}|^`\\]+$/u;
 
-function turtle(text, baseIRI) {
-  return new Store(new Parser({ format: 'text/turtle', baseIRI }).parse(text));
-}
-
-function shapesValidator(text, baseIRI) {
-  const shapes = turtle(text, baseIRI);
+function shapesValidator(shapes, baseIRI, { targeted = true } = {}) {
   if (['sparql', 'select', 'ask', 'js'].some((term) => shapes.countQuads(null, SH + term, null, null)))
     throw new Error(`${baseIRI} uses constraints outside SHACL Core.`);
   const validator = new SHACLValidator(shapes);
-  if (!validator.shapesGraph.shapesWithTarget.some((shape) => !shape.deactivated))
+  if (targeted && !hasTargets(validator))
     throw new Error(`${baseIRI} has no active, targeted SHACL constraints.`);
-  return validator;
+  return { validator, shapes };
 }
+
+const hasTargets = (validator) =>
+  validator.shapesGraph.shapesWithTarget.some((shape) => !shape.deactivated);
 
 async function readShapes(source) {
   if (/^https?:\/\//i.test(source)) {
@@ -35,9 +41,10 @@ async function readShapes(source) {
       credentials: 'omit',
     });
     if (!response.ok) throw new Error(`Reading ${source} returned HTTP ${response.status}.`);
-    return shapesValidator(await response.text(), response.url);
+    return shapesValidator(turtle(await response.text(), response.url), response.url);
   }
-  return shapesValidator(await readFile(source, 'utf8'), pathToFileURL(source).href);
+  const base = pathToFileURL(source).href;
+  return shapesValidator(turtle(await readFile(source, 'utf8'), base), base);
 }
 
 // The SDK names IRIs and blank nodes "iri" and "blank". An MCP export uses
@@ -107,17 +114,13 @@ async function fileGraph(path) {
   throw new Error('Use a Turtle file (.ttl) or a SPARQL Results JSON export (.srj).');
 }
 
-async function validateGraph(validator, graph) {
+async function validateGraph({ validator, shapes }, graph, { language = 'en', targeted = true } = {}) {
   if (graph.size === 0)
     throw new Error('The context or export is empty. No data was checked.');
   const report = await validator.validate(graph);
-  if (!report.conforms) {
-    const problems = report.results.map(({ focusNode, path, message, sourceConstraintComponent }) => {
-      const reason = message.map((term) => term.value).join(' / ') || sourceConstraintComponent?.value;
-      return [focusNode?.value, path?.value, reason].filter(Boolean).join(' — ');
-    });
-    throw new Error(problems.join('\n'));
-  }
+  if (!report.conforms)
+    throw new Error(report.results.map((result) => explain(result, shapes, language)).join('\n'));
+  if (!targeted) return 0;
   const focusNodes = validator.factory.termMap();
   for (const shape of validator.shapesGraph.shapesWithTarget) {
     if (shape.deactivated) continue;
@@ -128,23 +131,50 @@ async function validateGraph(validator, graph) {
   return focusNodes.size;
 }
 
-/** The repository check only consumes the local, opted-in artifacts. */
-export function checkExamples(dir) {
+/**
+ * Checks an app's data contract in apps/<id>/data offline: the three files,
+ * what the shapes say about the app, and the examples against the shapes.
+ * Reports name the shapes in `language`, the owner's. Returns the number of
+ * distinct examples checked against the app's own targeted shapes: none for
+ * an app that only uses shapes another app publishes.
+ */
+export async function checkContract(dir, { languages, language = 'en' }) {
   const files = readContract(dir);
   const base = (file) => pathToFileURL(join(dir, file)).href;
-  const validator = shapesValidator(files[SHAPES_FILE].toString('utf8'), base(SHAPES_FILE));
-  const examples = turtle(files[EXAMPLES_FILE].toString('utf8'), base(EXAMPLES_FILE));
-  return validateGraph(validator, examples);
+  const parse = (file) => {
+    try {
+      return turtle(files[file].toString('utf8'), base(file));
+    } catch (error) {
+      throw new Error(`${file} is not valid Turtle: ${error.message}`, { cause: error });
+    }
+  };
+  const checked = shapesValidator(parse(SHAPES_FILE), base(SHAPES_FILE), { targeted: false });
+  const problems = contractProblems(checked.shapes, base(SHAPES_FILE), { languages });
+  if (problems.length > 0) throw new Error(problems.join('\n'));
+  // Only a contract that uses no shape of its own has nothing to target.
+  const { reads, writes } = contractUse(checked.shapes, base(SHAPES_FILE));
+  const own = [...reads, ...writes].some((iri) => iri.split('#')[0] === base(SHAPES_FILE));
+  const targeted = hasTargets(checked.validator);
+  if (own && !targeted)
+    throw new Error(
+      `${SHAPES_FILE}: no shape of the app has an active target, so the examples would check nothing; give each of the app's own types a sh:targetClass`,
+    );
+  const examples = parse(EXAMPLES_FILE);
+  try {
+    return await validateGraph(checked, examples, { language, targeted });
+  } catch (error) {
+    throw new Error(`${EXAMPLES_FILE} does not match ${SHAPES_FILE}:\n${error.message}`, { cause: error });
+  }
 }
 
 /** Returns the number of distinct focus nodes checked against active shapes. */
-export async function checkContent(source, { data, pod, context }) {
+export async function checkContent(source, { data, pod, context, language }) {
   const localFile = data && pod === undefined && context === undefined;
   const publicContext = pod && context && data === undefined;
   if (!source || (!localFile && !publicContext)) throw new Error(USAGE);
   const validator = await readShapes(source);
   const graph = data ? await fileGraph(data) : await publicGraph(pod, context);
-  return validateGraph(validator, graph);
+  return validateGraph(validator, graph, { language });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -152,7 +182,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const { values, positionals } = parseArgs({
       args: scriptArgs(),
       allowPositionals: true,
-      options: { data: { type: 'string' }, pod: { type: 'string' }, context: { type: 'string' } },
+      options: {
+        data: { type: 'string' },
+        pod: { type: 'string' },
+        context: { type: 'string' },
+        language: { type: 'string' },
+      },
     });
     if (positionals.length !== 1) throw new Error(USAGE);
     const count = await checkContent(positionals[0], values);

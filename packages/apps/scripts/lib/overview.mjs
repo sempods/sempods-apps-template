@@ -30,6 +30,14 @@ const TEXT = {
     categories: 'Categories',
     languages: 'Languages',
     publisher: 'Published by',
+    data: 'Data it uses',
+    reads: 'reads',
+    writes: 'writes',
+    readsWrites: 'reads and writes',
+    contract: 'Data description',
+    validation: 'Shapes (SHACL)',
+    example: 'Examples',
+    guidance: 'Guide for builders',
     language: 'Language',
     install: 'Install on your device',
     installSteps:
@@ -54,6 +62,14 @@ const TEXT = {
     categories: 'Kategorien',
     languages: 'Sprachen',
     publisher: 'Herausgegeben von',
+    data: 'Verwendete Daten',
+    reads: 'liest',
+    writes: 'schreibt',
+    readsWrites: 'liest und schreibt',
+    contract: 'Datenbeschreibung',
+    validation: 'Formen (SHACL)',
+    example: 'Beispiele',
+    guidance: 'Leitfaden für Entwickler',
     language: 'Sprache',
     install: 'Auf dem Gerät installieren',
     installSteps:
@@ -295,6 +311,8 @@ const STYLE = `
   .facts dt { font-size: 0.8rem; color: var(--muted-foreground); }
   .facts dd { margin: 0.2rem 0 0; font-size: 0.9rem; overflow-wrap: anywhere; }
   .facts .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .uses { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
+  .uses .how { color: var(--muted-foreground); }
   .chip { display: inline-block; padding: 0.1rem 0.65rem; border-radius: 999px;
           background: var(--secondary); color: var(--secondary-foreground); }
   .no-text .facts { grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); }
@@ -613,6 +631,29 @@ function screenshotList(languages, entry) {
         <ul class="shots" aria-labelledby="screenshots">${items.join('')}\n        </ul>`;
 }
 
+/**
+ * The data an app uses in plain words: each shape it reads or writes by its
+ * name, and whether it reads, writes or both. Another app's shape, which has
+ * no name here, shows the end of its address and links it.
+ */
+function dataUses(languages, entry) {
+  const items = entry.uses.map((use) => {
+    const fallback = decodeURIComponent(use.iri.replace(/^.*[#/]/, '')) || use.iri;
+    const name = Object.keys(use.name).length
+      ? localized(languages, 'span', (language) => textIn(use.name, language, entry.lang))
+      : `<a href="${escape(use.iri)}">${escape(fallback)}</a>`;
+    const how = use.reads && use.writes ? 'readsWrites' : use.reads ? 'reads' : 'writes';
+    return `<li>${name} <span class="how">(${word(languages, how)})</span></li>`;
+  });
+  return `<ul class="uses">${items.join('')}</ul>`;
+}
+
+/** Links to the published files of the app's data contract. */
+const contractLinks = (languages, entry) =>
+  entry.contract
+    .map(({ role, href }) => `<a href="${escape(href)}">${word(languages, role)}</a>`)
+    .join(' · ');
+
 function detail(languages, entry, publisher) {
   const name = (language) => textIn(entry.name, language, entry.lang);
   const summary = entry.description
@@ -641,6 +682,8 @@ function detail(languages, entry, publisher) {
         .map((language) => `<span lang="${language}">${LANGUAGE_NAMES[language] ?? escape(language)}</span>`)
         .join(', '),
     ),
+    entry.uses?.length ? fact('data', dataUses(languages, entry)) : '',
+    entry.contract?.length ? fact('contract', contractLinks(languages, entry)) : '',
     publisher ? fact('publisher', `<a href="${escape(publisher)}">${escape(publisher)}</a>`) : '',
   ].join('');
   const install = entry.installable
@@ -743,6 +786,9 @@ function previewHead(languages, entry, siteTitle) {
  * the largest. Each screenshot is `{ src, url, sizes, type, form_factor,
  * label }` with `src` its path, `url` its address and `label` a language map.
  * `draft` marks a draft; `data` is the JSON-LD its page embeds (appPage).
+ * `uses` lists the data the app uses (dataUse): `{ iri, name, reads, writes }`
+ * with `name` a language map, empty for another app's shape; `contract` the
+ * published files of its data contract as `{ role, href }`.
  */
 
 /**

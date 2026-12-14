@@ -1,0 +1,55 @@
+# The sempods apps vocabulary: terms that describe an app in its published
+# app.jsonld, beside schema.org. https://apps.sempods.org/ns will serve this
+# document; until then it ships with @sempods/apps.
+#
+# Stability rules:
+# - An IRI of this vocabulary never changes and is never reused for another
+#   meaning.
+# - A term's meaning may be clarified or widened, never narrowed: data that
+#   was correct stays correct.
+# - A term that is no longer recommended is marked owl:deprecated with a
+#   pointer to its replacement; it is never deleted.
+# - New terms are added in a new version of this document.
+
+@prefix apps: <https://apps.sempods.org/ns#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix schema: <https://schema.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+
+<https://apps.sempods.org/ns> a owl:Ontology ;
+    rdfs:label "sempods apps vocabulary"@en, "sempods-Apps-Vokabular"@de ;
+    dct:description """Terms that describe what a sempods app does with Pod data. They are
+statements about an app, not requirements of a Pod: a Pod does not read or
+enforce them."""@en ;
+    owl:versionInfo "1.0.0" ;
+    vann:preferredNamespacePrefix "apps" ;
+    vann:preferredNamespaceUri "https://apps.sempods.org/ns#" ;
+    rdfs:comment """Stability: an IRI of this vocabulary never changes; a term's meaning may
+be clarified or widened, never narrowed; a term that is no longer recommended
+is marked owl:deprecated and kept, never deleted."""@en ;
+    rdfs:seeAlso <https://solid.github.io/data-interoperability-panel/specification/#AccessNeed> .
+
+apps:readsShape a rdf:Property, owl:ObjectProperty ;
+    rdfs:isDefinedBy <https://apps.sempods.org/ns> ;
+    rdfs:label "reads shape"@en, "liest Form"@de ;
+    rdfs:comment """The app reads data that conforms to this SHACL node shape and relies on
+the constraints it states. The shape describes the data; it does not grant
+access. Which contexts the app may read is decided by the person's
+authorization on their Pod. Related to interop:accessMode of Solid's Access
+Needs, which names modes for shape trees, not SHACL shapes."""@en ;
+    rdfs:domain schema:WebApplication ;
+    rdfs:range sh:NodeShape .
+
+apps:writesShape a rdf:Property, owl:ObjectProperty ;
+    rdfs:isDefinedBy <https://apps.sempods.org/ns> ;
+    rdfs:label "writes shape"@en, "schreibt Form"@de ;
+    rdfs:comment """The app creates or changes data that conforms to this SHACL node shape.
+It does not imply that the app reads it; an app that edits what it shows
+states apps:readsShape as well. An app that writes is expected to preserve
+properties the shape does not name, so other apps can extend the same data."""@en ;
+    rdfs:domain schema:WebApplication ;
+    rdfs:range sh:NodeShape .

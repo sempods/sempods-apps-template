@@ -1,0 +1,10 @@
+# Synthetic records for the local preview, the tests and a development
+# context. They describe no real person or Pod.
+@prefix schema: <https://schema.org/> .
+
+<https://pod.example.org/notes/0b8f5d0e-6a8e-4f0f-9d43-2f1c4a7e5b10> a schema:NoteDigitalDocument ;
+    schema:name "Buy stamps" ;
+    schema:text "Ten for the holiday cards." .
+
+<https://pod.example.org/notes/5c3e2a91-7b4d-4c8e-a1f6-9e0d3b2c7a45> a schema:NoteDigitalDocument ;
+    schema:name "Call the bike shop" .

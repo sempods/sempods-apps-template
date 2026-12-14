@@ -42,6 +42,10 @@
       "types": "./api/callback-origin.d.ts",
       "default": "./api/callback-origin.mjs"
     },
+    "./data-contract": {
+      "types": "./api/data-contract.d.ts",
+      "default": "./api/data-contract.mjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -53,6 +57,7 @@
     "skills/",
     "shared/",
     "update-policy.json",
+    "vocabulary/",
     "CHANGELOG.md",
     "README.md",
     "LICENSE"

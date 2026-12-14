@@ -1,0 +1,37 @@
+# The data this app reads and writes today, as open SHACL Core shapes: a
+# record may carry properties of other apps, and this app keeps them when it
+# saves. Names and descriptions are in every language the app is shown in;
+# comments and the guidance are in English.
+@prefix apps: <https://apps.sempods.org/ns#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix schema: <https://schema.org/> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# The contract's version: a compatible change raises the minor part, a new
+# shape for changed data the major part (see guidance.md).
+<> owl:versionInfo "1.0.0" .
+
+# The app, at its address beside this data folder.
+<../> apps:readsShape <#Note> ;
+    apps:writesShape <#Note> .
+
+<#Note> a sh:NodeShape ;
+    sh:targetClass schema:NoteDigitalDocument ;
+    sh:name "Note"@en, "Notiz"@de ;
+    sh:description "A short note with a title and an optional text."@en,
+        "Eine kurze Notiz mit Titel und optionalem Text."@de ;
+    sh:nodeKind sh:IRI ;
+    sh:property [
+        sh:path schema:name ;
+        sh:name "Title"@en, "Titel"@de ;
+        sh:description "What the note is about: one text without a language tag."@en,
+            "Worum es in der Notiz geht: ein Text ohne Sprachangabe."@de ;
+        sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ; sh:minLength 1
+    ], [
+        sh:path schema:text ;
+        sh:name "Text"@en, "Text"@de ;
+        sh:description "The note itself, if any: one text without a language tag."@en,
+            "Die Notiz selbst, falls vorhanden: ein Text ohne Sprachangabe."@de ;
+        sh:datatype xsd:string ; sh:maxCount 1 ; sh:minLength 1
+    ] .

@@ -34,7 +34,8 @@ Create a repository with `pnpm create @sempods/apps <directory>`
   It applies unambiguous changes and lists the rest as manual cases in
   `.sempods-migration/` for the assistant; `pnpm run migrate --done` then
   completes the migration. See the [update skill](skills/update/SKILL.md).
-- `pnpm run check` checks all apps; `--standalone all` also installs, lints,
+- `pnpm run check` checks all apps, each with its data contract in
+  `data/`; `--standalone all` also installs, lints,
   builds and tests each app on its own, with the workspace settings, the
   patch files their `patchedDependencies` name and the files an app's
   `.oxlintrc.json` extends, such as a root file with rules for all apps. It
@@ -43,7 +44,9 @@ Create a repository with `pnpm create @sempods/apps <directory>`
 - `pnpm run check:content <shapes.ttl or URL> --pod <url> --context <iri>`
   checks one anonymously readable context against the reader's shapes.
   Use `--data <file.ttl or file.srj>` for local examples or an authorized
-  SPARQL Results JSON export. The check reports how many focus nodes matched.
+  SPARQL Results JSON export. The check reports how many focus nodes matched
+  and names problems with the shapes' names, in English or with
+  `--language de`.
   See [assistant-maintained apps](instructions/assistant-maintained.md).
 - `pnpm run check:theme [<id>]` checks the contrast of the theme of each
   app on the kit's stylesheet in light and dark mode and every action variant, in Chromium through
@@ -64,6 +67,9 @@ Contents:
   `shared/files/` and indexed in `shared/snapshot.json`. A repository records
   the revision it was created from, or last applied, in
   `.sempods-baseline.json`.
+- `vocabulary/ns.ttl`: the sempods apps vocabulary, `https://apps.sempods.org/ns#`,
+  whose `readsShape` and `writesShape` say in an app's data contract and
+  `app.jsonld` which data it reads and writes.
 - `update-policy.json`: the role of each starter file on update.
 - `CHANGELOG.md`: what each release changed, with upgrade notes.
 
@@ -77,6 +83,11 @@ Exports, which apps import; each app declares `@sempods/apps` in its
   `vite-plugin-pwa` options of an installable app. The generated
   `vite.sempods.generated.ts` calls them with the app's data. Node only;
   `vite` and `vite-plugin-pwa` are optional peer dependencies for the types.
+- `@sempods/apps/data-contract`: `fieldModules(src)` and
+  `compareFields(definitions, shapesFile)`, which the skeleton's
+  `src/contract.test.ts` uses to compare the app's `fields()` definitions
+  with its `data/shapes.ttl`: a SHACL engine checks sample records as
+  `fields()` writes them. Node only.
 - `@sempods/apps/browser-theme`: browser code without imports.
   `followBrowserTheme()` keeps every
   `<meta name="theme-color" data-sempods-theme>` at the page's resolved

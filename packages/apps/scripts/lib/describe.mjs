@@ -65,7 +65,6 @@ const KEYS = new Set([
   'lang',
   'categories',
   'screenshots',
-  'publishDataContract',
   ...Object.keys(TEXT_FIELDS).flatMap((field) => [field, `${field}_localized`]),
 ]);
 
@@ -79,13 +78,14 @@ export function validateDescription(description, where = DESCRIPTION_FILE) {
     return [`${where} must be an object`];
   const problems = [];
   for (const key of Object.keys(description))
-    if (!KEYS.has(key)) problems.push(`${where}: ${key} is not a known field`);
+    if (key === 'publishDataContract')
+      // 0.12.0's prereleases published the contract only on request.
+      problems.push(
+        `${where}: remove publishDataContract; every app now publishes its data contract`,
+      );
+    else if (!KEYS.has(key))
+      problems.push(`${where}: ${key} is not a known field`);
   problems.push(...textProblems(where, description, TEXT_FIELDS));
-  if (
-    description.publishDataContract !== undefined &&
-    typeof description.publishDataContract !== 'boolean'
-  )
-    problems.push(`${where}.publishDataContract must be true or false`);
   const { categories } = description;
   if (categories !== undefined) {
     if (!Array.isArray(categories))
@@ -292,7 +292,6 @@ export function describedApp(root, app) {
     ...(described.screenshots === undefined
       ? {}
       : { screenshots: described.screenshots.map(screenshot) }),
-    ...(described.publishDataContract ? { publishDataContract: true } : {}),
   };
   const localized = {
     name_localized: described.name_localized,

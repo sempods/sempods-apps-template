@@ -105,8 +105,9 @@ files alone do not:
 - **Shared app behaviour as package exports**
   ([#177](https://github.com/sempods/sempods-apps-template/issues/177)).
   Behaviour every app needs the same way lives in `api/` of the tooling,
-  exported as `@sempods/apps/vite` (Node), `@sempods/apps/browser-theme` and
-  `@sempods/apps/callback-origin` (browser code without imports); generated
+  exported as `@sempods/apps/vite` and `@sempods/apps/data-contract` (Node),
+  `@sempods/apps/browser-theme` and `@sempods/apps/callback-origin` (browser
+  code without imports); generated
   files hold the app's data and call them. Each app declares the tooling at
   the root's exact version, like the SDK, so it installs and builds alone.
   Generate code into an app only where it is the app's data, and keep what
@@ -120,6 +121,18 @@ files alone do not:
   their theme and address model. The spikes record the evidence:
   [UI primitives](spikes/120-ui-primitives.md) and
   [routing](spikes/114-routing.md).
+- **A data contract for every app**
+  ([#234](https://github.com/sempods/sempods-apps-template/issues/234)).
+  Every app ships SHACL shapes, synthetic examples and a guidance in
+  `data/`; `check` requires them and `app.jsonld` links them through a PROF
+  profile. Every generated app runs the SDK runtime, so there is no opt-out.
+  Which shapes an app reads and writes is said in its shapes graph with
+  `readsShape` and `writesShape` of `https://apps.sempods.org/ns#`, defined in
+  `packages/apps/vocabulary/ns.ttl`: statements about apps, not Pod
+  requirements, so they stay out of sempods-spec and
+  `https://schema.sempods.org/`. Solid's `interop:AccessNeed` points to shape
+  trees, `acl:` modes belong to authorizations and schema.org's
+  `potentialAction` names the thing, not its shape. Shapes stay Turtle only.
 
 The [installed-icon investigation](spikes/171-icons.md) records the generation,
 update and device-evidence boundaries for the shared icon pipeline.

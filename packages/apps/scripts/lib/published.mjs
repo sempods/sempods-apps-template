@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { isDraft, LANGUAGES, siteIdentity } from './apps.mjs';
-import { CONTRACT_RESOURCES } from './data-contract.mjs';
+import { APPS_NS, CONTRACT_RESOURCES } from './data-contract.mjs';
 import { appDir } from './describe.mjs';
 import { formatJson, ifPresent } from './json.mjs';
 import { DETAILS_FILE, uiLanguages } from './texts.mjs';
@@ -34,19 +34,25 @@ const CONTEXT = [
   },
 ];
 
-const PROFILE_CONTEXT = [
+// app.jsonld adds the terms of its data contract: a PROF profile of the
+// contract's files and, from the sempods apps vocabulary, the shapes the app
+// reads and writes.
+const DESCRIPTION_CONTEXT = [
   ...CONTEXT,
   {
+    apps: APPS_NS,
     dct: 'http://purl.org/dc/terms/',
+    owl: 'http://www.w3.org/2002/07/owl#',
     prof: 'http://www.w3.org/ns/dx/prof/',
     role: 'http://www.w3.org/ns/dx/prof/role/',
   },
 ];
 
-function dataProfile(iri) {
+function dataProfile(iri, version) {
   return {
     '@id': `${iri}${APP_DESCRIPTION}#data`,
     '@type': 'prof:Profile',
+    ...(version === undefined ? {} : { 'owl:versionInfo': version }),
     'prof:hasResource': CONTRACT_RESOURCES.map(({ file, role, type }) => ({
       '@type': 'prof:ResourceDescriptor',
       'prof:hasRole': { '@id': `role:${role}` },
@@ -119,6 +125,9 @@ function detailTexts(root, app) {
   });
 }
 
+const shapeLinks = (key, shapes) =>
+  shapes?.length ? { [key]: shapes.map((shape) => ({ '@id': shape })) } : {};
+
 /** A screenshot of app.json as a schema.org ImageObject. */
 function screenshotImage(iri, about, { src, sizes, type, label, label_localized }) {
   const [width, height] = sizes.split('x').map(Number);
@@ -134,12 +143,14 @@ function screenshotImage(iri, about, { src, sizes, type, label, label_localized 
 
 /**
  * The app's JSON-LD description, app.jsonld. `icon` is the address of its
- * largest icon when it has one; `publisher` the catalog's WebID. `inLanguage`
+ * largest icon when it has one; `publisher` the catalog's WebID; `contract`
+ * what its data contract says (contractUse): the contract's version and the
+ * absolute IRIs of the shapes the app reads and writes. `inLanguage`
  * names the languages the app is shown in; the texts carry every translation
  * app.json has, so a store can list the app in those languages too. A draft
  * (`listing` in apps.json) says so with `creativeWorkStatus`.
  */
-export function appDescription(root, app, origin, { icon, publisher } = {}) {
+export function appDescription(root, app, origin, { icon, publisher, contract } = {}) {
   const iri = appIri(origin, app);
   const { about } = app;
   const languages = uiLanguages(app);
@@ -160,13 +171,15 @@ export function appDescription(root, app, origin, { icon, publisher } = {}) {
   );
   const details = detailTexts(root, app);
   return {
-    '@context': about.publishDataContract ? PROFILE_CONTEXT : CONTEXT,
+    '@context': DESCRIPTION_CONTEXT,
     '@id': iri,
     '@type': 'WebApplication',
     name,
     ...(Object.keys(description).length > 0 ? { description } : {}),
     ...(details.length > 0 ? { subjectOf: details } : {}),
-    ...(about.publishDataContract ? { 'dct:conformsTo': dataProfile(iri) } : {}),
+    'dct:conformsTo': dataProfile(iri, contract?.version),
+    ...shapeLinks('apps:readsShape', contract?.reads),
+    ...shapeLinks('apps:writesShape', contract?.writes),
     ...(about.categories ? { applicationCategory: about.categories } : {}),
     inLanguage: languages,
     url: iri,
@@ -408,10 +421,12 @@ export function headersFile(apps, { noindex = false } = {}) {
     linked('/', `/${SITE_CATALOG}`),
   ];
   const any = (test) => apps.some(test);
-  if (any(() => true)) headers.push(open(`/:app/${APP_DESCRIPTION}`));
-  if (any((app) => app.about?.publishDataContract))
+  if (any(() => true)) {
+    headers.push(open(`/:app/${APP_DESCRIPTION}`));
+    // Every app publishes its data contract.
     for (const { file, type } of CONTRACT_RESOURCES)
       headers.push(open(`/:app/${file}`, `Content-Type: ${type}; charset=utf-8`));
+  }
   if (any((app) => app.pwa))
     for (const file of ['sw.js', 'manifest.webmanifest'])
       headers.push(fresh(`/:app/${file}`));
