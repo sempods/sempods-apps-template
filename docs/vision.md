@@ -8,15 +8,31 @@ tenth app as cheap as the first. Vibe-coding is the standard way to use it: a
 person describes what they need, the assistant builds a small slice, and they
 try it and decide what comes next. Users do not need to identify as developers.
 
-**Reusable data, replaceable apps.** An app is a view and an editor over
-personal or shared data, not the owner of a private data format. A task,
-contact or event should remain useful when another app reads or updates it.
+**The first result is something to try.** A person brings an idea in their
+own language. A short prompt leads the assistant to create or reopen the
+person's folder and show the first useful interaction on a phone-sized
+screen. A preview with made-up examples can come before sign-in. Feedback
+on that screen guides the next change. Setup, implementation and maintenance
+belong to the assistant.
+
+**Reusable data, replaceable apps.** An app can be a view, an editor or
+both. A map, a dashboard or a public reading page may be all a person
+needs. An assistant can maintain the records through MCP with its own
+grant. App access, access for the writer and publication are separate.
+A task, contact or event should remain useful when another app reads or
+updates it.
 Start from existing data and established vocabularies, such as schema.org,
 and keep the subject identities, meanings, language choices and status values
 compatible. Add a documented extension only where an existing vocabulary
 cannot express the need. Preserve fields the app does not use. A different
 screen is not a reason to create a different kind of task or a duplicate
 contact: app-specific silos would defeat the purpose of keeping data in a Pod.
+
+**Describe what is known.** Every app publishes its own data contract.
+Existing shapes, provider documentation, RDFS or ontology statements and
+observed records can inform it. How Pods describe people, apps, contexts
+and grants is still evolving. Record the source of each assumption and
+check it before writing. App shapes alone confer no rights.
 
 **Shared data needs an explicit agreement.** Several people using the same
 frontend with their own Pods is different from several people changing the
@@ -26,6 +42,12 @@ validation and hidden buttons do not enforce per-app schemas or business
 roles against other clients. Do not promise such enforcement until the Pod
 supports it. Read sources, destinations for new records, and the context of
 edits to existing records are separate decisions that shape the screen.
+
+**Browser apps today.** The current builder makes single-page apps for
+individual sign-in and delegated access, plus anonymous public readers.
+People can collaborate within the rights the Pod grants. An app acting
+under its own identity without a signed-in person would need a separate
+two-legged backend. That is a future direction outside the current starter.
 
 **Your own apps repository.** One person or team keeps all of their small
 sempods apps in one repository, created from the starter. The one-time work
@@ -84,6 +106,12 @@ scoped worker configuration needed for installation. Each app can opt out. An
 offline shell is not offline editing; sign-in, update behavior and
 installed-device support keep the SDK's documented constraints and evidence
 requirements.
+
+**One app builder to keep current.** The assistant checks the base before
+new work and explains relevant stable releases as one choice. The owner
+can decline and continue. Installed references govern implementation.
+An upgrade should preserve the owner's decisions and reveal which previous
+workarounds the release can now replace.
 
 **Success** means that someone with a Pod and a coding assistant goes from
 creating their repository to a first working app on their Pod in one session, and adds the

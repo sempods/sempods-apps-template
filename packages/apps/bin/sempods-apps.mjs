@@ -16,7 +16,7 @@ const COMMANDS = {
   'check-content': 'validate a public Pod context or a local RDF graph against SHACL shapes',
   'check-theme': "check the contrast of an app's theme in a browser",
   'sdk-update': 'move all apps to one SDK release',
-  update: 'install a newer @sempods/apps and migrate to its starter',
+  update: 'check for app-builder updates with --check, or install and migrate',
   migrate: "apply the installed @sempods/apps' starter to this repository",
 };
 

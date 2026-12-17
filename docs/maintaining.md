@@ -27,11 +27,15 @@ or change repository settings.
 
 ## Keep one instruction source
 
-The owner's assistant starts at the starter's `AGENTS.md` and `INIT.md`, which
-route into the installed package: `instructions/app-workflow.md`,
-`instructions/setup.md`, `instructions/publish.md`,
-`instructions/visual-check.md` and the skills. The skill
-adapters in the starter only point there. When changing a command or path,
+The [copyable prompts](../README.md#copy-one-prompt) both point at
+[START.md](../START.md) on main. Keep that path stable. The start guide
+hands off to the published creator and the owner's actual folder. It
+must work while main is ahead of the published version.
+
+The owner's assistant starts at the starter's `AGENTS.md` and `INIT.md`. These
+route into the installed package's [app workflow](../packages/apps/instructions/app-workflow.md),
+its focused guides and the [update skill](../packages/apps/skills/update/SKILL.md).
+The skill adapters in the starter only point there. When changing a command or path,
 check the starter's README, AGENTS.md, INIT.md, `docs/start.md`, the adapters
 and the packaged instructions together. Verify skill frontmatter and links as
 well as whether the instructions lead to a usable outcome. Keep user-facing
@@ -150,11 +154,12 @@ pnpm run self-test
 ```
 
 `check` runs the script tests and the Markdown link check. `self-test` packs
-both packages, creates a repository with the creator, installs the packed
-tooling and creates, checks, configures and builds an app there, runs
-`check:theme` on its theme and on a broken one, then migrates it to a later
-packed version with a manual case; it needs the npm registry and the Chromium
-of the tooling's Playwright. CI runs both.
+both packages, creates a repository with the creator and installs the packed
+tooling. It checks the session command against a simulated release pair,
+creates, checks, configures and builds an app, runs `check:theme` on its
+theme and on a broken one, then migrates it to a later packed version with
+a manual case. It needs the npm registry and the Chromium of the tooling's
+Playwright. CI runs both.
 
 The self-test also uses the installed tooling's Playwright to click a native
 modal beside inert content, where the SDK places its questions since
@@ -174,6 +179,8 @@ release, the starter pins and peer ranges name a published SDK and
 `pnpm run self-test` passes without overrides.
 
 ## Try the app-building conversation
+
+Use the [lessons from existing apps](app-building.md) as regression cases.
 
 When changing app-building instructions, try the packed release in a separate
 owner repository. Use an assistant session with only the owner's vague
@@ -214,6 +221,14 @@ changes that need upgrade work), and adds a section `## 0.8.0` to
 assistant that applies them. Later PRs extend that section; the PR that
 completes the release sets the final version. Both packages always carry the
 same version.
+
+For each release set `sempods.sdk` in `packages/apps/package.json` to
+the starter's exact SDK and refresh `sempods.highlights` with two or three
+short benefits for owners (one line each, up to 200 characters). Cover
+paired SDK improvements here when applicable. This metadata travels in
+the npm manifest, so an older installation can explain the release
+without downloading its code. Keep the technical migration instructions
+in the changelog.
 
 After the last merge, the owner tags `v<version>` on that merge commit; the
 tag publishes both packages. Tags are never moved. The repository ruleset
