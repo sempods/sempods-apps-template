@@ -24,6 +24,9 @@ configuration choices and the SDK migration.
   the command when its JavaScript entry point is available. This avoids
   switching package managers midway through setup on computers with
   multiple pnpm versions.
+- The skills' frontmatter is valid YAML again, so hosts that parse it
+  strictly load the `update` skill (#259). A tooling test checks every
+  shipped and starter skill.
 - The manifest's `background_color` takes the theme's light primary instead
   of its light background (#247). Android draws the installed app's launch
   screen in this one colour before the page loads, in both modes; the light
