@@ -504,7 +504,9 @@ describe('generated configuration', () => {
     assert.match(vite, /^    name_localized: \{"en":"Shopping"\},$/m);
     assert.match(vite, /^    description_localized: \{"en":"What is missing\."\},$/m);
     assert.match(vite, /^    categories: \["shopping","lifestyle"\],$/m);
-    assert.match(vite, /^    background_color: "#fdfaf6",$/m);
+    // The launch screen takes the primary: one colour before a light and a
+    // dark page.
+    assert.match(vite, /^    background_color: "#9c4128",$/m);
     assert.match(vite, /^    theme_color: "#9c4128",$/m);
     assert.match(
       vite,
@@ -531,10 +533,9 @@ describe('generated configuration', () => {
     ]);
     assert.equal(pwa.manifest.display, 'standalone');
     // Without a theme the tooling can read, the manifest stays white.
-    assert.match(
-      generatedFiles(app)['vite.sempods.generated.ts'],
-      /^    theme_color: "#f7f9f7",$/m,
-    );
+    const plain = generatedFiles(app)['vite.sempods.generated.ts'];
+    assert.match(plain, /^    background_color: "#f7f9f7",$/m);
+    assert.match(plain, /^    theme_color: "#f7f9f7",$/m);
     assert.doesNotMatch(
       generatedFiles({ ...app, pwa: false })['vite.sempods.generated.ts'],
       /sempodsPwa|manifest/,

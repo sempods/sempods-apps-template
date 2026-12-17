@@ -24,6 +24,13 @@ configuration choices and the SDK migration.
   the command when its JavaScript entry point is available. This avoids
   switching package managers midway through setup on computers with
   multiple pnpm versions.
+- The manifest's `background_color` takes the theme's light primary instead
+  of its light background (#247). Android draws the installed app's launch
+  screen in this one colour before the page loads, in both modes; the light
+  background flashed white before a dark page. The primary, also the square
+  of the generated monogram, runs into the icon and sits between a light
+  and a dark page. An app without a readable theme keeps the plain light
+  background.
 
 ### Upgrade notes
 
@@ -35,6 +42,13 @@ that link to sections now in [data](instructions/data.md),
 ignore rule for `.sempods-update-check.json`. The SDK stays at 0.10.x.
 Existing apps, their records and notes need no rewrite. On the next change
 summarize the current state at the top of the app's notes.
+
+`regenerate` writes the new `background_color` into each PWA's generated
+configuration. Check each app-owned `vite.config.ts` that replaces the
+`VitePWA` entry: a manifest member taken from `pwa.manifest.background_color`
+now gets the primary, so set the intended colour explicitly and keep the
+owner's choice. Installed apps adopt the colour after the browser's next
+manifest check.
 
 ## 0.12.0
 

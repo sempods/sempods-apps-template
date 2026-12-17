@@ -225,7 +225,11 @@ const ABOUT_KEYS = [
 // The generated Vite configuration imports what every app shares from here.
 const VITE_EXPORT = '@sempods/apps/vite';
 
-/** The PWA options: the app's manifest members and offline addresses. */
+/**
+ * The PWA options: the app's manifest members and offline addresses. The
+ * launch screen (background_color) takes the light primary, as theme_color
+ * does: Android draws it in one colour before a light or a dark page.
+ */
 function pwaSource(app, colours, icons) {
   const icon = (file, size, purpose) =>
     `      { src: ${json(`${app.path}${icons[file] ?? file}`)}, sizes: '${size}x${size}', type: 'image/png', purpose: '${purpose}' },`;
@@ -245,7 +249,7 @@ function pwaSource(app, colours, icons) {
   // The installed app's manifest, from app.json and the app's theme.
   manifest: {
 ${about.join('\n')}
-    background_color: ${json(colours.background)},
+    background_color: ${json(colours.theme ?? colours.background)},
     theme_color: ${json(colours.theme ?? colours.background)},
     icons: [
 ${icon('icon-192.png', 192, 'any')}
