@@ -1,5 +1,10 @@
 # @sempods/apps
 
+Want to make your own app? [Copy a prompt into your AI assistant](https://github.com/sempods/sempods-apps-template#copy-one-prompt).
+In an existing apps folder, just describe the change you want.
+
+## Command reference
+
 Tooling for a sempods apps repository: several small apps that share one SDK
 version, each in `apps/<id>`, listed in `apps.json`. It ships the scripts, the
 app skeleton, the instructions and skills an assistant follows, and the
@@ -28,6 +33,13 @@ Create a repository with `pnpm create @sempods/apps <directory>`
   the apps' resource addresses.
 - `pnpm run sdk-update <version>` moves all apps to one SDK release: the SDK
   packages and the UI kit.
+- `pnpm run update --check` looks for a compatible app builder update.
+  `pnpm --silent run update --check --json` returns the status, installed
+  and latest versions and, for an offer, exact target versions and available
+  release highlights. The two registry queries run together with a 1.5 s
+  timeout each. Successful lookups use a local 24-hour cache. Add
+  `--refresh` to bypass it. A failed lookup is silent in text mode and
+  returns `unavailable` in JSON. No install or migration runs.
 - `pnpm run update [<version>]` checks that Node and pnpm suit the target
   version, installs it and runs its `migrate`. `pnpm run migrate` applies the
   installed version's starter to the repository from `.sempods-baseline.json`.
@@ -55,8 +67,11 @@ Create a repository with `pnpm create @sempods/apps <directory>`
 
 Contents:
 
-- `instructions/`: the setup procedure, the app workflow, the visual check and
-  the publish guide; `skills/` holds the skill entries that route to them.
+- [App workflow](instructions/app-workflow.md) links to the
+  [data model](instructions/data.md), [screen recipes](instructions/screens.md),
+  [listing](instructions/listing.md), [visual check](instructions/visual-check.md)
+  and [publication](instructions/publish.md). The [update skill](skills/update/SKILL.md)
+  coordinates tooling and SDK changes.
 - `skeleton/app/`: what a new app starts from: Tailwind CSS 4 and
   `@sempods/app-ui`, its themes, its address model and the list,
   collection, log and context switch examples. `skeleton/ui-none/` holds

@@ -11,6 +11,14 @@ installed SDK's `deployment.md` and `pwa.md`
 (`node_modules/@sempods/app-sdk/docs/`). The site can go online before the
 first app: the overview then says that apps will appear soon.
 
+Start with a local preview of what would go online. Explain in the owner's
+language which apps, drafts, screenshots, public contracts and example
+records the build includes. Check for private values. A site link, Pod
+access, publishing content via MCP and a marketplace listing are separate
+decisions. Verify the owner's intent before deploying, changing sharing or
+submitting a listing. Keep a private app out of the deployed build entirely.
+Use [the listing guide](listing.md) to prepare the app page.
+
 ## 1. Choose the addresses once
 
 Ask the owner for:
@@ -64,7 +72,7 @@ text is missing in a language an app is shown in, as `pnpm run check`
 reports it, and when an app's names make `client.json` larger than 5,000
 bytes, more than a sign-in server reads. The layout is the same for every
 host. Each app also publishes its
-[data contract](app-workflow.md#describe-the-data-contract), its shapes,
+[data contract](data.md#describe-the-data-contract), its shapes,
 examples and guidance, under `<id>/data/`. A preview build's `_headers`
 also asks search engines not to index the site.
 `site-dist/` is build output; do not commit it. `apps/<id>/dist` is not
@@ -621,3 +629,9 @@ Record the published addresses, identities, what was checked and what was not
 in each app's `NOTES.md`. A site published before its first app has only the
 overview to check; record the address and the domain steps in the first
 app's notes when it is created.
+
+Give the owner the app page link and one thing to try. State separately
+what worked on the site and what still needs an installed device. Follow
+[the one-time GitHub offer](setup.md#after-the-first-app-goes-online)
+when the first app is live. A successful build or an entry in
+`apps.jsonld` does not mean a marketplace has listed it.

@@ -54,8 +54,7 @@ updates:
     # UI kit move together in one PR; the tooling has its own, since it brings
     # a starter migration (update skill). Security updates move only affected
     # packages: their SDK group joins advisories for several, and a PR that
-    # moves only some is completed with sdk-update (Update the SDK in the app
-    # workflow).
+    # moves only some is completed with sdk-update (see the update skill).
     groups:
       sempods-sdk:
         patterns:

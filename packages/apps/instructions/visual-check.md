@@ -4,6 +4,31 @@ The owner judges an app by what they see. Before reporting a screen as done,
 look at it the way they will and fix what fails; the [app workflow](app-workflow.md)
 says when.
 
+## Give the owner a preview they can use
+
+Start with the app's existing synthetic preview. When sign-in would hide
+the first interaction, make a local development-only preview using the
+real components, copy and routes. Label the sample data clearly. Provide a
+direct link and describe what resets on reload. Isolate it from live Pod
+requests, credentials and production builds. Keep the normal entry and its
+access checks intact. Test both entry points.
+
+- Use the contract examples and realistic variations. For Pod-wide reads,
+  see “Demo modes and tests without a Pod” in the installed SDK's
+  `local-testing.md`. `createMemoryPod` from `@sempods/app-sdk/testing`
+  can exercise actual read queries against synthetic answers. It does
+  not emulate context writes or sign-in. For editing, exercise the same
+  form with local state or simulated replies and label the limits.
+- Match expected volume. If unknown, exercise both one sparse record and
+  a demanding case such as 30 long subjects or a directory of 2,000 people.
+  Include missing images, unexpected text lengths, mixed languages, delay
+  and a failed read. A missing count needs a different explanation from
+  a real zero. Avoid shaming people for little activity.
+- Return from detail to the same scroll position, filters and page. With
+  pending edits test slow confirmation, another person's change and
+  recovery. Keep the draft and keyboard focus usable. Check that screenshots
+  contain only made-up data.
+
 ## Check the theme's contrast
 
 For an app on the UI kit's stylesheet, run `pnpm run check:theme <id>`
@@ -24,20 +49,16 @@ and on the screenshots.
 
 ## Look at the real states
 
-Open the app as its audience would, in a fresh anonymous session for a
-public reader or signed in to the test context. Capture each of these states.
+Check the relevant states in the preview. With agreed test access, also
+open the app as its audience would, in a fresh anonymous session for a
+public reader or signed in to the test context.
 
-- at 375px wide and at desktop width;
-- in light and in dark mode;
-- with real states: the empty list, a few items, as many items as the real
-  data will hold (the size the [app workflow](app-workflow.md) has you
-  choose) with long names, an open item or dialog, and a notice (for example
-  after a refused change or with read-only access).
-
-Without a Pod, a sign-in app shows only its sign-in screen. You can build a
-[local preview](app-workflow.md#try-it-and-recover-deliberately) to check
-layout, search and Back with many synthetic records. Record which states
-you saw and which still need a browser or a real Pod.
+- At 375px and desktop width, in each supported colour scheme.
+- At 320px with long labels and a short viewport for editors. Check wrapped
+  actions, sticky footers and the line being typed. A resized window does
+  not establish how a real phone keyboard behaves.
+- With no records, a few and many, an open item or dialog and a notice such
+  as a refused change. Try keyboard navigation and reduced motion.
 
 ## Checklist
 
@@ -54,7 +75,8 @@ you saw and which still need a browser or a real Pod.
 - At 375px, with as many items as the real data holds, the first screen
   still shows what the app is for, and Back from an item returns to the
   list as it was, with its search and position.
-- The empty state says in one friendly line what to do next.
+- The empty state says in one friendly line what to do next. A reader
+  never invites someone to create data it cannot save.
 - The app does not repeat a message an SDK component already shows.
 - The app's icon and name are present in the header and on the sign-in
   gate, also after signing out, when the gate lists the remembered Pod.
@@ -80,6 +102,6 @@ you saw and which still need a browser or a real Pod.
 ## Ask the owner
 
 Fix what fails, then show the owner the 375px screenshot of the main state and
-ask for a short verdict before moving on. Record the states checked, the
-widths and modes, and the owner's verdict under Tested in the app's
-`NOTES.md`; design choices made on the way go under Design.
+ask about the task, for example “Can you spot what needs watering?” Record
+the states checked, widths, modes and the owner's verdict under Tested
+in the app's `NOTES.md`. Place design choices under Design.

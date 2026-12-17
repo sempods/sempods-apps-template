@@ -16,6 +16,8 @@ AGENTS.override.md
 .idea/
 .vscode/
 
+# Latest public release metadata for the assistant's session check.
+/.sempods-update-check.json
 # Local SDK update checkpoint; removed only after install and checks succeed.
 /.sdk-update-pending
 # Open starter migration: manual cases, their sources and suggestions;

@@ -1,4 +1,4 @@
 # Repository instructions
 
-Read [AGENTS.md](AGENTS.md). It routes to the maintainer guide and the
-contribution rules of this repository.
+Read [AGENTS.md](AGENTS.md). It routes app ideas to [START.md](START.md)
+and changes to the builder to the maintainer guide.

@@ -17,7 +17,7 @@ without copying components or introducing a theme provider. Keep foreground
 and background pairs together. Run `pnpm run check:theme <id>` after changes
 and inspect the actual screens in both modes. An app on its own design
 system has no kit stylesheet for the command to check; see
-[own design system](app-workflow.md#own-design-system).
+[own design system](screens.md#own-design-system).
 
 Use roles such as `--background`, `--primary` and `--muted-foreground` in
 components. The UI kit maps them to the SDK's `--sempods-*` tokens; do not
@@ -56,7 +56,7 @@ For an app on the kit, `check:theme` then samples light mode only.
 
 A repository whose apps share a design system ships its theme once, as
 `themes/<name>.css` at the repository root; see
-[own design system](app-workflow.md#own-design-system).
+[own design system](screens.md#own-design-system).
 
 ## Page, installed app and catalog
 
@@ -69,7 +69,7 @@ A repository whose apps share a design system ships its theme once, as
 | Personal overview | `catalog.theme`, default sage |
 | Independent app store | Its own palette; app icons retain their identity |
 
-Follow the [screen consistency instructions](app-workflow.md#build-the-screen)
+Follow the [screen consistency instructions](screens.md#build-the-screen)
 for browser-theme synchronization, explicit appearance changes and page
 colour overrides.
 

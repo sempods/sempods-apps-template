@@ -65,9 +65,10 @@ export function main(args = scriptArgs()) {
     );
   // No shell command to copy: open the folder; INIT.md has the setup steps.
   console.log(`
-Open this folder in your coding assistant and paste:
+Continue in this folder with your AI assistant. For example:
 
-  Read AGENTS.md and INIT.md. Help me build my first app.`);
+  Read AGENTS.md and INIT.md. Show me which plants need water today.
+  Lies AGENTS.md und INIT.md. Zeig mir, welche Pflanzen heute Wasser brauchen.`);
 }
 
 if (

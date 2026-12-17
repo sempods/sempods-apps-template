@@ -77,6 +77,22 @@ describe('create', () => {
     assert.deepEqual(staticProblems(dir), []);
   });
 
+  it('hands both prompts off to the same start guide and packaged skills', () => {
+    const source = join(TOOLING, '../..');
+    const start = 'https://raw.githubusercontent.com/sempods/sempods-apps-template/main/START.md';
+    const readme = readFileSync(join(source, 'README.md'), 'utf8');
+    assert.equal(readme.split(start).length - 1, 2);
+    assert.ok(existsSync(join(source, 'START.md')));
+    const fromStarter = (file) => readFileSync(snapshot.path(file), 'utf8');
+    for (const name of ['app-workflow', 'update']) {
+      const file = `skills/${name}/SKILL.md`;
+      const adapter = fromStarter(`.agents/${file}`);
+      assert.equal(adapter, fromStarter(`.claude/${file}`));
+      assert.ok(adapter.includes(`node_modules/@sempods/apps/${file}`));
+      assert.ok(existsSync(join(TOOLING, file)));
+    }
+  });
+
   it('refuses a directory that is not empty', () => {
     const dir = join(work, 'taken');
     mkdirSync(dir);
