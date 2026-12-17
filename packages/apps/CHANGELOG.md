@@ -34,6 +34,11 @@ configuration choices and the SDK migration.
   of the generated monogram, runs into the icon and sits between a light
   and a dark page. An app without a readable theme keeps the plain light
   background.
+- The appearance example (`src/examples/Preferences.tsx`) now gives the
+  `index.html` script that shows a stored light or dark choice on the static
+  splash (#247). Only the Settings dialog example had it, so an app with the
+  choice in its menu started in the system's mode and switched when its
+  module loaded.
 
 ### Upgrade notes
 
@@ -52,6 +57,12 @@ configuration. Check each app-owned `vite.config.ts` that replaces the
 now gets the primary, so set the intended colour explicitly and keep the
 owner's choice. Installed apps adopt the colour after the browser's next
 manifest check.
+
+An app that offers light or dark from its menu, wired from
+`src/examples/Preferences.tsx` without the Settings dialog, has no splash
+script yet: add the one from step 4 of the example's first lines to its
+`index.html`, with the app's ID in the storage key, and check a reload with
+the system in the opposite mode.
 
 ## 0.12.0
 

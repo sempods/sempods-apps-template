@@ -12,11 +12,22 @@
 //    `const entries = usePreferenceEntries(preferences)` at its top, next to
 //    its other hooks, and put `...entries, null,` first in the HeaderMenu's
 //    items.
+// 4. So the static splash shows a stored appearance before the app's script
+//    loads, add this to <head> in index.html, before its <style>:
+//    <script>
+//      try {
+//        const { appearance } =
+//          JSON.parse(localStorage.getItem('__APP_ID__:preferences')) ?? {};
+//        if (appearance === 'light' || appearance === 'dark')
+//          document.documentElement.style.colorScheme = appearance;
+//      } catch {}
+//    </script>
 // For a Settings dialog, also before sign-in, see PreferencesDialog.tsx.
 // The runtime and the provider stay mounted: a change of language keeps
 // drafts and open edits. Test it with the system in the opposite mode, after
-// a reload, with an unsaved edit open while the language changes, and with a
-// second tab of the app open: it follows the choice at once.
+// a reload (the splash already in the chosen mode), with an unsaved edit open
+// while the language changes, and with a second tab of the app open: it
+// follows the choice at once.
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { Language } from '@sempods/app-sdk';
 import { useMessages } from '@sempods/app-sdk/react';
