@@ -2,7 +2,7 @@
 // Updates the tooling: checks that this machine's Node and pnpm suit the
 // target @sempods/apps, installs it and then runs its own migrate, so the new
 // version applies its starter. Nothing changes when a prerequisite is
-// missing. Usage: pnpm run update [<version>|latest]
+// missing. Usage: pnpm run update [<version>|latest] or update --check [--json] [--refresh]
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,6 +12,7 @@ import { refuseLinks, refuseUnsafe } from './migrate.mjs';
 import { repositoryRoot, TOOLING } from './lib/paths.mjs';
 import { pnpm, pnpmJson, scriptArgs } from './lib/pnpm.mjs';
 import { EXACT_VERSION } from './lib/sdk.mjs';
+import { checkUpdates, printCheck } from './lib/update-check.mjs';
 import {
   baselineSnapshot,
   downloadPackage,
@@ -104,46 +105,61 @@ export function installTarget(
     );
 }
 
+function update(args) {
+  if (args.length > 1)
+    throw new Error(
+      'Usage: pnpm run update [<version>|latest] or update --check [--json] [--refresh]',
+    );
+  const spec = args[0] ?? 'latest';
+  if (spec !== 'latest' && !EXACT_VERSION.test(spec))
+    throw new Error('Use latest or an exact version, for example 0.7.0');
+  const root = repositoryRoot();
+  const found = pnpmJson(root, [
+    'view',
+    `${PACKAGE}@${spec}`,
+    'version',
+    'engines',
+    '--json',
+  ]);
+  // With only one of the fields present, pnpm prints that value alone.
+  const target = typeof found === 'string' ? { version: found } : found;
+  refuseUnsafe(root, target.version);
+  const version = pnpm(['--version'], {
+    cwd: root,
+    stdio: 'pipe',
+    encoding: 'utf8',
+  });
+  const problems = preflight(target, {
+    node: process.versions.node,
+    pnpmVersion: version.status === 0 ? version.stdout.trim() : undefined,
+  });
+  if (problems.length > 0) {
+    console.error(prerequisiteOrder(target, problems));
+    process.exitCode = 2;
+  } else {
+    refuseLinkedStarter(root, target.version);
+    installTarget(root, target.version);
+    // The installed version migrates with its own code.
+    process.exitCode =
+      pnpm(['exec', 'sempods-apps', 'migrate'], { cwd: root }).status ?? 1;
+  }
+}
+
 if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {
     const args = scriptArgs();
-    if (args.length > 1)
-      throw new Error('Usage: pnpm run update [<version>|latest]');
-    const spec = args[0] ?? 'latest';
-    if (spec !== 'latest' && !EXACT_VERSION.test(spec))
-      throw new Error('Use latest or an exact version, for example 0.7.0');
-    const root = repositoryRoot();
-    const found = pnpmJson(root, [
-      'view',
-      `${PACKAGE}@${spec}`,
-      'version',
-      'engines',
-      '--json',
-    ]);
-    // With only one of the fields present, pnpm prints that value alone.
-    const target = typeof found === 'string' ? { version: found } : found;
-    refuseUnsafe(root, target.version);
-    const version = pnpm(['--version'], {
-      cwd: root,
-      stdio: 'pipe',
-      encoding: 'utf8',
-    });
-    const problems = preflight(target, {
-      node: process.versions.node,
-      pnpmVersion: version.status === 0 ? version.stdout.trim() : undefined,
-    });
-    if (problems.length > 0) {
-      console.error(prerequisiteOrder(target, problems));
-      process.exitCode = 2;
+    if (args[0] === '--check') {
+      if (args.slice(1).some((arg) => !['--json', '--refresh'].includes(arg)))
+        throw new Error('Usage: pnpm run update --check [--json] [--refresh]');
+      const result = await checkUpdates(repositoryRoot(), {
+        refresh: args.includes('--refresh'),
+      });
+      printCheck(result, args.includes('--json'));
     } else {
-      refuseLinkedStarter(root, target.version);
-      installTarget(root, target.version);
-      // The installed version migrates with its own code.
-      process.exitCode =
-        pnpm(['exec', 'sempods-apps', 'migrate'], { cwd: root }).status ?? 1;
+      update(args);
     }
   } catch (error) {
     console.error(`update: ${error.message}`);

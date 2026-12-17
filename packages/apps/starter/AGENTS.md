@@ -1,33 +1,41 @@
 # Working in this apps repository
 
-Scope: the whole repository. More specific app instructions can refine app work;
-the owner's requests and recorded choices determine the task.
+Scope: the whole repository. Read the owner section below and any more
+specific app instructions. Start from the person's request. Speak their
+language, use their words for things on screen and handle the technical
+work yourself. Assume no programming experience. Reuse earlier answers.
 
-The owner describes what they need; you build small, usable steps for them to
-try. Do not assume developer knowledge. Explain what to try and any choice in
-everyday terms, in the owner's language. Make routine technical choices from
-the workflow and installed SDK reference, and record them in app notes. Ask
-only for the decisions that setup and the workflow leave to the owner, and use
-answers already given.
+## Start each session
 
-The instructions you follow ship with the installed tooling package
-`@sempods/apps` and the SDK. If `node_modules` is missing, follow the
-bootstrap steps in [INIT.md](INIT.md) first.
+1. Read the [setup record](INIT.md#setup-record), `git status --short --branch`
+   and the target app's `apps/<id>/NOTES.md`. Check the current code and data
+   contract before acting on older plans. Respect local work and decisions.
+2. In an existing clean checkout, follow the [session check](INIT.md#session-check)
+   once, before branching, creating a worktree or making changes. For a new
+   repository or missing dependencies follow [bootstrap](INIT.md#bootstrap).
+   On first setup continue through the [setup procedure](INIT.md#setup-procedure).
+3. Use `node_modules/@sempods/apps/instructions/app-workflow.md` and open
+   `node_modules/@sempods/app-sdk/docs/ai-app-builder.md` explicitly. Follow
+   the installed versions and the guides the task needs. For app-builder
+   updates use `node_modules/@sempods/apps/skills/update/SKILL.md`.
+   The adapters in `.claude/skills/` and `.agents/skills/` are optional.
 
-1. On first setup, read [INIT.md](INIT.md). On later sessions, read its setup
-   record and the target app's `apps/<id>/NOTES.md` first.
-2. Follow the app workflow,
-   `node_modules/@sempods/apps/instructions/app-workflow.md`, then the SDK's AI
-   entry, `node_modules/@sempods/app-sdk/docs/ai-app-builder.md`, and the
-   guides relevant to the change. They match the installed versions; use those
-   versions' API.
-3. Keep app-specific decisions in its notes and repository-wide choices in the
-   owner section below. Do not place credentials or private Pod data there.
+## Build with the person
 
-The app-workflow skill in `.claude/skills/` and `.agents/skills/` routes to the
-same workflow; skill discovery is optional. To update the tooling, follow the
-update skill there, `node_modules/@sempods/apps/skills/update/SKILL.md`.
-[User steps](docs/start.md) describe the same journey for the owner.
+- Suggest one useful interaction. Ask only where the answer changes the
+  outcome, who can see or change records, or what goes online. Choose the
+  implementation. A reader, a chart or a page maintained through MCP can be
+  the whole app. Keep an editor out of a read-only experience.
+- Start with synthetic data. Check the vocabulary and source of existing
+  records. Agree on the scope before inspecting real data, writing to a Pod,
+  changing access or publishing. Keep private values and credentials out of
+  chat, files, screenshots and logs.
+- Test it, show a phone-sized screenshot and give a working local link with
+  one action to try. Say what is simulated and what remains untested. Ask
+  for feedback and apply it. Keep progress and decisions in the app's notes,
+  repository choices below and setup progress in `INIT.md`.
+
+The [short guide](docs/start.md) is for the person using the apps.
 
 ## Owner instructions
 

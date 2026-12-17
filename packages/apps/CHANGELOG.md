@@ -4,6 +4,38 @@ Each release lists what changed and **upgrade notes** for the assistant that
 applies it. The notes cover what an update cannot decide alone: owner files,
 configuration choices and the SDK migration.
 
+## 0.13.0
+
+### Changes
+
+- The first prompt leads to an apps folder and a working preview with
+  sample data. The starter gives examples in English and German. The
+  assistant uses the owner's language and carries decisions between sessions.
+- The [app workflow](instructions/app-workflow.md) covers editors, readers,
+  dashboards and pages maintained through MCP. It separates browser access
+  from backend requirements and checks the actual data model before changes.
+- On resuming work the assistant checks for changes already merged on
+  GitHub and offers compatible builder and SDK updates together (#263).
+  `update --check` reads stable release metadata and caches successful
+  results locally. A slow or unreachable registry stops the lookup without
+  retries, including when pnpm delegates to npm. The first production app
+  prompts one follow-up about GitHub proposals if that preference is still open.
+- Nested installs, checks and registry queries reuse the pnpm that started
+  the command when its JavaScript entry point is available. This avoids
+  switching package managers midway through setup on computers with
+  multiple pnpm versions.
+
+### Upgrade notes
+
+Run the normal tooling update and finish `migrate`. Keep the owner sections,
+setup record and GitHub preference intact. Check any local instructions
+that link to sections now in [data](instructions/data.md),
+[screens](instructions/screens.md), [listing](instructions/listing.md) or
+[SDK updates](skills/update/SKILL.md#update-the-sdk). Preserve the new
+ignore rule for `.sempods-update-check.json`. The SDK stays at 0.10.x.
+Existing apps, their records and notes need no rewrite. On the next change
+summarize the current state at the top of the app's notes.
+
 ## 0.12.0
 
 ### Changes
@@ -341,7 +373,7 @@ works in a selected context.
 
 `check` now fails for every app without a data contract. For each app,
 following “Describe the data contract” in the
-[app workflow](instructions/app-workflow.md#describe-the-data-contract) and
+[app workflow](instructions/data.md#describe-the-data-contract) and
 starting from the files in `node_modules/@sempods/apps/skeleton/app/data/`:
 
 1. Write `apps/<id>/data/shapes.ttl` for the data the app stores today,
@@ -415,7 +447,7 @@ does not land on the second row's box.
 After the next `build-site`, the overview's rows open each app's page at
 `/apps/<id>/` instead of the detail view on the overview, and old `/#<id>`
 links lead there; nothing else changes for an app. Offer the owner
-screenshots for each app as the [app workflow](instructions/app-workflow.md#add-screenshots)
+screenshots for each app as the [app workflow](instructions/listing.md#add-screenshots)
 describes: they appear in Chrome's install dialog, on the app's page, in
 its link previews and in a store.
 

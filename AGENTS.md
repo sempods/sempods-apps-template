@@ -1,5 +1,9 @@
 # Maintaining sempods apps
 
+If someone wants to **build their own app**, follow [START.md](START.md)
+and continue in their separate apps folder. The instructions below apply
+to work on the builder itself.
+
 This repository is the source of the tooling package `@sempods/apps`, its
 creator `@sempods/create-apps` and the starter that owner repositories are
 created from. Work here is maintainer work: read

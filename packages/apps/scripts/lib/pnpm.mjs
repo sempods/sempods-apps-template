@@ -1,17 +1,33 @@
 // pnpm runs every install and package script; packageManager in the root
 // package.json pins its version.
 import { spawnSync } from 'node:child_process';
+import { basename, isAbsolute } from 'node:path';
 
 // pnpm defaults to a frozen lockfile in CI. The commands that add an app or
 // move a dependency must update it, and a standalone copy has none.
 export const INSTALL = ['install', '--no-frozen-lockfile'];
 
-// On Windows the shell finds pnpm.cmd but joins the arguments unquoted: pass
-// directories through `cwd`, never as arguments.
+// Corepack may run the pinned pnpm while PATH still names a different one.
+// Reuse the calling pnpm for nested commands, including registry lookups.
+export function pnpmCommand(args, env = process.env) {
+  const cli = env.npm_execpath;
+  if (
+    env.npm_config_user_agent?.startsWith('pnpm/') &&
+    cli &&
+    isAbsolute(cli) &&
+    /^pnpm\.[cm]?js$/.test(basename(cli))
+  )
+    return { command: process.execPath, args: [cli, ...args], shell: false };
+  // Direct invocation. On Windows the shell finds pnpm.cmd but joins the
+  // arguments unquoted, so pass directories through cwd, never as arguments.
+  return { command: 'pnpm', args, shell: process.platform === 'win32' };
+}
+
 export function pnpm(args, options = {}) {
-  return spawnSync('pnpm', args, {
+  const call = pnpmCommand(args);
+  return spawnSync(call.command, call.args, {
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell: call.shell,
     ...options,
   });
 }
