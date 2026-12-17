@@ -34,7 +34,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import semver from 'semver';
 import { readJson, writeJson } from '../scripts/lib/json.mjs';
 import { TOOLING } from '../scripts/lib/paths.mjs';
-import { INSTALL, pnpm } from '../scripts/lib/pnpm.mjs';
+import { INSTALL, pnpm, pnpmJson } from '../scripts/lib/pnpm.mjs';
 import {
   baselineSnapshot,
   readBaseline,
@@ -63,11 +63,19 @@ const REQUIRED = [
   'scripts/lib/kit.mjs',
   'scripts/create.mjs',
   'scripts/lib/paths.mjs',
+  'scripts/lib/update-check.mjs',
   'skeleton/app/package.json',
   'skeleton/app/.oxlintrc.json',
   'instructions/app-workflow.md',
+  'instructions/data.md',
+  'instructions/screens.md',
+  'instructions/listing.md',
+  'instructions/visual-check.md',
+  'instructions/assistant-maintained.md',
+  'instructions/publish.md',
   'instructions/setup.md',
   'skills/app-workflow/SKILL.md',
+  'skills/update/SKILL.md',
   'shared/snapshot.json',
   'update-policy.json',
   'LICENSE',
@@ -86,6 +94,47 @@ function run(command, args, cwd, capture = false) {
   return result.stdout;
 }
 const pnpmRun = (repo, ...args) => run('pnpm', ['run', ...args], repo);
+
+// Check the packed benefits against the last stable release. Rerunning the
+// test for an already released version should still work.
+function sessionCheck(repo) {
+  const metadata = readJson(join(repo, 'node_modules/@sempods/apps/package.json'));
+  const published = pnpmJson(repo, [
+    'view', '@sempods/apps@latest', 'version', 'sempods', '--json',
+  ]);
+  if (semver.gt(metadata.version, published.version))
+    assert.notDeepEqual(
+      metadata.sempods.highlights,
+      published.sempods?.highlights,
+      `Refresh sempods.highlights in packages/apps/package.json. They still describe ${published.version}.`,
+    );
+
+  // Exercise the exact command in INIT.md against a predictable release pair.
+  const version = semver.inc(metadata.version, 'minor');
+  const sdk = semver.inc(metadata.sempods.sdk, 'minor');
+  const cache = '.sempods-update-check.json';
+  writeJson(join(repo, cache), {
+    checked: Date.now(),
+    apps: {
+      version,
+      peerDependencies: {
+        '@sempods/app-sdk': sdk,
+        '@sempods/client-sdk': sdk,
+        '@sempods/app-ui': sdk,
+      },
+      sempods: { ...metadata.sempods, sdk },
+    },
+    sdk: { version: sdk },
+  });
+  run('git', ['check-ignore', cache], repo, true);
+  const result = JSON.parse(run('pnpm',
+    ['--silent', 'run', 'update', '--check', '--json'], repo, true));
+  assert.equal(result.status, 'available');
+  assert.deepEqual(result.target, { apps: version, sdk });
+  assert.deepEqual(result.highlights, metadata.sempods.highlights);
+  rmSync(join(repo, cache));
+  console.log('✓ installed session check offers a compatible builder and SDK together');
+}
 
 // Resolve the browser driver through the installed tarball, just as an owner
 // does. Playwright 1.65 and later refuse a click on an element with an inert
@@ -1932,6 +1981,7 @@ try {
   }
   writeOverrides(repo, overrides);
   run('pnpm', ['install', '--no-frozen-lockfile'], repo);
+  sessionCheck(repo);
   // The tooling's peers for the apps' Vite configuration are optional: the
   // root, which has no Vite of its own, does not get them installed.
   for (const name of ['vite', 'vite-plugin-pwa'])

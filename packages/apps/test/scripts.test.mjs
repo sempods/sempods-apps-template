@@ -61,7 +61,7 @@ import {
   pageProblems,
 } from '../scripts/lib/page.mjs';
 import { repositoryRoot } from '../scripts/lib/paths.mjs';
-import { scriptArgs } from '../scripts/lib/pnpm.mjs';
+import { pnpmCommand, scriptArgs } from '../scripts/lib/pnpm.mjs';
 import { SDK, UI_KIT } from '../scripts/lib/sdk.mjs';
 import { linkTooling, templateRoot, tempRepository } from './fixture.mjs';
 
@@ -2003,6 +2003,27 @@ describe('app theme and icon', () => {
 });
 
 describe('script arguments', () => {
+  it('keeps the active pnpm even when PATH points at a different version', () => {
+    const args = ['install', '--frozen-lockfile'];
+    const env = { npm_config_user_agent: 'pnpm/11.28.2 npm/? node/v24.15.0' };
+    for (const file of ['pnpm.cjs', 'pnpm.mjs', 'pnpm.js']) {
+      const cli = resolve('a path with spaces', file);
+      assert.deepEqual(pnpmCommand(args, { ...env, npm_execpath: cli }), {
+        command: process.execPath,
+        args: [cli, ...args],
+        shell: false,
+      });
+    }
+    for (const other of [
+      {},
+      { ...env, npm_execpath: 'pnpm.cjs' },
+      { ...env, npm_execpath: resolve('npm-cli.js') },
+      { npm_execpath: resolve('pnpm.mjs'), npm_config_user_agent: 'npm/11' },
+    ]) {
+      assert.equal(pnpmCommand(args, other).command, 'pnpm');
+    }
+  });
+
   it('drops the leading -- that pnpm passes through', () => {
     assert.deepEqual(scriptArgs(['--', '--standalone', 'all']), [
       '--standalone',

@@ -1,6 +1,14 @@
 {
   "name": "@sempods/apps",
-  "version": "0.12.0",
+  "version": "0.13.0-dev",
+  "sempods": {
+    "sdk": "0.10.0",
+    "highlights": [
+      "Your assistant checks for changes you accepted on GitHub before starting new work.",
+      "You can update the app builder and its shared parts in one conversation.",
+      "Your assistant shows a first screen with sample data, even before you sign in."
+    ]
+  },
   "description": "Tooling for a sempods apps repository: create, check, update and publish several sempods apps with one shared SDK version.",
   "keywords": [
     "sempods",
@@ -70,8 +78,8 @@
     "mdast-util-from-markdown": "2.1.0",
     "micromark": "4.0.3",
     "n3": "2.13.12",
-    "playwright": "1.65.2",
-    "postcss": "8.5.33",
+    "playwright": "1.66.0",
+    "postcss": "8.5.35",
     "rdf-validate-shacl": "0.7.0",
     "semver": "7.8.6",
     "typescript": "6.0.3"

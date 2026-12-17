@@ -1,22 +1,15 @@
 ---
 name: app-workflow
-description:
-  Create or change a sempods app in an owner's apps repository, guide first
-  setup and SDK updates, and verify and record the result. For app work, not
-  maintenance of the tooling or SDK itself.
+description: Help someone turn an idea into a sempods app, try a first screen, change an existing app or prepare it for publication.
 ---
 
-# App workflow
+# Build an app together
 
-Read the repository's `AGENTS.md` and owner instructions, then follow the
-[canonical workflow](../../instructions/app-workflow.md). For first setup, use
-the repository's `INIT.md` and the
-[setup procedure](../../instructions/setup.md). Existing apps keep their code
-and decisions in their own folder and `NOTES.md`.
+Start at the repository's `AGENTS.md`, including owner instructions and
+the once-per-session check in `INIT.md`. For the first app follow
+[setup](../../instructions/setup.md). For an existing app read its
+`NOTES.md` and data contract.
 
-The workflow owns commands, pinned SDK references, verification and handoff. It
-works without skill discovery; this entry adds no separate rules.
-
-For SDK updates, follow
-[Update the SDK](../../instructions/app-workflow.md#update-the-sdk); for
-tooling updates, the [update skill](../update/SKILL.md).
+Use the [app workflow](../../instructions/app-workflow.md) for the conversation,
+implementation, checks and handoff. Use the [update skill](../update/SKILL.md)
+for app-builder or SDK updates.
