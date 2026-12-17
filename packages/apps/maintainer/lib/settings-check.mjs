@@ -1,8 +1,9 @@
 // The skeleton's Settings dialog example (PreferencesDialog.tsx, #187) in a
 // browser: from the header's menu and from the sign-in gate, with the
 // keyboard, at 375px light and dark, a change of language beside an unsaved
-// draft, the app's own larger text, and the startup script that shows a
-// stored appearance on the static splash before the app's module loads.
+// draft, the app's own larger text, and the startup scripts (this example's
+// and the menu example's, Preferences.tsx) that show a stored appearance on
+// the static splash before the app's module loads.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -12,7 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { extname, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 
 const MIME = {
   '.html': 'text/html',
@@ -24,11 +25,11 @@ const MIME = {
   '.png': 'image/png',
 };
 
-/** The <script> that step 3 of the example's first lines adds to index.html. */
+/** The <script> that an example's first lines add to index.html. */
 export function startupScript(example) {
   const source = readFileSync(example, 'utf8');
   const lines = source.match(/^\/\/ +<script>$[\s\S]*?^\/\/ +<\/script>$/m);
-  if (!lines) throw new Error('PreferencesDialog.tsx has no startup script');
+  if (!lines) throw new Error(`${basename(example)} has no startup script`);
   return lines[0].replace(/^\/\/ {4}/gm, '');
 }
 
@@ -211,6 +212,7 @@ async function exercise(page, where, returnTo, settingsLabel, sizes) {
 export async function settingsCheck({ app, site, fixture, chromium }) {
   const example = join(app, 'src/examples/PreferencesDialog.tsx');
   const script = startupScript(example);
+  const menuScript = startupScript(join(app, 'src/examples/Preferences.tsx'));
   const dir = join(app, 'settings-check');
   mkdirSync(dir);
   const files = page(script, rootSize(example, 100), rootSize(example, 125));
@@ -302,8 +304,9 @@ export async function settingsCheck({ app, site, fixture, chromium }) {
       await context.close();
     }
 
-    // The static splash before the app's module loads: the startup script in
-    // the published app's index.html, with the app's script blocked.
+    // The static splash before the app's module loads: each example's
+    // startup script in the published app's index.html, with the app's
+    // script blocked. The menu's script shows the appearance only.
     const html = readFileSync(join(site, fixture, 'index.html'), 'utf8');
     assert.ok(html.includes('<style>'), 'the published index.html has no <style>');
     const splashRoot = join(dir, 'splash');
@@ -319,11 +322,25 @@ export async function settingsCheck({ app, site, fixture, chromium }) {
       ['125% root', 'light', { [key]: '{"appearance":"light"}' }, false, '20px', 125],
       ['larger text on a 125% root', 'light', { [key]: '{"largeText":true}' }, false, '22.5px', 125],
     ];
-    for (const [where, colorScheme, stored, dark, fontSize, base = 100] of cases) {
+    const splashRuns = [
+      ['settings', script, (fontSize) => fontSize],
+      ['menu', menuScript, (fontSize, base) => `${(16 * base) / 100}px`],
+    ].flatMap(([variant, startup, sizeOf]) =>
+      cases.map(([name, colorScheme, stored, dark, fontSize, base = 100]) => ({
+        where: `${variant}, ${name}`,
+        startup,
+        colorScheme,
+        stored,
+        dark,
+        fontSize: sizeOf(fontSize, base),
+        base,
+      })),
+    );
+    for (const { where, startup, colorScheme, stored, dark, fontSize, base } of splashRuns) {
       // The app's root size as its src/index.css would set it, then the script.
       writeFileSync(
         join(splashRoot, fixture, 'index.html'),
-        html.replace('<style>', `${rootSize(example, base)}\n    ${script}\n    <style>`),
+        html.replace('<style>', `${rootSize(example, base)}\n    ${startup}\n    <style>`),
       );
       const context = await browser.newContext({ colorScheme, serviceWorkers: 'block' });
       await context.addInitScript((stored) => {
@@ -353,7 +370,7 @@ export async function settingsCheck({ app, site, fixture, chromium }) {
       await context.close();
     }
     console.log(
-      '✓ settings example: menu dialog and sign-in gate, keyboard and focus, 375px light and dark, language beside a draft, larger text, splash before the module',
+      '✓ settings example: menu dialog and sign-in gate, keyboard and focus, 375px light and dark, language beside a draft, larger text, splash before the module with either example script',
     );
   } finally {
     await browser.close();

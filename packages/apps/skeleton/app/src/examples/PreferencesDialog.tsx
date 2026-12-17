@@ -18,8 +18,9 @@
 //    HeaderMenu's items, pass `settings={settings}` to AppAccess and render
 //    `<SettingsDialog settings={settings} isOpen={showSettings}
 //    onOpenChange={setShowSettings} />` beside it.
-// 3. So the static splash shows a stored choice before the app's script
-//    loads, add this to <head> in index.html, before its <style>:
+// 3. So the static splash also shows the larger text before the app's
+//    script loads, replace the script that Preferences.tsx adds to <head> in
+//    index.html with this one:
 //    <script>
 //      try {
 //        const { appearance, largeText } =

@@ -252,9 +252,12 @@ describes, and style them with Tailwind classes on the theme's roles
 - `src/examples/Preferences.tsx` when the owner wants to choose light or dark
   and the language in the app instead of following the device: two sections
   in the header's menu, stored on the device; the app's other open tabs
-  follow a choice at once. Its first lines say how to wire it in; test it
-  with the system in the opposite mode, with an unsaved edit open while the
-  language changes, and with a second tab of the app open.
+  follow a choice at once. Its first lines say how to wire it in, including
+  a script in `index.html` that shows a stored appearance on the startup
+  splash; the installed app's launch screen before it is the browser's,
+  from the manifest. Test it with the system in the opposite mode, after a
+  reload, with an unsaved edit open while the language changes, and with a
+  second tab of the app open.
   `src/examples/PreferencesDialog.tsx` puts the same choices and one of the
   app's own (larger text) in a Settings dialog instead, for an owner who
   wants room for more settings or the choices before sign-in: the menu opens
@@ -263,10 +266,8 @@ describes, and style them with Tailwind classes on the theme's roles
   once and Close saves nothing. Offer only this device's presentation there
   (the sign-in screen grants no session) and controls that render in place
   ("App settings before sign-in" in `react-authoring.md`). Its first lines
-  also add a script to `index.html` that shows a stored appearance on the
-  startup splash; the installed app's launch screen before it is the
-  browser's, from the manifest. Test both entry points with the keyboard
-  and at 375px, light and dark.
+  extend the splash script so it also shows the larger text. Test both
+  entry points with the keyboard and at 375px, light and dark.
 
 A component the UI kit lacks can come from `shadcn add` (the CLI as a
 development dependency of the app); it is then the app's own code. Copying a
