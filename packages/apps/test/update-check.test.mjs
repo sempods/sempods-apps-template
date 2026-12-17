@@ -157,13 +157,12 @@ describe('app builder release check', () => {
     assert.equal(existsSync(join(root, '.sempods-update-check.json')), false);
   });
 
-  it('bounds a slow registry lookup and keeps text output silent', (t) => {
-    const root = repo(t);
+  function runCheck(root, script, ...args) {
     const cli = join(root, 'pnpm.mjs');
-    writeFileSync(cli, "setTimeout(() => console.log('{}'), 30000);");
+    writeFileSync(cli, script);
     const result = spawnSync(
       process.execPath,
-      [join(TOOLING, 'bin/sempods-apps.mjs'), 'update', '--check'],
+      [join(TOOLING, 'bin/sempods-apps.mjs'), 'update', '--check', ...args],
       {
         cwd: root,
         encoding: 'utf8',
@@ -176,8 +175,42 @@ describe('app builder release check', () => {
       },
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout, '');
     assert.equal(result.stderr, '');
+    return result.stdout;
+  }
+
+  it('limits requests for both pnpm view and delegated npm view', (t) => {
+    const root = repo(t);
+    const output = runCheck(root, `
+      import { writeFileSync } from 'node:fs';
+      const pkg = process.argv[3] === '@sempods/apps@latest' ? 'apps' : 'sdk';
+      const limits = ['pnpm', 'npm'].map(name => [
+        process.env[name + '_config_fetch_retries'],
+        process.env[name + '_config_fetch_timeout'],
+        process.env[name + '_config_update_notifier'],
+      ]);
+      const args = process.argv.slice(2);
+      writeFileSync('view-' + pkg + '.json', JSON.stringify({ args, limits }));
+      console.log(JSON.stringify(${JSON.stringify(remote)}[pkg]));
+    `, '--json');
+    assert.equal(JSON.parse(output).status, 'available');
+    for (const [pkg, name] of [['apps', PACKAGE], ['sdk', SDK[0]]]) {
+      const { args, limits } = readJson(join(root, `view-${pkg}.json`));
+      assert.deepEqual(args, [
+        'view', `${name}@latest`, 'version', 'peerDependencies', 'sempods', '--json',
+      ]);
+      for (const [retries, timeout, notifier] of limits) {
+        assert.equal(retries, '0');
+        assert.ok(Number(timeout) > 0 && Number(timeout) <= 1500);
+        assert.equal(notifier, 'false');
+      }
+    }
+  });
+
+  it('bounds a slow registry lookup and keeps text output silent', (t) => {
+    const root = repo(t);
+    const output = runCheck(root, "setTimeout(() => console.log('{}'), 30000);");
+    assert.equal(output, '');
     assert.equal(existsSync(join(root, '.sempods-update-check.json')), false);
   });
 

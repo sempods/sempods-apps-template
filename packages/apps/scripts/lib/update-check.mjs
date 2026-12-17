@@ -24,10 +24,20 @@ async function latest(root, name) {
     'peerDependencies',
     'sempods',
     '--json',
-    '--config.fetch-retries=0',
   ]);
   const { stdout } = await execute(call.command, call.args, {
     cwd: root,
+    // Native pnpm view and versions that delegate to npm accept different
+    // flags. Bound the fetch in either client, even if pnpm exits first.
+    env: {
+      ...process.env,
+      pnpm_config_fetch_retries: '0',
+      pnpm_config_fetch_timeout: '1000',
+      pnpm_config_update_notifier: 'false',
+      npm_config_fetch_retries: '0',
+      npm_config_fetch_timeout: '1000',
+      npm_config_update_notifier: 'false',
+    },
     timeout: 1500,
     shell: call.shell,
   });

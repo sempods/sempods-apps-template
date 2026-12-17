@@ -34,7 +34,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import semver from 'semver';
 import { readJson, writeJson } from '../scripts/lib/json.mjs';
 import { TOOLING } from '../scripts/lib/paths.mjs';
-import { INSTALL, pnpm } from '../scripts/lib/pnpm.mjs';
+import { INSTALL, pnpm, pnpmJson } from '../scripts/lib/pnpm.mjs';
 import {
   baselineSnapshot,
   readBaseline,
@@ -95,10 +95,21 @@ function run(command, args, cwd, capture = false) {
 }
 const pnpmRun = (repo, ...args) => run('pnpm', ['run', ...args], repo);
 
-// Exercise the exact command in INIT.md against a predictable release pair,
-// even when today's registry tags are older than this packed prerelease.
+// Check the packed benefits against the last stable release. Rerunning the
+// test for an already released version should still work.
 function sessionCheck(repo) {
   const metadata = readJson(join(repo, 'node_modules/@sempods/apps/package.json'));
+  const published = pnpmJson(repo, [
+    'view', '@sempods/apps@latest', 'version', 'sempods', '--json',
+  ]);
+  if (semver.gt(metadata.version, published.version))
+    assert.notDeepEqual(
+      metadata.sempods.highlights,
+      published.sempods?.highlights,
+      `Refresh sempods.highlights in packages/apps/package.json. They still describe ${published.version}.`,
+    );
+
+  // Exercise the exact command in INIT.md against a predictable release pair.
   const version = semver.inc(metadata.version, 'minor');
   const sdk = semver.inc(metadata.sempods.sdk, 'minor');
   const cache = '.sempods-update-check.json';

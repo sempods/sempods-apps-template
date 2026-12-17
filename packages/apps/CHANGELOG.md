@@ -17,8 +17,9 @@ configuration choices and the SDK migration.
 - On resuming work the assistant checks for changes already merged on
   GitHub and offers compatible builder and SDK updates together (#263).
   `update --check` reads stable release metadata and caches successful
-  results locally. The first production app prompts one follow-up about
-  GitHub proposals if that preference is still open.
+  results locally. A slow or unreachable registry stops the lookup without
+  retries, including when pnpm delegates to npm. The first production app
+  prompts one follow-up about GitHub proposals if that preference is still open.
 - Nested installs, checks and registry queries reuse the pnpm that started
   the command when its JavaScript entry point is available. This avoids
   switching package managers midway through setup on computers with

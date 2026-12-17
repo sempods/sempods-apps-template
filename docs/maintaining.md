@@ -228,7 +228,8 @@ short benefits for owners (one line each, up to 200 characters). Cover
 paired SDK improvements here when applicable. This metadata travels in
 the npm manifest, so an older installation can explain the release
 without downloading its code. Keep the technical migration instructions
-in the changelog.
+in the changelog. When the packed version is newer than the stable npm
+release, `pnpm run self-test` rejects an unchanged list of highlights.
 
 After the last merge, the owner tags `v<version>` on that merge commit; the
 tag publishes both packages. Tags are never moved. The repository ruleset
