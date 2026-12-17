@@ -239,10 +239,12 @@ function roleProblems(css, file, roles) {
 
 /**
  * The colours of the theme the app imports, before its stylesheet loads: the
- * light background of the theme for the web app manifest's launch screen and
- * the light primary as a stable brand colour for installed chrome (widely
- * supported manifest colours are static), and the light and dark background
- * and text for the page's theme-color meta elements and its startup splash.
+ * light primary as the web app manifest's launch screen and as a stable brand
+ * colour for installed chrome (widely supported manifest colours are static,
+ * and the launch screen has one colour for both modes, so a mid-tone brand
+ * colour beside the icon avoids a light flash before a dark page), and the
+ * light and dark background and text for the page's theme-color meta
+ * elements and its startup splash.
  * Throws when an app on the theme contract imports a theme without them.
  */
 export function manifestColours(appDir) {

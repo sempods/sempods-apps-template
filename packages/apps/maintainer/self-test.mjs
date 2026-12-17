@@ -1544,6 +1544,7 @@ function publish(repo) {
     name: 'Self test',
     name_localized: { de: 'Selbsttest' },
     categories: ['utilities'],
+    background_color: '#3e6b56',
     theme_color: '#3e6b56',
   };
   for (const [key, value] of Object.entries(expected))

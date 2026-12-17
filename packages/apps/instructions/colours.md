@@ -63,7 +63,7 @@ A repository whose apps share a design system ships its theme once, as
 | Surface | Source |
 | --- | --- |
 | Running page and marked `theme-color` meta elements | Resolved `--background`, including an explicit appearance choice |
-| Manifest `background_color` | Light background, as a static launch fallback |
+| Manifest `background_color` | Light primary, as the installed app's launch screen in both modes |
 | Manifest `theme_color` | Light primary, as a static installed-app brand colour |
 | Generated monogram | Primary and primary foreground; see [icons](icons.md) |
 | Personal overview | `catalog.theme`, default sage |
@@ -82,6 +82,12 @@ navigation differ. Web code cannot force native bar contrast, remove system
 scrims or control every browser/OS version. An OS launch screen is separate
 from an in-page splash.
 
+Android draws the installed app's launch screen from the manifest's
+`background_color` and icon before the page loads, in one colour for both
+modes. A light colour flashes before a dark page, a dark one before a light
+page. The light primary, also the square of the generated monogram, sits
+between both and runs into the icon.
+
 To override installed colours, replace the guarded `VitePWA` entry in the
 `plugins` array of the app-owned `vite.config.ts`, preserving the generated
 options and manifest fields. For example, to use sage's light page colour
@@ -97,7 +103,8 @@ for installed chrome:
 })] : []),
 ```
 
-Set `background_color` in the same object to override the launch fallback.
+Set `background_color` in the same object to override the launch screen;
+keep it a colour that works before a light and a dark page.
 Do not edit generated configuration or change manifest identity to force an
 update. Run `pnpm run regenerate` after changing the palette; run
 `pnpm run icon <id>` too if its artwork should follow it.
