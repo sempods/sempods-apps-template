@@ -183,8 +183,8 @@ describe('check-theme', () => {
   });
 });
 
-// The kit stylesheet's bridge from its action roles to the SDK's tokens.
-const KIT_CSS = ':root{--sempods-primary-bg:var(--action);--action:#1957ed}';
+// The kit stylesheet's marker on the root.
+const KIT_CSS = ':root{--sempods-app-ui-loaded:1}';
 
 /** A built page that links one stylesheet per text, under basePath. */
 function built(outDir, basePath, ...sheets) {

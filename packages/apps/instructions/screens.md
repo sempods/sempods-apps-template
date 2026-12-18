@@ -87,8 +87,11 @@ and a header with the app's icon and name, the app's icon actions and a menu
 button (`HeaderMenu`) whose "Pods & sharing" opens `AppAccess` as a dialog
 (`open` with `onClose`, and the menu's `ref` as `focusTarget`, so the focus
 returns to the menu button). That dialog lists each Pod in a row whose
-**⋯** button holds its actions, signing out on this device among them, and
-connects another Pod as a step. `AppAccess` shows sign-in as a gate above the
+**⋯** button holds its actions, and connects another Pod as a step.
+**Remove from this device** signs a Pod out and forgets it in one step. An
+app with `firstSignIn: 'silent'` passes `signOut` to `AppAccess`, so a
+person can sign out and stay signed out: a removed Pod signs in again on
+the next visit. `AppAccess` shows sign-in as a gate above the
 content, and the SDK's `<Notices />` host, rendered once beside it, shows its
 outcomes and the app's own app-wide notices (`useNotice`, as
 `NewVersionNotice.tsx` does) in one stack outside the page's flow. The app
