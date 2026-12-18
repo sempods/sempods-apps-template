@@ -40,6 +40,23 @@ configuration choices and the SDK migration.
   choice in its menu started in the system's mode and switched when its
   module loaded.
 
+SDK and UI kit 0.11.0 (#269):
+
+- New repositories use 0.11.0 of `@sempods/client-sdk`, `@sempods/app-sdk`
+  and `@sempods/app-ui`, and the tooling accepts `^0.11.0` as its peer.
+- In **Pods & sharing**, **Remove from this device** signs a Pod out and
+  forgets it in one step. **Sign out on this device** appears only where an
+  app passes `signOut` to `AppAccess`; the skeleton keeps the default. The
+  sharing action reads **Change sharing …** / **Freigaben ändern …**.
+- The guides point an app that lists its Pods in a panel of its own to the
+  SDK's `usePodActions`, and an app with `firstSignIn: 'silent'` to
+  `signOut`.
+- A focused field stays clear of a plain `ResourceEditor`'s or a
+  `ScreenDialogFooter`'s actions when they wrap to two rows.
+- `check:theme` asks the browser for the marker the kit's stylesheet sets on
+  the root, `--sempods-app-ui-loaded: 1`, to tell a kit app from one on its
+  own design system, instead of searching the built rules.
+
 ### Upgrade notes
 
 Run the normal tooling update and finish `migrate`. Keep the owner sections,
@@ -47,9 +64,31 @@ setup record and GitHub preference intact. Check any local instructions
 that link to sections now in [data](instructions/data.md),
 [screens](instructions/screens.md), [listing](instructions/listing.md) or
 [SDK updates](skills/update/SKILL.md#update-the-sdk). Preserve the new
-ignore rule for `.sempods-update-check.json`. The SDK stays at 0.10.x.
-Existing apps, their records and notes need no rewrite. On the next change
-summarize the current state at the top of the app's notes.
+ignore rule for `.sempods-update-check.json`. Existing apps, their records
+and notes need no rewrite. On the next change summarize the current state at
+the top of the app's notes.
+
+After `migrate`, `check` reports the SDK as outside the supported range.
+Run `pnpm run sdk-update 0.11.0`, then read the SDK's `migration.md`, “From
+0.10.0 to 0.11.0”, in `node_modules/@sempods/app-sdk/docs/`. An app moves by
+version number. Its code changes only where it uses what that section
+names; decide these per app, the migration rewrites none of them:
+
+- Tests that find the sharing action by **Change sharing** or **Freigabe
+  ändern** use **Change sharing …** or **Freigaben ändern …**.
+- Tests or app guides that sign a Pod out in **Pods & sharing** use
+  **Remove from this device**.
+- An app with `firstSignIn: 'silent'` passes `signOut` to `AppAccess`;
+  otherwise a removed Pod signs in again on the next visit.
+- A panel of the app's own that rebuilds each Pod's actions from `useApp()`
+  and `useAppState()` takes them from `usePodActions` (“Pod actions in an
+  own panel” in `react-authoring.md`) when next changing the app.
+- An own `scroll-padding-bottom` or footer-height rule that kept a focused
+  field clear of a plain editor's or `ScreenDialogFooter`'s actions goes.
+
+Run `pnpm run check --standalone all`. On a test Pod, open **Pods &
+sharing**, try **Change sharing …**, then **Remove from this device**, and
+reload: the Pod stays signed out and removed.
 
 `regenerate` writes the new `background_color` into each PWA's generated
 configuration. Check each app-owned `vite.config.ts` that replaces the

@@ -132,9 +132,9 @@ const TYPES = { '.css': 'text/css', '.js': 'text/javascript' };
 /**
  * The reports of one built app under each colour preference: `{ scheme:
  * report }`, with `error` for a scheme whose check threw; null when the
- * app's stylesheets, as the browser loaded them, do not carry the UI kit's
- * action variants, which the check measures, and their bridge to the SDK's
- * tokens: the app is on its own design system.
+ * app's stylesheets, as the browser loaded them, do not activate the UI
+ * kit's stylesheet, whose action variants the check measures: the app is on
+ * its own design system.
  * Throws when a stylesheet the page links does not load.
  */
 export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
@@ -179,44 +179,17 @@ export async function inspectBuild(browser, { outDir, kitDir, basePath }) {
       throw new Error(
         `the built page links a stylesheet that does not load: ${unloaded.join(', ')}`,
       );
-    // The kit's stylesheet bridges its action roles to the SDK's tokens on
-    // the root and sets those roles per action variant, the root's
-    // data-actions and data-secondary (parts 2 and 3 of
-    // @sempods/app-ui/styles.css): the variants this check measures. An app
-    // on its own design system may map an SDK token to an action colour of
-    // its own, but has no such variants. Read from the declarations as the
-    // browser parsed them, through imports, layers and media rules. A
-    // stylesheet from another origin, such as an imported web font, stays
-    // unloaded and its rules unreadable: skip it.
-    const kit = await page.evaluate(() => {
-      const found = { bridge: false, variant: false };
-      const rulesOf = (sheet) => {
-        try {
-          return sheet?.cssRules ?? [];
-        } catch {
-          return [];
-        }
-      };
-      const walk = (rules) => {
-        for (const rule of rules) {
-          const selector = rule.selectorText ?? '';
-          if (
-            /:root\b/.test(selector) &&
-            rule.style.getPropertyValue('--sempods-primary-bg').replace(/\s+/g, '') === 'var(--action)'
-          )
-            found.bridge = true;
-          if (
-            /:root\[data-(?:actions|secondary)=/.test(selector) &&
-            rule.style.getPropertyValue('--action-secondary')
-          )
-            found.variant = true;
-          if (rule.cssRules) walk(rule.cssRules);
-          if (rule.styleSheet) walk(rulesOf(rule.styleSheet));
-        }
-      };
-      for (const sheet of document.styleSheets) walk(rulesOf(sheet));
-      return found.bridge && found.variant;
-    });
+    // The kit's stylesheet marks itself active on the root with
+    // --sempods-app-ui-loaded: 1 (@sempods/app-ui/styles.css), through any
+    // import path, layer or origin. Only with it does the page carry the
+    // action variants this check measures. An app on its own design system
+    // may map an SDK token to an action colour of its own, but has no marker.
+    const kit = await page.evaluate(
+      () =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue('--sempods-app-ui-loaded')
+          .trim() === '1',
+    );
     if (!kit) return null;
     const reports = {};
     for (const scheme of SCHEMES) {

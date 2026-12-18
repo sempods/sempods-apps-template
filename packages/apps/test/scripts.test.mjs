@@ -813,8 +813,14 @@ describe('new-app', () => {
       new URL('../node_modules/@sempods/app-ui/styles.css', import.meta.url),
       'utf8',
     );
+    // The kit's marker is no token: without it, check:theme treats the app
+    // as on its own design system.
+    const MARKER = '--sempods-app-ui-loaded';
     const tokens = (source) => new Set(source.match(/--sempods-[a-z-]+(?=:)/g));
-    for (const token of tokens(kit)) assert.ok(tokens(css).has(token), token);
+    assert.ok(tokens(kit).has(MARKER));
+    assert.ok(!tokens(css).has(MARKER));
+    for (const token of tokens(kit))
+      if (token !== MARKER) assert.ok(tokens(css).has(token), token);
     // A role a theme may leave out falls back to one check requires, so the
     // frame's focus outline and field borders stay with a minimal theme.
     for (const token of ['muted', 'line', 'field-line', 'focus']) {

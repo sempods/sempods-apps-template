@@ -17,14 +17,14 @@ importers:
   packages/apps:
     dependencies:
       '@sempods/app-sdk':
-        specifier: ^0.10.0
-        version: 0.10.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: ^0.11.0
+        version: 0.11.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@sempods/app-ui':
-        specifier: ^0.10.0
-        version: 0.10.0(@sempods/app-sdk@0.10.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@sempods/client-sdk@0.10.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@9.4.0)(tailwindcss@4.3.3)
+        specifier: ^0.11.0
+        version: 0.11.0(@sempods/app-sdk@0.11.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@sempods/client-sdk@0.11.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@9.4.0)(tailwindcss@4.3.3)
       '@sempods/client-sdk':
-        specifier: ^0.10.0
-        version: 0.10.0
+        specifier: ^0.11.0
+        version: 0.11.0
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0(supports-color@9.4.0)
@@ -1024,8 +1024,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@sempods/app-sdk@0.10.0':
-    resolution: {integrity: sha512-l5wR7zOBPhDItb9mVdnYjd84aJrSnr5OeUrQyX6nKoQQH+lSaIIicd6qaQpcp9vjOKT+cs13veVYG7ECAJcCHg==}
+  '@sempods/app-sdk@0.11.0':
+    resolution: {integrity: sha512-s5tiAGE/bDY8aSY9WZAK6csqcndLPuOrmRt74mrFm3O/IuI3SHsztTCUl2CrPqDbwwxFaRnOPjayqzYif/16wA==}
     engines: {node: '>=24.15.0'}
     peerDependencies:
       react: ^19.0.0
@@ -1036,12 +1036,12 @@ packages:
       react-dom:
         optional: true
 
-  '@sempods/app-ui@0.10.0':
-    resolution: {integrity: sha512-Vpbm2C7Jd0X9tEI1zbm2z4N9qbtfTj7Og6h36bRfqFg+O28N7/irbRKSD4O3iTJCx441RuDdFcdFPimG73YL+w==}
+  '@sempods/app-ui@0.11.0':
+    resolution: {integrity: sha512-yh1nPUcLk6bimbQWwjEjW861Nm8hPC02R4tTI90QLeSTl61JH8utskbR/2WYpqm9ZmMuZIzkErcGDmbjFH0obA==}
     engines: {node: '>=24.15.0'}
     peerDependencies:
-      '@sempods/app-sdk': ~0.10.0
-      '@sempods/client-sdk': ~0.10.0
+      '@sempods/app-sdk': ~0.11.0
+      '@sempods/client-sdk': ~0.11.0
       '@tiptap/core': ^3.33.0
       '@tiptap/extensions': ^3.33.0
       '@tiptap/pm': ^3.33.0
@@ -1065,8 +1065,8 @@ packages:
       react-markdown:
         optional: true
 
-  '@sempods/client-sdk@0.10.0':
-    resolution: {integrity: sha512-j6P5/eusMKH/EbfvefcBphXtOh2OWoSek4D0leS0+dlnvyo2s92fxf+Z46wvWJp5OmW2YLE0n8FgNpwH0um/TA==}
+  '@sempods/client-sdk@0.11.0':
+    resolution: {integrity: sha512-cbtc9SnOPcKOOUtgN3xb3UYnKP0taL1c4czAnJMiEkv6kmBQ6s9xbJX4PNRE2LvKFmeRMPnq+hWCn2er35tNlw==}
     engines: {node: '>=24.15.0'}
 
   '@swc/helpers@0.5.23':
@@ -1866,8 +1866,8 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lucide-react@1.87.0:
-    resolution: {integrity: sha512-SknCZh7z3kMrElgPqccejETuS8GQwm69UoISu9XyeyXZIXdVUmrBukvbfAsy81JwrrojoiyZmnYRo/uzABIpFw==}
+  lucide-react@1.89.0:
+    resolution: {integrity: sha512-yBHSg1Axuap6ebaiCNd88ZRE8hEIGyRYiX/4WdXf4bTT5kx/OkDyoILBpB1HaNuA5YvrZXH3A42aeK85mAxV9A==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -3806,21 +3806,21 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.68.3':
     optional: true
 
-  '@sempods/app-sdk@0.10.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@sempods/app-sdk@0.11.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@sempods/client-sdk': 0.10.0
+      '@sempods/client-sdk': 0.11.0
     optionalDependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@sempods/app-ui@0.10.0(@sempods/app-sdk@0.10.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@sempods/client-sdk@0.10.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@9.4.0)(tailwindcss@4.3.3)':
+  '@sempods/app-ui@0.11.0(@sempods/app-sdk@0.11.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@sempods/client-sdk@0.11.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@9.4.0)(tailwindcss@4.3.3)':
     dependencies:
       '@internationalized/date': 3.12.4
-      '@sempods/app-sdk': 0.10.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@sempods/client-sdk': 0.10.0
+      '@sempods/app-sdk': 0.11.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@sempods/client-sdk': 0.11.0
       class-variance-authority: 0.7.1
       cn: 0.5.2
-      lucide-react: 1.87.0(react@19.3.1)
+      lucide-react: 1.89.0(react@19.3.1)
       mdast-util-gfm-strikethrough: 2.0.1(supports-color@9.4.0)
       micromark-extension-gfm-strikethrough: 2.1.0
       react: 19.3.1
@@ -3832,7 +3832,7 @@ snapshots:
       - '@types/react'
       - supports-color
 
-  '@sempods/client-sdk@0.10.0':
+  '@sempods/client-sdk@0.11.0':
     dependencies:
       oauth4webapi: 3.8.9
 
@@ -4640,7 +4640,7 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react@1.87.0(react@19.3.1):
+  lucide-react@1.89.0(react@19.3.1):
     dependencies:
       react: 19.3.1
 

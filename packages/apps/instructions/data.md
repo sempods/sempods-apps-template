@@ -160,7 +160,11 @@ sharing** marks no Pod **Selected** and offers no **Use this Pod** while the
 view shows them all. The SDK's recipes `rdf-values.md` (values of any
 vocabulary), `resource-cards.md` (cards and pictures across Pods) and
 `public-rdf.md` (public data about an address no Pod describes), in the same
-`docs` directory, show how.
+`docs` directory, show how. A panel of the app's own that lists the Pods,
+such as a sources panel beside a full-screen view, takes each Pod's actions
+from `usePodActions`, as "Pod actions in an own panel" in
+`react-authoring.md` shows; it does not rebuild them from `useApp()` and
+`useAppState()`.
 
 Reads the SDK does not make for the app have building blocks of their own in
 `react-authoring.md`; use them instead of own loaders or retry loops:
@@ -194,7 +198,7 @@ sharing" all mean the same: the person changes, on their Pod's consent page,
 which contexts this app may use. The SDK owns the flow; read "Changing what
 the app may access" in `react-authoring.md` before building anything for it.
 
-- The standard controls already offer it: **Change sharing** in `AppAccess`
+- The standard controls already offer it: **Change sharing …** in `AppAccess`
   (the menu's "Pods & sharing"), and **Share contexts …** in `ContextSwitch`
   (in the app's words, such as "Share lists …") on a Pod that shares no
   readable context. Show the owner these first; often nothing needs
