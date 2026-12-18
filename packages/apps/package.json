@@ -4,9 +4,9 @@
   "sempods": {
     "sdk": "0.11.0",
     "highlights": [
-      "Your assistant checks for changes you accepted on GitHub before starting new work.",
-      "You can update the app builder and its shared parts in one conversation.",
-      "Your assistant shows a first screen with sample data, even before you sign in."
+      "Your assistant checks for changes you accepted on GitHub and updates the app builder and its shared parts in one conversation.",
+      "Your assistant shows a first screen with sample data, even before you sign in.",
+      "Removing a Pod from a device now signs it out in the same step."
     ]
   },
   "description": "Tooling for a sempods apps repository: create, check, update and publish several sempods apps with one shared SDK version.",
