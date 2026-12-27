@@ -25,18 +25,24 @@ async function installPreviewWorker(app, preview, page) {
     preview: { host: '127.0.0.1', port: 0, strictPort: true },
     logLevel: 'silent',
   }));
+  const url = built.resolvedUrls.local[0];
   try {
-    const url = built.resolvedUrls.local[0];
     await page.goto(url);
     await page.getByRole('button', { name: 'Sign in' }).waitFor();
     await page.waitForFunction(async () =>
       (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
-    assert.ok((await page.reload()).fromServiceWorker());
-    await page.goto('about:blank');
-    return { port: Number(new URL(url).port), devPort: built.config.server.port };
   } finally {
     await built.close();
   }
+  // The worker does not claim already open pages. In a fresh tab with
+  // the server stopped, only the worker can serve the old demo address.
+  const offline = await page.context().newPage();
+  await offline.goto(url + '?demo');
+  await offline.getByRole('button', { name: 'Sign in' }).waitFor();
+  assert.equal(await offline.evaluate(() => navigator.serviceWorker.controller?.scriptURL), url + 'sw.js');
+  await offline.close();
+  await page.goto('about:blank');
+  return { port: Number(new URL(url).port), devPort: built.config.server.port };
 }
 
 // Use the owner's Vite and config on a free loopback port. A routed context
@@ -47,10 +53,11 @@ export async function demoCheck({ app, chromium, reader = false }) {
   const browser = await chromium.launch();
   let server;
   try {
-    const page = await browser.newPage({
+    const context = await browser.newContext({
       locale: 'en', viewport: { width: 375, height: 812 },
     });
-    page.setDefaultTimeout(15000);
+    context.setDefaultTimeout(15000);
+    const page = await context.newPage();
     const old = reader ? null : await installPreviewWorker(app, preview, page);
     server = await withNodeEnv('development', () => createServer({
       root: app,
