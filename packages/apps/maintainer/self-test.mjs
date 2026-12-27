@@ -42,6 +42,7 @@ import {
 } from '../scripts/lib/shared.mjs';
 import { checkLinks } from './lib/links.mjs';
 import { articleReaderCheck } from './lib/article-reader-check.mjs';
+import { installedDeploymentCheck } from './lib/deployment-fixture.mjs';
 import { settingsCheck } from './lib/settings-check.mjs';
 import { sharedContextsCheck } from './lib/shared-contexts-check.mjs';
 import { cachedPolicyCheck, policyHeaders, scriptPolicyCheck } from './lib/script-policy-check.mjs';
@@ -61,6 +62,7 @@ const REQUIRED = [
   'package.json',
   'bin/sempods-apps.mjs',
   'scripts/check.mjs',
+  'scripts/check-deployment.mjs',
   'scripts/check-theme.mjs',
   'scripts/lib/kit.mjs',
   'scripts/create.mjs',
@@ -2102,6 +2104,7 @@ try {
   publish(repo);
   for (const engine of engines)
     await scriptPolicyCheck({ engine, site, origin: PRODUCTION, fixture: FIXTURE });
+  await installedDeploymentCheck(repo, PRODUCTION);
   bundleCheck(repo);
   await overviewCheck(repo);
   await appThemeCheck(repo);
@@ -2121,6 +2124,8 @@ try {
     throw new Error('pnpm run dev without an ID does not list the app');
   console.log('✓ dev without an ID lists the apps');
   migrateExercise(repo, work, tooling);
+  const preview = 'https://pr-7.apps.example.org';
+  await installedDeploymentCheck(repo, preview, '--preview-origin', preview);
 } catch (error) {
   console.error(`self-test: ${error.message}`);
   failed = true;

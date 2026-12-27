@@ -12,6 +12,7 @@ const COMMANDS = {
   regenerate: "rewrite every app's generated configuration from apps.json",
   'configure-site': 'record where the apps are published',
   'build-site': 'build all apps and the overview into site-dist/',
+  'check-deployment': 'check the published site and its apps with read-only requests',
   check: "check the repository's apps",
   'check-content': 'validate a public Pod context or a local RDF graph against SHACL shapes',
   'check-theme': "check the contrast of an app's theme in a browser",
@@ -24,7 +25,7 @@ const [command, ...args] = process.argv.slice(2);
 if (!Object.hasOwn(COMMANDS, command ?? '')) {
   console.error('Usage: sempods-apps <command> [arguments]\n');
   for (const [name, summary] of Object.entries(COMMANDS))
-    console.error(`  ${name.padEnd(15)}${summary}`);
+    console.error(`  ${name.padEnd(18)}${summary}`);
   process.exit(command ? 2 : 0);
 }
 const script = join(

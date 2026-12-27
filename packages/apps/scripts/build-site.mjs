@@ -230,18 +230,10 @@ function dataContract(appDir, app, address) {
   return shapes;
 }
 
-/**
- * Builds the site for `profile`; returns what it built, for which origin, and
- * any warnings. `previewOrigin` builds the preview profile for that origin
- * instead of site.preview of apps.json, which need not be set.
- */
-export function buildSite(
+/** Resolve the very same identity for a build and its deployment check. */
+export function siteTarget(
   root,
-  {
-    previewOrigin,
-    profile = previewOrigin === undefined ? 'production' : 'preview',
-    build = appBuild,
-  } = {},
+  { previewOrigin, profile = previewOrigin === undefined ? 'production' : 'preview' } = {},
 ) {
   if (!SITE_PROFILES.includes(profile))
     throw new Error(`The profile is one of ${SITE_PROFILES.join(', ')}.`);
@@ -253,6 +245,37 @@ export function buildSite(
     throw new Error(
       `apps.json has no site.${profile}; run pnpm run configure-site first.`,
     );
+  return { apps, site, catalog, profile, origin: previewOrigin ?? site[profile] };
+}
+
+/** What a published app says about itself, including its data contract. */
+export function publishedDocuments(root, app, origin, catalog, assets) {
+  const { clientId } = siteIdentity(origin, app);
+  const did = { '@context': 'https://www.w3.org/ns/did/v1', id: clientId };
+  const icon = existsSync(join(assets, PNG_ICONS.at(-1)))
+    ? `${appIri(origin, app)}${PNG_ICONS.at(-1)}`
+    : undefined;
+  // The shapes name themselves and the app relative to their published
+  // address, so another app reads the same IRIs as app.jsonld states.
+  const shapesAddress = `${appIri(origin, app)}${SHAPES_FILE}`;
+  const shapes = dataContract(join(root, 'apps', app.id), app, shapesAddress);
+  const description = appDescription(root, app, origin, {
+    icon,
+    publisher: catalog?.publisher,
+    contract: contractUse(shapes, shapesAddress),
+  });
+  const client = clientDocument(app, origin, { icon });
+  return { did, description, client, shapes, shapesAddress };
+}
+
+/**
+ * Builds the site for `profile`; returns what it built, for which origin, and
+ * any warnings. `previewOrigin` builds the preview profile for that origin
+ * instead of site.preview of apps.json, which need not be set.
+ */
+export function buildSite(root, { build = appBuild, ...options } = {}) {
+  const { apps, site, catalog, profile, origin } = siteTarget(root, options);
+  const { previewOrigin } = options;
   const out = join(root, SITE_DIR);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -275,7 +298,6 @@ export function buildSite(
         `${problems.join('; ')}. Fix them as pnpm run check explains, then build again.`,
       );
   }
-  const origin = previewOrigin ?? site[profile];
   const descriptions = [];
 
   const entries = [];
@@ -321,23 +343,9 @@ export function buildSite(
         );
 
     // Some Pods resolve the did:web document before they accept the app.
-    const did = { '@context': 'https://www.w3.org/ns/did/v1', id: clientId };
+    const { did, description, client, shapes, shapesAddress } =
+      publishedDocuments(root, app, origin, catalog, appOut);
     writeJson(join(appOut, 'did.json'), did);
-    // The largest icon, at a fixed address the store and the client document
-    // point to.
-    const icon = existsSync(join(appOut, PNG_ICONS.at(-1)))
-      ? `${appIri(origin, app)}${PNG_ICONS.at(-1)}`
-      : undefined;
-    // The shapes name themselves and the app relative to their published
-    // address, so another app reads the same IRIs as app.jsonld states.
-    const shapesAddress = `${appIri(origin, app)}${SHAPES_FILE}`;
-    const shapes = dataContract(appDir, app, shapesAddress);
-    const description = appDescription(root, app, origin, {
-      icon,
-      publisher: catalog?.publisher,
-      contract: contractUse(shapes, shapesAddress),
-    });
-    const client = clientDocument(app, origin, { icon });
     const problems = identifierProblems(app, origin, {
       description,
       client,
@@ -434,7 +442,7 @@ export function buildSite(
   return { apps, site, profile, origin, warnings, rewrites };
 }
 
-function main() {
+export function siteOptions() {
   const { values } = parseArgs({
     args: scriptArgs(),
     options: {
@@ -442,16 +450,19 @@ function main() {
       'preview-origin': { type: 'string' },
     },
   });
-  const root = repositoryRoot();
   // An empty SEMPODS_PREVIEW_ORIGIN counts as unset, so a CI workflow can
   // set it only for pull requests. An empty profile stays an error: it must
   // not turn into a production build.
   const previewOrigin =
     values['preview-origin'] ?? (process.env.SEMPODS_PREVIEW_ORIGIN || undefined);
-  const { apps, origin, profile, warnings, rewrites } = buildSite(root, {
+  return {
     previewOrigin,
     profile: values.profile ?? process.env.SEMPODS_SITE_PROFILE,
-  });
+  };
+}
+
+function main() {
+  const { apps, origin, profile, warnings, rewrites } = buildSite(repositoryRoot(), siteOptions());
   for (const warning of warnings) console.warn(`build-site: ${warning}`);
   console.log(`\nBuilt ${SITE_DIR}/ for ${origin} (${profile}):`);
   for (const app of apps)
