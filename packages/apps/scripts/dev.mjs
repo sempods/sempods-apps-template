@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Starts the development server of one app; without an ID, lists every app
-// with its development address. Usage: pnpm run dev [<id>]
+// with its development address. Usage: pnpm run dev [<id> [--demo]]
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readApps } from './lib/apps.mjs';
@@ -8,8 +8,9 @@ import { describedApp } from './lib/describe.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { pnpm, scriptArgs } from './lib/pnpm.mjs';
 
-/** The development address of a described app. */
-const devAddress = (app) => `http://127.0.0.1:${app.devPort}${app.path}`;
+/** The demo enters outside the scope of any old preview at app.path. */
+export const devAddress = (app, demo = false) =>
+  `http://127.0.0.1:${app.devPort}${demo ? app.path.slice(0, -1) + '?demo' : app.path}`;
 
 /** Every app with its name and development address, and how to start one. */
 export function appListing(root) {
@@ -26,7 +27,7 @@ export function appListing(root) {
 
 function main() {
   const root = repositoryRoot();
-  const [id] = scriptArgs();
+  const [id, ...flags] = scriptArgs();
   if (id === undefined) {
     console.log(appListing(root));
     return;
@@ -38,8 +39,11 @@ function main() {
     return;
   }
   const app = describedApp(root, entry);
-  console.log(`${app.title}: ${devAddress(app)}`);
-  const result = pnpm(['run', 'dev'], { cwd: join(root, 'apps', app.id) });
+  const demo = flags.includes('--demo');
+  console.log(`${app.title}: ${devAddress(app, demo)}`);
+  // Vite normally clears this link and prints the ordinary sign-in URL.
+  const options = demo ? ['--clearScreen', 'false', '--logLevel', 'warn'] : [];
+  const result = pnpm(['run', 'dev', ...options], { cwd: join(root, 'apps', app.id) });
   process.exitCode = result.status ?? 1;
 }
 

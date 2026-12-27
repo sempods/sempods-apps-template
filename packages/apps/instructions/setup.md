@@ -48,14 +48,18 @@ leaves setup in progress; diagnose it before proceeding.
 
 Follow [Create the agreed app](app-workflow.md#create-the-agreed-app)
 from the repository root. Replace the sample notes and their contract with
-the agreed interaction and vocabulary. Run the dev server in its own session,
-open its exact address and keep the hostname and port through sign-in.
+the agreed interaction and vocabulary, including the screen in `src/demo/`.
+For a new app run `pnpm run dev <id> --demo` in its own session and open
+the printed `?demo` link. Keep an existing app's own preview when it has one.
+Follow the [visual check](visual-check.md) before sharing the link.
 
 Follow [Try it and recover deliberately](app-workflow.md#try-it-and-recover-deliberately).
-Run `pnpm run check`. Show the working interaction with synthetic examples
-and ask what the person would change. A sign-in screen by itself gives them
-no way to judge their idea. A test Pod can wait until they want a live trial.
-If they already agreed to one, use the recorded scope.
+Run `pnpm run check`. Give the person one working link and one action to
+try in their own words. Say what they should see and what resets on reload.
+Ask what they would change. A test Pod can wait until they want a live trial.
+For that trial, use the agreed scope and the ordinary app address from
+`pnpm run dev <id>` (for example `/notes/`). Keep the hostname and port
+through sign-in.
 
 ## Choose repository preferences (optional)
 

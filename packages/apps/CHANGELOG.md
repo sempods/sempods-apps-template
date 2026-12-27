@@ -14,8 +14,19 @@ configuration choices and the SDK migration.
 - The [publishing guide](instructions/publish.md#cloudflare-pages) covers
   Cloudflare Pages from one GitHub repository, optional branch previews,
   Direct Upload and a local check for Workers Static Assets.
+- New apps offer a [local demo](instructions/visual-check.md) with the
+  app's own contract examples. Try the editor, reset the examples or test
+  a failed read without a Pod, a host or a GitHub account (#281).
 
 ### Upgrade notes
+
+- Existing apps keep their own preview. For a new app run
+  `pnpm run dev <id> --demo` and first open the printed link (for example
+  `/notes?demo`). It bypasses a previous local preview's service worker.
+  New apps use a separate port for `pnpm run preview`. To adopt the demo
+  in an older app, adapt the skeleton's development entry, `src/demo/`,
+  shared note components, Oxigraph dev dependency and Vite configuration
+  together before trying the link.
 
 Run the normal tooling update and finish `migrate`. Apps with resource
 patterns need a new site build and deployment for the change to take effect.

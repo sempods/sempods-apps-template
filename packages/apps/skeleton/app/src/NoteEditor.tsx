@@ -6,6 +6,7 @@ import {
   useSdkLocale,
 } from '@sempods/app-sdk/react';
 import { Input, ScreenDialog, Textarea } from '@sempods/app-ui';
+import type { DraftOf } from '@sempods/client-sdk/edit';
 import { note } from './note.ts';
 
 /**
@@ -65,33 +66,56 @@ export function NoteDialog({
           labels={{ name: texts.name, text: texts.text }}
         >
           {(draft, change) => (
-            <div className="grid gap-4">
-              <label className="grid gap-1.5">
-                {texts.name}
-                <Input
-                  value={draft.name}
-                  readOnly={readOnly}
-                  onChange={(event) =>
-                    change({ ...draft, name: event.target.value })
-                  }
-                  required
-                />
-              </label>
-              <label className="grid gap-1.5">
-                {texts.text}
-                <Textarea
-                  className="min-h-40"
-                  value={draft.text ?? ''}
-                  readOnly={readOnly}
-                  onChange={(event) =>
-                    change({ ...draft, text: event.target.value || null })
-                  }
-                />
-              </label>
-            </div>
+            <NoteFields
+              texts={texts}
+              draft={draft}
+              change={change}
+              readOnly={readOnly}
+            />
           )}
         </ResourceEditor>
       )}
     </ScreenDialog>
+  );
+}
+
+type Draft = DraftOf<typeof note>;
+
+export function NoteFields({
+  texts,
+  draft,
+  change,
+  readOnly = false,
+}: {
+  readonly texts: { name: string; text: string };
+  readonly draft: Draft;
+  readonly change: (draft: Draft) => void;
+  readonly readOnly?: boolean;
+}) {
+  return (
+    <div className="grid gap-4">
+      <label className="grid gap-1.5">
+        {texts.name}
+        <Input
+          value={draft.name}
+          readOnly={readOnly}
+          onChange={(event) =>
+            change({ ...draft, name: event.target.value })
+          }
+          required
+        />
+      </label>
+      <label className="grid gap-1.5">
+        {texts.text}
+        <Textarea
+          className="min-h-40"
+          value={draft.text ?? ''}
+          readOnly={readOnly}
+          onChange={(event) =>
+            change({ ...draft, text: event.target.value || null })
+          }
+        />
+      </label>
+    </div>
   );
 }

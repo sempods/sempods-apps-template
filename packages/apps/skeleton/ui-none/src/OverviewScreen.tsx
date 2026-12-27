@@ -13,6 +13,7 @@ import type { Nav } from '@sempods/app-ui';
 import { Dialog } from './Dialog.tsx';
 import { NewNote } from './NewNote.tsx';
 import { NoteDialog } from './NoteEditor.tsx';
+import { NoteRow } from './NoteRow.tsx';
 import { note } from './note.ts';
 import type { Place } from './places.ts';
 import { texts } from './texts.ts';
@@ -116,27 +117,23 @@ export function OverviewScreen({ nav }: { readonly nav: Nav<Place> }) {
         )}
       <ul className="divide-y divide-(--sempods-line)">
         {Array.from(groups, ([subject, sources]) => (
-          <li key={subject} className="py-1">
-            <a
-              className="grid min-h-11 content-center gap-1 rounded-(--sempods-radius) p-2 wrap-anywhere hover:bg-(--muted)"
-              {...nav.link({
-                kind: 'item',
-                subject,
-                context: sources.length === 1 ? sources[0].context : undefined,
-              })}
-            >
-              <span>{sources[0].snapshot.data.name}</span>
-              <span className="flex flex-wrap gap-2 empty:hidden">
-                {sources.map(({ context }) => (
-                  <SourceMark
-                    key={context}
-                    source={choices.get(context)}
-                    showLabel={showLabel}
-                  />
-                ))}
-              </span>
-            </a>
-          </li>
+          <NoteRow
+            key={subject}
+            name={sources[0].snapshot.data.name}
+            link={nav.link({
+              kind: 'item',
+              subject,
+              context: sources.length === 1 ? sources[0].context : undefined,
+            })}
+          >
+            {sources.map(({ context }) => (
+              <SourceMark
+                key={context}
+                source={choices.get(context)}
+                showLabel={showLabel}
+              />
+            ))}
+          </NoteRow>
         ))}
       </ul>
       {chooseSource && (

@@ -71,7 +71,7 @@ From the repository root, adapt this example to the agreed idea.
 pnpm run new-app konsum --title "Einkaufsliste" \
   --description "Was im Haushalt fehlt, für alle." --text-language de \
   --theme warm
-pnpm run dev konsum
+pnpm run dev konsum --demo
 ```
 
 `--text-language` names the language of the title and description (`de`
@@ -86,7 +86,8 @@ person opts out with `--no-pwa`.
 - Follow the [screen recipes](screens.md#build-the-screen) for layout,
   [components](screens.md#ui-kit-components) and [navigation](screens.md#give-screens-their-own-addresses).
   Use the person's domain words. Keep SDK sign-in, access and recovery.
-  Adapt the sample editor for a writing app. Remove it for a reader.
+  Adapt the sample editor and its [local demo](visual-check.md) together
+  for a writing app. Replace both for a reader.
   A chart, a map or one public page can be the entire experience.
 - Replace the sample fields, routes, text and
   [data contract](data.md#describe-the-data-contract) together. Keep the

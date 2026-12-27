@@ -35,6 +35,16 @@ inside `TargetScreen`. Remove the note fields in `src/note.ts` with the
 screens that use them: `src/contract.test.ts` compares every remaining
 `fields()` definition with the shapes.
 
+For the [local demo](visual-check.md), remove `src/demo/Notes.tsx` and
+`src/NoteRow.tsx` with the editor. In `src/demo/Demo.tsx` replace the
+`DemoNotes` import with `import { ArticlePreview } from '../ArticleReader.tsx';`
+and render `<ArticlePreview pod={pod} />` in its place. Describe the data as
+local examples in both languages. The two screens share the SELECT query
+and article list. Only the demo uses `usePodLoad` over one synthetic graph.
+Open the examples and check that the night ferry appears and the withdrawn
+winter crossing stays hidden. Offer an action that suits the reader, such
+as filtering a longer list by topic.
+
 For a public reader of one known context, set `signIn: 'none'` and `preset: { podUrl, contextIri }`
 in `createBrowserRuntime`. Remove `contextSelection="on-demand"` from
 `SempodsProvider` so it loads that context. A private reader signs in and

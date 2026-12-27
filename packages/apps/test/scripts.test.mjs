@@ -34,7 +34,7 @@ import {
   ownerIconProblem,
 } from '../scripts/lib/icon.mjs';
 import { drawIcon } from '../scripts/icon.mjs';
-import { appListing } from '../scripts/dev.mjs';
+import { appListing, devAddress } from '../scripts/dev.mjs';
 import { MISSING_BROWSER } from '../scripts/check-theme.mjs';
 import {
   iconColours,
@@ -1334,6 +1334,7 @@ describe('check', () => {
       edit('old', (deps) => delete deps['@sempods/app-ui']);
       const src = join(root, 'apps', 'old', 'src');
       rmSync(join(src, 'examples'), { recursive: true });
+      rmSync(join(src, 'demo'), { recursive: true });
       for (const file of readdirSync(src))
         if (file.endsWith('.tsx') || file === 'places.ts') rmSync(join(src, file));
       writeFileSync(join(src, 'main.tsx'), "document.body.textContent = 'Old app';\n");
@@ -2050,6 +2051,13 @@ describe('dev', () => {
     root = tempRepository('sempods-dev-');
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it('enters the demo outside the scope of a previous preview worker', () => {
+    createApp(root, { id: 'konsum', title: 'Einkauf', language: 'de' });
+    const app = describedApp(root, readApps(root).apps[0]);
+    assert.equal(devAddress(app, true), `http://127.0.0.1:${app.devPort}/konsum?demo`);
+    assert.equal(devAddress(app), `http://127.0.0.1:${app.devPort}/konsum/`);
+  });
 
   it('lists every app with its address when no app is named', () => {
     assert.match(appListing(root), /no apps yet[\s\S]*pnpm run new-app <id>/);

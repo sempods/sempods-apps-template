@@ -105,7 +105,8 @@ name and icon it asks to choose per app come from the design conversation.
 For an editor, adapt the mounted `src/OverviewScreen.tsx` to the moment from
 the design conversation. For a different vocabulary, adapt the fields in `src/note.ts`,
 the overview, the editor in `src/NoteEditor.tsx`, the creation form in
-`src/NewNote.tsx` and the [data contract](data.md#describe-the-data-contract) in
+`src/NewNote.tsx`, the shared row in `src/NoteRow.tsx`, the local interaction
+in `src/demo/Notes.tsx` and the [data contract](data.md#describe-the-data-contract) in
 `data/`. If you keep the optional collection example, update its
 cards and form to use the same fields. Keep the source badge when
 several contexts are shared, the read-only mark, the retry notice for each
