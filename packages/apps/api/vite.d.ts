@@ -61,6 +61,8 @@ export type AppManifest = Partial<
 export interface PwaSettings {
   /** The app's path: identity, start address and scope of the manifest. */
   readonly base: string;
+  /** Precache this app's local WebAssembly files. */
+  readonly wasm?: boolean;
   readonly manifest: AppManifest;
   /**
    * The addresses the cached shell answers offline, with any query: the

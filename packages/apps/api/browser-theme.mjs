@@ -22,13 +22,19 @@ export function syncBrowserTheme() {
 }
 
 /**
- * Synchronizes now and whenever the system's appearance changes. Returns the
- * function that stops following, for example on hot module replacement.
+ * Synchronizes now, after pending stylesheets load and whenever the system's
+ * appearance changes. Returns the function that stops following.
  */
 export function followBrowserTheme() {
   const system = matchMedia(SYSTEM_DARK);
   const sync = () => syncBrowserTheme();
   sync();
+  // The published entry can run before the stylesheet defines --background.
+  if (document.readyState !== 'complete')
+    window.addEventListener('load', sync, { once: true });
   system.addEventListener('change', sync);
-  return () => system.removeEventListener('change', sync);
+  return () => {
+    window.removeEventListener('load', sync);
+    system.removeEventListener('change', sync);
+  };
 }

@@ -36,7 +36,7 @@ describe('package exports', () => {
 
 describe('browser theme', () => {
   const saved = {};
-  const fake = ({ background }) => {
+  const fake = ({ background, readyState = 'complete' }) => {
     const listeners = new Set();
     const metas = [
       { marked: true, content: '__THEME_LIGHT__' },
@@ -51,7 +51,9 @@ describe('browser theme', () => {
       },
     };
     Object.assign(globalThis, {
+      window: new EventTarget(),
       document: {
+        readyState,
         body: {
           append() {
             state.appended += 1;
@@ -86,7 +88,7 @@ describe('browser theme', () => {
     };
     return { metas, state, listeners, change };
   };
-  for (const name of ['document', 'getComputedStyle', 'matchMedia'])
+  for (const name of ['window', 'document', 'getComputedStyle', 'matchMedia'])
     saved[name] = Object.getOwnPropertyDescriptor(globalThis, name);
   afterEach(() => {
     for (const [name, descriptor] of Object.entries(saved))
@@ -123,6 +125,31 @@ describe('browser theme', () => {
     state.background = 'rgb(0, 0, 0)';
     change();
     assert.equal(metas[0].content, 'rgb(19, 27, 24)');
+  });
+
+  it('resynchronizes once on load only while a stylesheet can still be pending', async () => {
+    const { followBrowserTheme } = await import('@sempods/apps/browser-theme');
+    for (const readyState of ['loading', 'interactive', 'complete']) {
+      const { state, metas } = fake({ background: 'black', readyState });
+      const stop = followBrowserTheme();
+      state.background = 'ivory';
+      window.dispatchEvent(new Event('load'));
+      state.background = 'red';
+      window.dispatchEvent(new Event('load'));
+      const expected = readyState === 'complete' ? 'black' : 'ivory';
+      assert.deepEqual(metas.map((meta) => meta.content), [expected, expected, '#123456']);
+      stop();
+    }
+  });
+
+  it('cancels the pending load sync on disposal', async () => {
+    const { followBrowserTheme } = await import('@sempods/apps/browser-theme');
+    const { state, metas } = fake({ background: 'navy', readyState: 'interactive' });
+    const stop = followBrowserTheme();
+    stop();
+    state.background = 'red';
+    window.dispatchEvent(new Event('load'));
+    assert.equal(metas[0].content, 'navy');
   });
 });
 

@@ -241,7 +241,6 @@ export function buildSite(
     previewOrigin,
     profile = previewOrigin === undefined ? 'production' : 'preview',
     build = appBuild,
-    policyFor = sitePolicy,
   } = {},
 ) {
   if (!SITE_PROFILES.includes(profile))
@@ -279,6 +278,10 @@ export function buildSite(
   const origin = previewOrigin ?? site[profile];
   const descriptions = [];
 
+  // The header covers the entire site, including drafts. Every cached
+  // shell must pick up the first opt-in and the last withdrawal.
+  const wasm = apps.some((app) => app.wasm === true);
+  const policyFor = (scripts) => sitePolicy(scripts, { wasm });
   const entries = [];
   const scripts = [];
   const warnings = [];

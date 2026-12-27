@@ -210,8 +210,11 @@ Pages or Workers Static Assets.
 Publish the pages, assets, worker and `_headers` from the same build.
 For production and every preview, `build-site` hashes the catalog scripts
 and each app's small loader. The loader preloads the Vite entry and its
-static imports with integrity checks while the page loads. It starts the
-app when the document is ready. Current browsers with CSP `'strict-dynamic'` let
+static imports with integrity checks while the page loads. On a published
+site or preview, `DOMContentLoaded` has already fired when the entry and
+its imports run. Start directly in the entry. In code shared with an
+earlier script, wait for that event only if `document.readyState === 'loading'`
+and start immediately otherwise. Current browsers with CSP `'strict-dynamic'` let
 trusted code load its dependencies. Check older browsers and embedded
 views before relying on them. Never use an address from a URL parameter,
 Pod or page element as a script source in trusted code.
@@ -228,14 +231,22 @@ another. The policy cannot protect against a compromised host or build.
   a site is configured. Keep the Vite build and the generated Workbox
   options. Move inline handlers to event listeners. Avoid code requiring
   `eval`.
-- Check dependencies that use background workers or WebAssembly. Production
-  and preview pages block `blob:` workers. Bundle a worker as a separate
+- Production and preview pages block `blob:` workers. Bundle a worker as a separate
   file on the same origin, for example with
   `new Worker(new URL('./search.worker.ts', import.meta.url), { type: 'module' })`.
-  WebAssembly compilation is disabled, including inside those workers.
-  Choose a JavaScript implementation for published apps. These features can
-  work locally and fail only in the browser after publication. The local
-  demo uses Oxigraph only during development.
+- WebAssembly compilation is off by default. If an app needs it, set
+  `"wasm": true` on that app's entry in `apps.json` and run
+  `pnpm run regenerate`. This adds `'wasm-unsafe-eval'` to the **whole
+  site's** script policy, including file workers. A single app, even a
+  draft, enables it for every app on the site. JavaScript `eval` and
+  `new Function` stay blocked. The local Oxigraph demo needs no opt-in.
+- Mark each app that needs WebAssembly. Only an opted-in PWA precaches
+  its own built `.wasm` files. Keep them within the build's precache size
+  limit and test a reload offline. To withdraw an opt-in, remove the
+  field or set it to `false`, regenerate and rebuild. The first opt-in
+  and the last withdrawal trigger an update for every installed app.
+  Republish the whole site and check the new policy after closing and
+  reopening each app.
 - Append unrelated headers after the build. Remove any older rule that
   replaces or detaches the CSP. Keep the framing refusal for sign-in.
   If the owner already embeds a public page, change only `frame-ancestors`

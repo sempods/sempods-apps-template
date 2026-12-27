@@ -124,7 +124,7 @@ export function sempodsPage({
  * update applies once every window is closed. The manifest's screenshots stay
  * out of the precache.
  */
-export function sempodsPwa({ base, manifest, addresses }) {
+export function sempodsPwa({ base, manifest, addresses, wasm = false }) {
   const { background_color, theme_color, icons, ...about } = manifest;
   // Screenshots are for install dialogs and stores, not for the app offline.
   // A browser reads each src relative to the manifest, which lies at base.
@@ -148,7 +148,7 @@ export function sempodsPwa({ base, manifest, addresses }) {
     },
     workbox: {
       // Precache the built shell only; nothing is cached at runtime.
-      globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+      globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}', ...(wasm ? ['**/*.wasm'] : [])],
       globIgnores: ['**/node_modules/**/*', ...screenshots],
       // Only a published build finalizes the shell with this app's script
       // hashes after Vite exits. Standalone builds keep Workbox's revision.
