@@ -48,7 +48,7 @@ describe('check-deployment', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  function apps() {
+  function apps({ wasm } = {}) {
     for (const name of ['app-sdk', 'client-sdk', 'app-ui']) {
       const dir = join(root, 'node_modules', '@sempods', name);
       mkdirSync(dir, { recursive: true });
@@ -60,7 +60,7 @@ describe('check-deployment', () => {
     Object.assign(manifest.apps.find((app) => app.id === 'notes'), {
       routes: ['open', 'notes/new'], resources: ['notes/:id', 'notes/:id/edit'],
     });
-    manifest.apps.find((app) => app.id === 'draft').listing = 'draft';
+    Object.assign(manifest.apps.find((app) => app.id === 'draft'), { listing: 'draft', wasm });
     writeJson(join(root, 'apps.json'), manifest);
     regenerate(root);
   }
@@ -151,6 +151,36 @@ describe('check-deployment', () => {
     assert.match(report, /FAIL Response policy/);
     assert.match(report, /FAIL \/notes\/sw.js .*revalidate/);
     assert.match(report, /FAIL \/notes\/manifest.webmanifest .*revalidate/);
+  });
+
+  it('checks a draft WebAssembly opt-in across the site without allowing JavaScript eval', async () => {
+    apps({ wasm: true });
+    const { ok, report } = await check({ profile: 'preview' }, (path, { headers }) => {
+      const key = 'content-security-policy';
+      if (path === '/notes/') headers[key] = headers[key].replace(" 'wasm-unsafe-eval'", '');
+      if (path === '/draft/') headers[key] += " 'unsafe-eval'";
+    });
+    assert.equal(ok, false);
+    assert.match(report, /PASS \/notes\/callback /);
+    assert.match(report, /FAIL \/notes\/ .*Response script policy/);
+    assert.match(report, /FAIL \/draft\/ .*Response script policy/);
+    assert.match(report, /PASS Returned markup/);
+    assert.match(report, /FAIL Response policy/);
+  });
+
+  it('rejects a withdrawn WebAssembly permission even if site-dist still matches the host', async () => {
+    apps({ wasm: true });
+    buildSite(root, { build });
+    const file = join(root, 'apps.json');
+    const manifest = readJson(file);
+    delete manifest.apps.find((app) => app.id === 'draft').wasm;
+    writeJson(file, manifest);
+    const { ok, report } = await check({}, undefined, { skipBuild: true });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/ .*Response script policy/);
+    assert.match(report, /FAIL \/notes\/ .*Response script policy/);
+    assert.match(report, /PASS Returned markup/);
+    assert.match(report, /FAIL Response policy/);
   });
 
   it('detects an added script without printing its source or treating it as executed', async () => {

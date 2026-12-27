@@ -110,9 +110,9 @@ Exports, which apps import; each app declares `@sempods/apps` in its
 - `@sempods/apps/browser-theme`: browser code without imports.
   `followBrowserTheme()` keeps every
   `<meta name="theme-color" data-sempods-theme>` at the page's resolved
-  `--background`, also when the system's appearance changes, and returns the
-  function that stops it; `syncBrowserTheme()` does it once, after an
-  explicit appearance choice.
+  `--background`, including after stylesheets load or the system's appearance
+  changes, and returns the function that stops it. `syncBrowserTheme()` does
+  it once, after an explicit appearance choice.
 - `@sempods/apps/callback-origin`: browser code without imports.
   `moveToCallbackOrigin(runtimeOptions)` moves a page opened on another
   origin than its identity's callback to the callback's origin, with the

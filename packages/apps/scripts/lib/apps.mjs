@@ -425,6 +425,8 @@ export function validateApps(manifest) {
     ports.add(app.devPort);
     if (typeof app.pwa !== 'boolean')
       problems.push(`${app.id}: pwa must be true or false`);
+    if (app.wasm !== undefined && typeof app.wasm !== 'boolean')
+      problems.push(`${app.id}: wasm must be true or false`);
     problems.push(...addressProblems(app));
   }
   return problems;

@@ -37,7 +37,7 @@ function localBuild(root, catalog) {
   }
 }
 
-function expectations(root, { apps, origin, catalog }) {
+function expectations(root, { apps, origin, catalog, wasm }) {
   const entries = apps.map((app) => {
     const dir = join(root, 'apps', app.id);
     const documents = publishedDocuments(root, app, origin, catalog, join(dir, 'public'));
@@ -49,7 +49,7 @@ function expectations(root, { apps, origin, catalog }) {
   const build = localBuild(root, site);
   const checks = [];
   const page = (path, markers, file) => checks.push({
-    path, types: ['text/html'], page: markers, expectedHtml: build?.read(file), policy: build?.policy,
+    path, types: ['text/html'], page: markers, expectedHtml: build?.read(file), policy: build?.policy, wasm,
   });
   const missing = (path) => page(`${path}__sempods-missing__`, 'missing', '404.html');
   page('/', { document: `/${SITE_CATALOG}`, url: `${origin}/` }, 'index.html');

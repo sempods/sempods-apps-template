@@ -30,7 +30,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import semver from 'semver';
 import { readJson, writeJson } from '../scripts/lib/json.mjs';
@@ -590,23 +589,28 @@ async function ownDesignSystemCheck(repo, engines) {
     const draft = listing.apps.find((item) => item.id === id);
     draft.routes = ['open'];
     draft.listing = 'draft';
+    draft.wasm = true;
     writeJson(join(repo, 'apps.json'), listing);
     pnpmRun(repo, 'configure-site', '--production', PRODUCTION, '--preview', origin);
-    // Simulate an earlier builder without one of today's common directives.
-    // Both builds use the packed tooling and exactly the same owner files.
-    const scripts = join(repo, 'node_modules/@sempods/apps/scripts');
-    const { buildSite } = await import(pathToFileURL(join(scripts, 'build-site.mjs')));
-    const { sitePolicy } = await import(pathToFileURL(join(scripts, 'lib/script-policy.mjs')));
-    buildSite(repo, {
-      profile: 'preview',
-      policyFor: (allowed) => sitePolicy(allowed).replace("; object-src 'none'", ''),
-    });
+    pnpmRun(repo, 'build-site', '--profile', 'preview');
+    const preview = { site, origin, fixture: FIXTURE, draft: id };
+    for (const engine of engines)
+      await scriptPolicyCheck({ engine, ...preview, wasm: true, colorScheme: 'dark' });
+    // Withdraw the draft's opt-in. The other app has identical code but
+    // must pick up the stricter shared policy after close and reopen.
     await cachedPolicyCheck({
-      chromium, site, fixture: FIXTURE,
-      rebuild: () => pnpmRun(repo, 'build-site', '--profile', 'preview'),
+      chromium, ...preview,
+      rebuild: () => {
+        const file = join(repo, 'apps.json');
+        const configured = readJson(file);
+        delete configured.apps.find((item) => item.id === id).wasm;
+        writeJson(file, configured);
+        pnpmRun(repo, 'regenerate');
+        pnpmRun(repo, 'build-site', '--profile', 'preview');
+      },
     });
     for (const engine of engines)
-      await scriptPolicyCheck({ engine, site, origin, fixture: FIXTURE, draft: id });
+      await scriptPolicyCheck({ engine, ...preview });
   } finally {
     rmSync(app, { recursive: true, force: true });
     rmSync(themes, { recursive: true, force: true });

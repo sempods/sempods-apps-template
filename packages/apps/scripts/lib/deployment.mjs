@@ -30,17 +30,21 @@ function directives(policy) {
   return values;
 }
 
-function checkPage(problems, { page, expectedHtml, policy }, headers, body) {
+function checkPage(problems, { page, expectedHtml, policy, wasm }, headers, body) {
   const actual = directives(headers.get('content-security-policy') ?? '');
   if (
     headers.get('x-frame-options')?.toLowerCase() !== 'deny' ||
     !isDeepStrictEqual(actual.get('frame-ancestors'), new Set(["'none'"]))
   )
     problems.push('Framing headers missing or changed. Apply the generated _headers.');
-  const policyMatches = actual.has('script-src') &&
+  // Revoking an opt-in can leave the catalog unchanged. Even a matching
+  // local catalog cannot vouch for the previous build's permission.
+  const keywords = Array.from(actual.get('script-src') ?? [], (source) => source.toLowerCase());
+  const policyMatches = keywords.length > 0 && !keywords.includes("'unsafe-eval'") &&
+    keywords.includes("'wasm-unsafe-eval'") === wasm &&
     (policy && isDeepStrictEqual(actual, directives(policy)));
   if (policyMatches === false)
-    problems.push('Response script policy missing or changed. Check _headers and CDN rules.');
+    problems.push('Response script policy missing or changed. Check apps.json, _headers and CDN rules.');
 
   // A soft 404, the overview or a different app can all answer 200.
   // Check generated markers independently of the executable scripts.

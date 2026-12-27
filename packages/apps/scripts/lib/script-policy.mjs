@@ -12,10 +12,14 @@ export const ENTRY_MARKER = 'data-sempods-entry';
 const integrity = (bytes) =>
   `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
 
-export function sitePolicy(scripts) {
+export function sitePolicy(scripts, { wasm = false } = {}) {
   const hashes = [...new Set(scripts.map(integrity))].sort();
   const sources = hashes.length
-    ? ["'strict-dynamic'", ...hashes.map((hash) => `'${hash}'`)].join(' ')
+    ? [
+        "'strict-dynamic'",
+        ...(wasm ? ["'wasm-unsafe-eval'"] : []),
+        ...hashes.map((hash) => `'${hash}'`),
+      ].join(' ')
     : "'none'";
   // No default-src or connect-src: a person chooses their own Pod.
   return `frame-ancestors 'none'; base-uri 'none'; object-src 'none'; worker-src 'self'; script-src ${sources}`;

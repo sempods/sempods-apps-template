@@ -18,22 +18,35 @@ export function checkStartup(repo, app) {
   const check = pnpm(['run', 'check'], { cwd: repo, stdio: 'pipe', encoding: 'utf8' });
   assert.equal(check.status, 1);
   assert.match(check.stderr, /apps\/own-design\/index.html: unexpected script.*data-sempods-startup/);
+  // Exercise the documented startup pattern in the actual Vite entry.
+  const main = join(app, 'src/main.tsx');
+  writeFileSync(main, readFileSync(main, 'utf8') + `
+const recordStart = () => { performance.mark('entry-ready'); };
+if (document.readyState === 'loading')
+  document.addEventListener('DOMContentLoaded', recordStart, { once: true });
+else recordStart();
+`);
+  const compile = `fetch('/own-design/probe.wasm').then(r => r.arrayBuffer())
+    .then(bytes => WebAssembly.compile(bytes)).then(() => true, () => false)`;
+  // A valid empty module, small enough to exercise the actual precache.
+  writeFileSync(join(app, 'public/probe.wasm'), new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+  writeFileSync(join(app, 'public/probe.js'), `${compile}.then(result => postMessage(result))`);
   writeFileSync(file, original.replace('</head>', `<script data-sempods-startup>
-window.startup = true;
+document.addEventListener('DOMContentLoaded', () => performance.mark('dom-ready'));
 if (location.search === '?compat') {
   const worker = new Worker('/own-design/probe.js');
-  worker.onmessage = () => { window.workerReady = true; worker.terminate(); };
+  worker.onmessage = event => { window.workerWasm = event.data; worker.terminate(); };
   try {
     const blob = new Blob(['postMessage(true)'], {type: 'text/javascript'});
     const other = new Worker(URL.createObjectURL(blob));
     other.onmessage = () => { window.blob = true; };
     other.onerror = () => { window.blob = false; };
   } catch { window.blob = false; }
-  WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0]))
-    .then(() => { window.wasm = true; }, () => { window.wasm = false; });
+  try { window.jsEval = eval('true'); } catch { window.jsEval = false; }
+  try { window.jsFunction = new Function('return true')(); } catch { window.jsFunction = false; }
+  ${compile}.then(result => { window.wasm = result; });
 }
 </script></head>`));
-  writeFileSync(join(app, 'public/probe.js'), 'postMessage(true)');
 }
 
 export function policyHeaders(site) {
@@ -45,13 +58,16 @@ export function policyHeaders(site) {
 const mime = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.wasm': 'application/wasm',
 };
 
-export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }) {
+export async function scriptPolicyCheck({
+  engine, site, origin, fixture, draft, wasm = false, colorScheme = 'light',
+}) {
   const browser = await engine.launch();
   try {
     const headers = policyHeaders(site);
-    const page = await browser.newPage({ locale: 'de-DE', serviceWorkers: 'block' });
+    const page = await browser.newPage({ locale: 'de-DE', serviceWorkers: 'block', colorScheme });
     page.setDefaultTimeout(7500);
     await page.addInitScript(() => {
       window.blocked = [];
@@ -75,7 +91,9 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
       // Simulate post-processing by a host. Prove the scripts arrived and
       // both were blocked, even beside the approved scripts.
       const extra = '<script>window.injected = true</script><script src="/unlisted.js"></script>';
-      const body = readFileSync(file, 'utf8').replace('</head>', extra + '</head>');
+      // A parser-inserted script after the stylesheet can hold up the
+      // parser until CSS arrives, masking an early app start.
+      const body = readFileSync(file, 'utf8').replace('<head>', '<head>' + extra);
       return route.fulfill({ headers, contentType: mime[type], body, status: path === '/404.html' ? 404 : 200 });
     };
     await page.route('**/*', serve);
@@ -106,9 +124,11 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
         // Hold both CSS and JS until the entry and static import have been
         // requested. A serial waterfall cannot satisfy this barrier.
         const pattern = '**/' + fixture + '/assets/*';
-        const release = Promise.withResolvers();
+        const scripts = Promise.withResolvers();
+        const styles = Promise.withResolvers();
         await page.route(pattern, async (route) => {
-          await release.promise;
+          const css = route.request().resourceType() === 'stylesheet';
+          await (css ? styles : scripts).promise;
           await route.fallback();
         });
         const pending = new Set();
@@ -117,14 +137,31 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
           if (path.startsWith('/' + fixture + '/assets/') && path.endsWith('.js')) pending.add(path);
           return pending.size >= 2;
         });
-        const start = visit('/' + fixture + '/');
+        const releaseAssets = async () => {
+          try {
+            await parallel;
+            scripts.resolve();
+            // Wait for the first theme sync, before CSS can affect it.
+            // Rendering and the first animation frame may require the CSS.
+            await page.waitForFunction(
+              () => document.querySelector('meta[data-sempods-theme]')?.content.startsWith('rgb'),
+              undefined, { polling: 20 },
+            );
+          } finally {
+            scripts.resolve();
+            styles.resolve();
+          }
+        };
         try {
-          await parallel;
+          await Promise.all([visit('/' + fixture + '/'), releaseAssets()]);
         } finally {
-          release.resolve();
-          await start;
           await page.unroute(pattern);
         }
+        const colours = await page.locator('meta[data-sempods-theme]').evaluateAll(
+          (items) => items.map((item) => item.content),
+        );
+        const expected = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+        assert.deepEqual(colours, [expected, expected]);
       } else {
         await visit('/' + fixture + '/');
       }
@@ -166,10 +203,17 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
       await page.locator('button.share').waitFor();
       await visit('/' + draft + '/open');
       await page.locator('#root button').first().waitFor();
-      assert.equal(await page.evaluate(() => window.startup), true);
+      const marks = await page.evaluate(() => performance.getEntriesByType('mark')
+        .map(({ name }) => name).filter((name) => ['dom-ready', 'entry-ready'].includes(name)));
+      assert.deepEqual(marks, ['dom-ready', 'entry-ready']);
       await page.goto(origin + '/' + draft + '/?compat');
-      await page.waitForFunction(() => window.workerReady && window.wasm !== undefined && window.blob !== undefined);
-      assert.deepEqual(await page.evaluate(() => [window.wasm, window.blob]), [false, false]);
+      await page.waitForFunction(() =>
+        window.workerWasm !== undefined && window.wasm !== undefined && window.blob !== undefined);
+      const results = await page.evaluate(() =>
+        [window.wasm, window.workerWasm, window.blob, window.jsEval, window.jsFunction]);
+      assert.deepEqual(results, [wasm, wasm, false, false, false]);
+      assert.equal(readFileSync(join(site, draft, 'sw.js'), 'utf8').includes('probe.wasm'), wasm);
+      console.log('✓', engine.name(), 'late CSS, DOM readiness and page/worker WebAssembly', wasm ? 'enabled' : 'disabled');
     }
     console.log('✓', engine.name(), browser.version(), origin, fixture ?? 'empty', 'allows the site and blocks both injected scripts');
   } finally {
@@ -179,7 +223,7 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
 
 // A real service worker needs a secure context. Keep an out-of-scope
 // observer open on loopback and read the shell through a controlled client.
-export async function cachedPolicyCheck({ chromium, site, fixture, rebuild }) {
+export async function cachedPolicyCheck({ chromium, site, fixture, draft, rebuild }) {
   const root = '/' + fixture + '/';
   const file = (name) => readFileSync(join(site, root, name), 'utf8');
   const html = file('index.html');
@@ -193,7 +237,8 @@ export async function cachedPolicyCheck({ chromium, site, fixture, rebuild }) {
       return response.end('<!doctype html><title>Observer</title>');
     }
     const path = join(site, pathname);
-    if (!pathname.startsWith(root) || !existsSync(path)) return response.writeHead(404).end();
+    if ((!pathname.startsWith(root) && !pathname.startsWith('/' + draft + '/')) || !existsSync(path))
+      return response.writeHead(404).end();
     response.writeHead(200, { ...headers, 'content-type': mime[extname(path)] ?? 'application/octet-stream' });
     response.end(readFileSync(path));
   });
@@ -204,6 +249,20 @@ export async function cachedPolicyCheck({ chromium, site, fixture, rebuild }) {
     context.setDefaultTimeout(10000);
     const observer = await context.newPage();
     await observer.goto(origin + '/observe.html');
+    // The opted-in draft should be able to load its module while offline.
+    await observer.evaluate(async (id) => {
+      window.draftWorker = await navigator.serviceWorker.register('/' + id + '/sw.js');
+    }, draft);
+    await observer.waitForFunction(() => window.draftWorker.active?.state === 'activated');
+    const offline = await context.newPage();
+    await offline.goto(origin + '/' + draft + '/observe.html');
+    await context.setOffline(true);
+    assert.equal(await offline.evaluate(async () => {
+      const response = await fetch('probe.wasm');
+      return (await WebAssembly.compileStreaming(response)) instanceof WebAssembly.Module;
+    }), true);
+    await context.setOffline(false);
+    await offline.close();
     await observer.evaluate(async (url) => {
       window.registration = await navigator.serviceWorker.register(url);
     }, root + 'sw.js');
@@ -224,7 +283,7 @@ export async function cachedPolicyCheck({ chromium, site, fixture, rebuild }) {
     assert.equal(await cached(old), first);
     rebuild();
     const next = policyHeaders(site)[CSP];
-    assert.equal(next.replace("; object-src 'none'", ''), first);
+    assert.equal(first.replace(" 'wasm-unsafe-eval'", ''), next);
     assert.notEqual(next, first);
     assert.equal(file('index.html'), html);
     await observer.evaluate(async () => { await window.registration.update(); });
@@ -233,7 +292,7 @@ export async function cachedPolicyCheck({ chromium, site, fixture, rebuild }) {
     await old.close();
     await observer.waitForFunction(() => !window.registration.waiting && window.registration.active?.state === 'activated');
     assert.equal(await cached(await open()), next);
-    console.log('✓ an unchanged app gets the new cached HTML policy after close and reopen');
+    console.log('✓ the draft loads WebAssembly offline and an unchanged app loses the permission on reopen');
   } finally {
     server.close();
     await browser.close();

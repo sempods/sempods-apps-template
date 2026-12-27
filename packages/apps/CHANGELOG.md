@@ -12,7 +12,8 @@ configuration choices and the SDK migration.
   including previews. Each app preloads its entry and static imports.
   Installed apps refresh cached pages for their own changes and shared
   policy changes. Editing another app alone does not trigger an update
-  notice (#279).
+  notice. The browser theme colour resyncs when a late stylesheet loads
+  (#279).
 - Shared record links use the app directory as the rewrite target (#278).
   Cloudflare could redirect an explicit `index.html` target to the app's
   start page and lose the record identifier. Netlify uses the same rule.
@@ -37,9 +38,16 @@ configuration choices and the SDK migration.
   settings examples). Run `pnpm run check` to catch unmarked startup
   scripts before pushing. Preserve the generated PWA manifest transforms.
   A cached page can retain other apps' old hashes until its next update.
-  Review dependencies for `blob:` workers and WebAssembly before publishing.
-  Bundle workers as same-origin files. WebAssembly compilation stays
-  disabled on published and preview pages. The local demo is unaffected.
+  The published entry and its imports run after `DOMContentLoaded`. Start
+  directly or wait for that event only while `document.readyState === 'loading'`.
+  Bundle workers as same-origin files. Blob workers stay blocked.
+- WebAssembly is off by default. For each app that needs it, set
+  `"wasm": true` in its `apps.json` entry and run `pnpm run regenerate`.
+  This permits compilation across the entire site, including drafts and
+  file workers. Only opted-in PWAs precache their local `.wasm` files.
+  The local demo needs no change. After the first opt-in or the last
+  withdrawal, rebuild and publish the site and let every installed app
+  update.
   Check delivered markup, browser execution and an installed app after
   closing and reopening all windows.
 - Existing apps keep their own preview. For a new app run

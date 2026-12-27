@@ -267,11 +267,14 @@ describe('build-site', () => {
     assert.equal(catalog.length, 4);
     for (const scriptsPerApp of [1, 2]) {
       const fits = 30 / scriptsPerApp;
-      const headers = (apps) => headersFile([], {
-        policy: sitePolicy([...catalog, ...Array.from({ length: apps * scriptsPerApp }, (_, i) => String(i))]),
-      });
-      assert.doesNotThrow(() => headers(fits));
-      assert.throws(() => headers(fits + 1), /Content-Security-Policy.*2000/);
+      for (const wasm of [false, true]) {
+        const headers = (apps) => {
+          const scripts = Array.from({ length: apps * scriptsPerApp }, (_, i) => String(i));
+          return headersFile([], { policy: sitePolicy([...catalog, ...scripts], { wasm }) });
+        };
+        assert.doesNotThrow(() => headers(fits));
+        assert.throws(() => headers(fits + 1), /Content-Security-Policy.*2000/);
+      }
     }
   });
 
@@ -1060,7 +1063,7 @@ describe('build-site', () => {
     assert.match(page, /<h1>[\s\S]*<span class="chip draft"/);
   });
 
-  it('updates only the changed app and refreshes both workers for shared directives', () => {
+  it('updates only the changed app when the shared directives stay the same', () => {
     const manifest = join(root, 'apps.json');
     const config = JSON.parse(readFileSync(manifest, 'utf8'));
     config.apps.find((app) => app.id === 'notes').pwa = true;
@@ -1082,14 +1085,56 @@ describe('build-site', () => {
     assert.notEqual(scriptPolicyFromHeaders(read('_headers')), policy);
     assert.notEqual(changed[0].worker, before[0].worker);
     assert.deepEqual(changed[1], before[1]);
-    buildSite(root, {
-      build: edit,
-      policyFor: (scripts) => sitePolicy(scripts) + "; frame-src 'none'",
-    });
-    snapshot().forEach(({ worker, html }, i) => {
-      assert.equal(html, changed[i].html);
-      assert.notEqual(worker, changed[i].worker);
-    });
+  });
+
+  it('refreshes both shells on the first WebAssembly opt-in and the last withdrawal', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const file = join(root, 'apps.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    const notes = config.apps.find((app) => app.id === 'notes');
+    const konsum = config.apps.find((app) => app.id === 'konsum');
+    notes.pwa = true;
+    notes.listing = 'draft';
+    const publish = () => {
+      writeFileSync(file, JSON.stringify(config));
+      regenerate(root);
+      buildSite(root, { build });
+      return {
+        policy: scriptPolicyFromHeaders(read('_headers')),
+        html: [read('notes/index.html'), read('konsum/index.html')],
+        workers: [read('notes/sw.js'), read('konsum/sw.js')],
+      };
+    };
+    const initial = publish();
+    assert.doesNotMatch(initial.policy, /unsafe-eval/);
+    notes.wasm = true;
+    const enabled = publish();
+    assert.equal(enabled.policy, initial.policy.replace("'strict-dynamic'", "'strict-dynamic' 'wasm-unsafe-eval'"));
+    assert.deepEqual(enabled.html, initial.html);
+    enabled.workers.forEach((worker, i) => assert.notEqual(worker, initial.workers[i]));
+    // The test build has no local .wasm files. Another opt-in alone
+    // changes neither the shared permission nor the cached assets.
+    konsum.wasm = true;
+    assert.deepEqual(publish(), enabled);
+    notes.wasm = false;
+    assert.deepEqual(publish(), enabled);
+    delete konsum.wasm;
+    assert.deepEqual(publish(), initial);
+  });
+
+  it('honours a non-PWA opt-in on production and both preview profiles', () => {
+    const file = join(root, 'apps.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    config.apps.find((app) => app.id === 'notes').wasm = true;
+    writeFileSync(file, JSON.stringify(config));
+    configureSite(root, { production: 'https://apps.example.org', preview: 'https://preview.example.org' });
+    for (const options of [{}, { profile: 'preview' }, { previewOrigin: 'https://pr-8.apps.pages.dev' }]) {
+      buildSite(root, { build, ...options });
+      const policy = scriptPolicyFromHeaders(read('_headers'));
+      assert.match(policy, /script-src 'strict-dynamic' 'wasm-unsafe-eval'/);
+      assert.doesNotMatch(policy, /'unsafe-eval'|blob:/);
+      assert.ok(!exists('notes/sw.js'));
+    }
   });
 
   it('changes only the listing when an app moves between states', () => {

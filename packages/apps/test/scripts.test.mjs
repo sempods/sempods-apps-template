@@ -101,6 +101,12 @@ describe('apps.json', () => {
   it('accepts a valid manifest', () => {
     assert.deepEqual(validateApps({ schemaVersion: 2, apps: [app] }), []);
   });
+  it('accepts only booleans for the optional WebAssembly opt-in', () => {
+    const problems = (wasm) => validateApps({ schemaVersion: 2, apps: [{ ...app, wasm }] });
+    for (const value of [true, false, undefined]) assert.deepEqual(problems(value), []);
+    for (const value of [null, 0, 1, 'true', 'false', {}])
+      assert.deepEqual(problems(value), ['konsum: wasm must be true or false']);
+  });
   it('accepts routes as distinct lowercase addresses', () => {
     const app = (routes) => ({
       id: 'konsum',
@@ -278,6 +284,16 @@ describe('generated configuration', () => {
     );
     assert.equal(pwa.workbox.skipWaiting, false);
     assert.equal(pwa.workbox.clientsClaim, false);
+  });
+  it('precaches local WebAssembly files only for the requesting PWA', async () => {
+    const config = (settings) => generatedFiles(settings)['vite.sempods.generated.ts'];
+    assert.equal(config({ ...app, wasm: false }), config(app));
+    const original = (await viteModule(config(app))).pwa.workbox.globPatterns;
+    assert.ok(original.every((pattern) => !pattern.includes('wasm')));
+    const enabled = await viteModule(config({ ...app, wasm: true }));
+    assert.deepEqual(enabled.pwa.workbox.globPatterns, [...original, '**/*.wasm']);
+    assert.ok(!('wasm' in enabled.pwa.manifest));
+    assert.equal((await viteModule(config({ ...app, pwa: false, wasm: true }))).pwa, null);
   });
   it('signs in at a preview origin only from the build values of its mode', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sempods-generated-'));

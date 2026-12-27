@@ -230,7 +230,7 @@ function dataContract(appDir, app, address) {
   return shapes;
 }
 
-/** Resolve the very same identity for a build and its deployment check. */
+/** Resolve the same identity and site-wide permission for a build and its deployment check. */
 export function siteTarget(
   root,
   { previewOrigin, profile = previewOrigin === undefined ? 'production' : 'preview' } = {},
@@ -245,7 +245,9 @@ export function siteTarget(
     throw new Error(
       `apps.json has no site.${profile}; run pnpm run configure-site first.`,
     );
-  return { apps, site, catalog, profile, origin: previewOrigin ?? site[profile] };
+  // The shared header covers every app, including drafts.
+  const wasm = apps.some((app) => app.wasm === true);
+  return { apps, site, catalog, profile, origin: previewOrigin ?? site[profile], wasm };
 }
 
 /** What a published app says about itself, including its data contract. */
@@ -273,8 +275,8 @@ export function publishedDocuments(root, app, origin, catalog, assets) {
  * any warnings. `previewOrigin` builds the preview profile for that origin
  * instead of site.preview of apps.json, which need not be set.
  */
-export function buildSite(root, { build = appBuild, policyFor = sitePolicy, ...options } = {}) {
-  const { apps, site, catalog, profile, origin } = siteTarget(root, options);
+export function buildSite(root, { build = appBuild, ...options } = {}) {
+  const { apps, site, catalog, profile, origin, wasm } = siteTarget(root, options);
   const { previewOrigin } = options;
   const out = join(root, SITE_DIR);
   rmSync(out, { recursive: true, force: true });
@@ -300,6 +302,8 @@ export function buildSite(root, { build = appBuild, policyFor = sitePolicy, ...o
   }
   const descriptions = [];
 
+  // Every cached shell must pick up the first opt-in and the last withdrawal.
+  const policyFor = (scripts) => sitePolicy(scripts, { wasm });
   const entries = [];
   const scripts = [];
   const warnings = [];

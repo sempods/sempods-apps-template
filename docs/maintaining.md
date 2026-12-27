@@ -169,8 +169,12 @@ Install Playwright's WebKit alongside Chromium and run
 `SEMPODS_TEST_WEBKIT=1 pnpm run self-test` to repeat the script and origin
 checks in both engines. The fixed preview holds stylesheets and scripts
 until the browser requests the entry and its static dependency in parallel.
-It also verifies file workers, blocked Blob workers and disabled WebAssembly.
-The cache test changes a shared CSP directive with identical app code.
+It then delays CSS until the first theme sync and checks the final colour.
+It exercises entry timing, WebAssembly on the page and in a file worker
+with and without an opt-in, and blocked blob workers and JavaScript eval.
+The cache test loads an opted-in draft's local WebAssembly module offline
+and verifies that withdrawing its permission updates another app's cached
+policy with identical app code.
 Host injection and actual installed devices still need separate verification.
 
 The self-test also uses the installed tooling's Playwright to click a native
