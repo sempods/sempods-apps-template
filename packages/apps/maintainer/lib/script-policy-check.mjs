@@ -59,7 +59,7 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
         if (event.effectiveDirective.startsWith('script-src')) window.blocked.push(event.blockedURI);
       });
     });
-    await page.route('**/*', (route) => {
+    const serve = (route) => {
       const url = new URL(route.request().url());
       if (url.origin === 'https://pod.example.org')
         return route.fulfill({ body: 'ok', headers: { 'access-control-allow-origin': '*' } });
@@ -77,7 +77,8 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
       const extra = '<script>window.injected = true</script><script src="/unlisted.js"></script>';
       const body = readFileSync(file, 'utf8').replace('</head>', extra + '</head>');
       return route.fulfill({ headers, contentType: mime[type], body, status: path === '/404.html' ? 404 : 200 });
-    });
+    };
+    await page.route('**/*', serve);
 
     const visit = async (path) => {
       await page.goto(origin + path);
@@ -86,7 +87,7 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
         blocked: window.blocked, ran: !!(window.injected || window.unlisted),
         received: !!document.querySelector('script[src="/unlisted.js"]'),
       }));
-      assert.equal(result.received, true);
+      assert.equal(result.received, true, 'missing probe on ' + path);
       assert.equal(result.ran, false);
       assert.deepEqual(result.blocked.sort(), [origin + '/unlisted.js', 'inline'].sort(), path);
     };
@@ -137,15 +138,28 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
       await page.goto('https://alias.example.org/' + fixture + '/?from=alias#top');
       await page.waitForURL(origin + '/' + fixture + '/?from=alias#top');
       await page.locator('#root button').first().waitFor();
-      // Even at the expected URL, changed entry bytes fail integrity.
-      let replaced = false;
-      await page.route('**/' + fixture + '/assets/*.js', (route) => {
-        replaced = true;
+      // Start cold. A previous visit may have already preloaded the real
+      // module. Wait for the entry's own error, not just the page load.
+      const changed = await browser.newPage({ serviceWorkers: 'block' });
+      changed.setDefaultTimeout(7500);
+      await changed.addInitScript(() => {
+        document.addEventListener('error', ({ target }) => {
+          if (target instanceof HTMLScriptElement && target.type === 'module')
+            window.rejectedEntry = target.src;
+        }, true);
+      });
+      await changed.route('**/*', serve);
+      const replaced = new Set();
+      await changed.route('**/' + fixture + '/assets/*.js', (route) => {
+        replaced.add(route.request().url());
         return route.fulfill({ contentType: mime['.js'], body: 'window.changed = true' });
       });
-      await visit('/' + fixture + '/');
-      assert.equal(replaced, true);
-      assert.equal(await page.evaluate(() => !!window.changed), false);
+      await changed.goto(origin + '/' + fixture + '/');
+      await changed.waitForFunction(() => window.rejectedEntry || window.changed);
+      const rejected = await changed.evaluate(() => window.rejectedEntry);
+      assert.ok(replaced.has(rejected), 'the modified entry must fail integrity');
+      assert.equal(await changed.evaluate(() => !!window.changed), false);
+      await changed.close();
     }
     if (draft) {
       await visit('/apps/' + draft + '/');
