@@ -215,12 +215,17 @@ refusal: the SDK does not support sign-in inside a frame of another site.
 
 ### Netlify (tested)
 
+The new resource rewrite to the app directory (for example
+`/notes/items/:id /notes/ 200`) has only been tested locally with
+`netlify dev`. Before sharing record links, [check the deployment](#4-check-the-deployment).
+The first GET must return the app HTML with `200` and no `Location` header.
+In a fresh browser profile, check that the same record opens with its path
+and query intact after sign-in and reload.
+
 Netlify serves `/<id>/callback` from `callback.html` with `200` and the query
-intact, and `404.html` for unknown paths, and applies the generated
-`_redirects`; write no rules of your own. Write this
-`netlify.toml` in the repository root when the owner asks for Netlify (the
-starter ships none); without a preview address, leave out
-`[context.preview]`:
+intact and `404.html` for unknown paths. Keep the generated `_redirects`.
+When the owner chooses Netlify, add the following `netlify.toml` at the
+repository root. Omit `[context.preview]` without a fixed preview address.
 
 ```toml
 [build]
@@ -314,9 +319,12 @@ path here. It builds on push without a workflow or a Cloudflare token in
 GitHub. The new resource rules have been checked locally on Pages, Workers
 and Netlify. Verify them on the deployed site before sharing links.
 
-Choose [Direct Upload](#direct-upload-from-github-actions) up front
-if GitHub Actions should build the site. Switching a Direct Upload project
-to Git requires a new project. For Workers, see the
+For a new site built by GitHub Actions, choose
+[Direct Upload](#direct-upload-from-github-actions). Switching from Direct
+Upload to Git integration requires a new project. An existing
+[Git-connected project](https://developers.cloudflare.com/pages/get-started/git-integration/)
+stays linked to Git and can later accept uploads from GitHub Actions
+without changing the hostname or app identities. For Workers, see the
 [local static site check](#cloudflare-workers-and-other-hosts) below.
 
 #### Connect one GitHub repository
@@ -376,12 +384,18 @@ The build already writes the framing and cache headers.
      workerd: false
    ```
 
-2. The owner creates the Pages project once as a direct-upload project, in
-   the Cloudflare dashboard or with `pnpm exec wrangler login` and
-   `pnpm exec wrangler pages project create`, with `main` as its production
-   branch. Read the assigned hostname before running `configure-site`, as
-   above. Use `https://preview.<pages-host>` for a fixed preview. Keep the
-   project name for Wrangler.
+2. Use the Pages project name for `wrangler pages deploy` in the workflow.
+   The examples assume the production branch is `main`.
+   - **Existing Git-connected project** — Keep the project, hostname and
+     configured origins. Under [Settings → Build → Branch control](https://developers.cloudflare.com/pages/configuration/branch-build-controls/),
+     turn off automatic production deployments, set preview branches to
+     **None** and save. This avoids duplicate deployments when the workflow
+     starts.
+   - **New project** — Create a Direct Upload project in the Cloudflare
+     dashboard or with `pnpm exec wrangler login` and
+     `pnpm exec wrangler pages project create`. Choose `main` as the production
+     branch. Read the assigned hostname before running `configure-site`, as
+     above. Use `https://preview.<pages-host>` for a fixed preview.
 3. The owner creates an API token in the Cloudflare dashboard with the
    account permission Cloudflare Pages: Edit and nothing else, and stores it
    in the repository's GitHub Actions secrets as `CLOUDFLARE_API_TOKEN`,
