@@ -6,6 +6,7 @@ import {
   useSdkLocale,
 } from '@sempods/app-sdk/react';
 import { Dialog } from './Dialog.tsx';
+import type { DraftOf } from '@sempods/client-sdk/edit';
 import { note } from './note.ts';
 
 /**
@@ -66,34 +67,57 @@ export function NoteDialog({
           labels={{ name: texts.name, text: texts.text }}
         >
           {(draft, change) => (
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-              <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-                {texts.name}
-                <input
-                  className="app-field"
-                  value={draft.name}
-                  readOnly={readOnly}
-                  onChange={(event) =>
-                    change({ ...draft, name: event.target.value })
-                  }
-                  required
-                />
-              </label>
-              <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-                {texts.text}
-                <textarea
-                  className="app-field min-h-40"
-                  value={draft.text ?? ''}
-                  readOnly={readOnly}
-                  onChange={(event) =>
-                    change({ ...draft, text: event.target.value || null })
-                  }
-                />
-              </label>
-            </div>
+            <NoteFields
+              texts={texts}
+              draft={draft}
+              change={change}
+              readOnly={readOnly}
+            />
           )}
         </ResourceEditor>
       )}
     </Dialog>
+  );
+}
+
+type Draft = DraftOf<typeof note>;
+
+export function NoteFields({
+  texts,
+  draft,
+  change,
+  readOnly = false,
+}: {
+  readonly texts: { name: string; text: string };
+  readonly draft: Draft;
+  readonly change: (draft: Draft) => void;
+  readonly readOnly?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+        {texts.name}
+        <input
+          className="app-field"
+          value={draft.name}
+          readOnly={readOnly}
+          onChange={(event) =>
+            change({ ...draft, name: event.target.value })
+          }
+          required
+        />
+      </label>
+      <label className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+        {texts.text}
+        <textarea
+          className="app-field min-h-40"
+          value={draft.text ?? ''}
+          readOnly={readOnly}
+          onChange={(event) =>
+            change({ ...draft, text: event.target.value || null })
+          }
+        />
+      </label>
+    </div>
   );
 }

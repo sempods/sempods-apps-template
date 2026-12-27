@@ -11,6 +11,8 @@ export default defineConfig({
   base,
   server,
   preview: server,
+  // Keep the development-only module next to its WASM file.
+  optimizeDeps: { exclude: ['oxigraph'] },
   // React, the SDK and the UI kit come to about 570 kB minified (180 kB
   // gzip) in one chunk; Vite warns only well above that.
   // Keep native light-dark(): compiling it to media queries would ignore

@@ -4,6 +4,22 @@ Each release lists what changed and **upgrade notes** for the assistant that
 applies it. The notes cover what an update cannot decide alone: owner files,
 configuration choices and the SDK migration.
 
+## 0.14.0
+
+### Changes
+
+- New apps offer a [local demo](instructions/visual-check.md) with the
+  app's own contract examples. Try the editor, reset the examples or test
+  a failed read without a Pod, a host or a GitHub account (#281).
+
+### Upgrade notes
+
+- Existing apps and their previews stay as they are. For a new app run
+  `pnpm run dev <id> --demo` and use the printed link. The flag only adds
+  `?demo` to the address. Check the app's entry before using it with an
+  older app. To adopt the demo, adapt the skeleton's development entry,
+  `src/demo/`, Oxigraph dev dependency and Vite exclusion together.
+
 ## 0.13.0
 
 ### Changes

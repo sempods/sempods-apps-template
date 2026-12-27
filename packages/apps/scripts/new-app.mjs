@@ -259,8 +259,8 @@ function main() {
       process.exit(1);
     }
   }
-  console.log(`Start it: pnpm run dev ${app.id}`);
-  console.log(`Then open http://127.0.0.1:${app.devPort}${app.path}`);
+  console.log(`Try the examples: pnpm run dev ${app.id} --demo`);
+  console.log(`Then open http://127.0.0.1:${app.devPort}${app.path}?demo`);
 }
 
 if (

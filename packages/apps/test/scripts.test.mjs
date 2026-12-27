@@ -34,7 +34,7 @@ import {
   ownerIconProblem,
 } from '../scripts/lib/icon.mjs';
 import { drawIcon } from '../scripts/icon.mjs';
-import { appListing } from '../scripts/dev.mjs';
+import { appListing, devAddress } from '../scripts/dev.mjs';
 import { MISSING_BROWSER } from '../scripts/check-theme.mjs';
 import {
   iconColours,
@@ -849,7 +849,7 @@ describe('new-app', () => {
     visit(join(dir, 'src'));
     assert.deepEqual(
       [...new Set(kitImports)].sort(),
-      ['AddressModel', 'I18nProvider', 'Nav', 'replaceUrl', 'useNav'].sort(),
+      ['AddressModel', 'I18nProvider', 'Nav', 'NavLinkProps', 'replaceUrl', 'useNav'].sort(),
     );
     assert.deepEqual(staticProblems(root), []);
     // The kit's frame stays the default.
@@ -1334,6 +1334,7 @@ describe('check', () => {
       edit('old', (deps) => delete deps['@sempods/app-ui']);
       const src = join(root, 'apps', 'old', 'src');
       rmSync(join(src, 'examples'), { recursive: true });
+      rmSync(join(src, 'demo'), { recursive: true });
       for (const file of readdirSync(src))
         if (file.endsWith('.tsx') || file === 'places.ts') rmSync(join(src, file));
       writeFileSync(join(src, 'main.tsx'), "document.body.textContent = 'Old app';\n");
@@ -2056,6 +2057,9 @@ describe('dev', () => {
     createApp(root, { id: 'konsum', title: 'Einkauf', language: 'de' });
     createApp(root, { id: 'notes', title: 'Notes', language: 'en' });
     const { apps } = readApps(root);
+    const app = describedApp(root, apps[0]);
+    assert.equal(devAddress(app, true), `http://127.0.0.1:${app.devPort}/konsum/?demo`);
+    assert.equal(devAddress(app), `http://127.0.0.1:${app.devPort}/konsum/`);
     assert.equal(
       appListing(root),
       [

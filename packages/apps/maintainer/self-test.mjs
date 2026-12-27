@@ -44,6 +44,7 @@ import { checkLinks } from './lib/links.mjs';
 import { articleReaderCheck } from './lib/article-reader-check.mjs';
 import { settingsCheck } from './lib/settings-check.mjs';
 import { sharedContextsCheck } from './lib/shared-contexts-check.mjs';
+import { checkDemoOutput, demoCheck, withNodeEnv } from './lib/demo-check.mjs';
 
 // A source-pair check before the SDK is released. Overrides stay in the
 // temporary owner repository (also copied by its standalone check).
@@ -1500,6 +1501,7 @@ function publish(repo) {
   );
   pnpmRun(repo, 'build-site');
   const site = join(repo, 'site-dist');
+  checkDemoOutput(dir, join(site, FIXTURE));
   for (const file of [
     'index.html',
     '404.html',
@@ -2004,6 +2006,10 @@ try {
     join(app, 'src', 'strict-env.d.ts'),
     'interface ViteTypeOptions {\n  strictImportMetaEnv: unknown;\n}\n',
   );
+  const { chromium } = createRequire(
+    realpathSync(join(repo, 'node_modules/@sempods/apps/package.json')),
+  )('playwright');
+  await demoCheck({ app, chromium });
   const appSource = join(app, 'src/App.tsx');
   const overviewSource = readFileSync(appSource, 'utf8');
   writeFileSync(
@@ -2046,10 +2052,12 @@ try {
   await overviewCheck(repo);
   await appThemeCheck(repo);
   await examplesCheck(repo);
-  const { chromium } = createRequire(
-    realpathSync(join(repo, 'node_modules/@sempods/apps/package.json')),
-  )('playwright');
   await settingsCheck({ app, site: join(repo, 'site-dist'), fixture: FIXTURE, chromium });
+  // Even a build with development flags must not ship the local demo.
+  await withNodeEnv('development', () =>
+    pnpmRun(repo, 'build-site', '--preview-origin', 'https://pr-7.apps.example.org'),
+  );
+  checkDemoOutput(app, join(repo, 'site-dist', FIXTURE));
   await articleReaderCheck({ repo, fixture: FIXTURE, pnpmRun, chromium });
   previewOriginCheck(repo);
   // Without an ID, dev lists the apps instead of starting one.

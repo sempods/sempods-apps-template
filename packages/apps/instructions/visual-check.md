@@ -6,18 +6,38 @@ says when.
 
 ## Give the owner a preview they can use
 
-Start with the app's existing synthetic preview. When sign-in would hide
-the first interaction, make a local development-only preview using the
-real components, copy and routes. Label the sample data clearly. Provide a
-direct link and describe what resets on reload. Isolate it from live Pod
-requests, credentials and production builds. Keep the normal entry and its
-access checks intact. Test both entry points.
+Use an existing app's own synthetic preview. For a new app run
+`pnpm run dev <id> --demo` and open the printed address ending in `?demo`.
+The flag only selects the link. An older app needs its own development
+entry for that link to be safe. Check the entry before trying it.
+
+Adapt `src/demo/Notes.tsx` with the screen. In the starter, open “Buy stamps”,
+change the title and save. The list shows the new title. **Reset** or a
+reload restores the examples. The demo shares the row, fields, address model,
+language and mapping with the real app. Edits live only on this page.
+For a [reader](assistant-maintained.md#build-the-reader), reuse its query
+and display. Give the owner just the working link and one action from
+their domain, the expected result and the reset behavior.
+
+`src/demo/pod.ts` loads the public synthetic `data/examples.ttl` into one
+named graph in Oxigraph. Try `?demo=sparse` (a note without text),
+`?demo=many` (longer rows), `?demo=slow` (two seconds) and `?demo=fail`
+(first read fails, then retry). Adapt the sparse and volume cases with the
+domain. Keep generated variations and private test fixtures under
+`src/demo/`, outside `public/` and the published contract.
+
+Reopen a detail link and try a fresh tab. Keep the development-only import
+in `src/main.tsx` separate from the live runtime even on failure. Check
+that the demo never requests a Pod or restores a session. Check the ordinary
+address without `?demo` for the expected SDK access. In production and
+hosted previews the ordinary entry applies even with `?demo`. Keep the
+demo, its WASM and fixtures out of those builds and their service workers.
 
 - Use the contract examples and realistic variations. For Pod-wide reads,
   see “Demo modes and tests without a Pod” in the installed SDK's
   `local-testing.md`. `createMemoryPod` from `@sempods/app-sdk/testing`
   can exercise actual read queries against synthetic answers. It does
-  not emulate context writes or sign-in. For editing, exercise the same
+  not emulate context access, writes, Find or sign-in. For editing, exercise the same
   form with local state or simulated replies and label the limits.
 - Match expected volume. If unknown, exercise both one sparse record and
   a demanding case such as 30 long subjects or a directory of 2,000 people.
