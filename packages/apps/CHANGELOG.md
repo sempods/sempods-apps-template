@@ -8,6 +8,12 @@ configuration choices and the SDK migration.
 
 ### Changes
 
+- Shared record links use the app directory as the rewrite target (#278).
+  Cloudflare could redirect an explicit `index.html` target to the app's
+  start page and lose the record identifier. Netlify uses the same rule.
+- The [publishing guide](instructions/publish.md#cloudflare-pages) covers
+  Cloudflare Pages from one GitHub repository, optional branch previews,
+  Direct Upload and a local check for Workers Static Assets.
 - New apps offer a [local demo](instructions/visual-check.md) with the
   app's own contract examples. Try the editor, reset the examples or test
   a failed read without a Pod, a host or a GitHub account (#281).
@@ -21,6 +27,12 @@ configuration choices and the SDK migration.
   in an older app, adapt the skeleton's development entry, `src/demo/`,
   shared note components, Oxigraph dev dependency and Vite configuration
   together before trying the link.
+
+Run the normal tooling update and finish `migrate`. Apps with resource
+patterns need a new site build and deployment for the change to take effect.
+Check for hand-written rewrites that overlap the generated rules, then
+verify a shared record link in a fresh browser and after reload. Keep the
+existing origins, identities and provider settings. No SDK change is needed.
 
 ## 0.13.0
 

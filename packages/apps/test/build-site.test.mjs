@@ -179,8 +179,8 @@ describe('build-site', () => {
     assert.equal(read('konsum/callback.html'), read('konsum/index.html'));
     // A fresh app needs a rewrite only for its overview's item links.
     assert.deepEqual(rewrites, [
-      '/konsum/items/:id /konsum/index.html 200',
-      '/notes/items/:id /notes/index.html 200',
+      '/konsum/items/:id /konsum/ 200',
+      '/notes/items/:id /notes/ 200',
     ]);
     assert.match(read('404.html'), /<h1><span data-l="en" lang="en">Page not found<\/span>/);
     // No site may frame a page, the descriptions may be read from any
@@ -620,7 +620,7 @@ describe('build-site', () => {
     );
   });
 
-  it('rewrites exactly the resource addresses to the app page', () => {
+  it("rewrites only declared resource patterns to each app's canonical directory", () => {
     const file = join(root, 'apps.json');
     const manifest = JSON.parse(readFileSync(file, 'utf8'));
     manifest.apps[0].routes = ['tasks/add'];
@@ -631,9 +631,9 @@ describe('build-site', () => {
     configureSite(root, { production: 'https://apps.example.org' });
     const { rewrites } = buildSite(root, { build });
     const lines = [
-      '/konsum/tasks/:id /konsum/index.html 200',
-      '/konsum/tasks/:id/postpone /konsum/index.html 200',
-      '/notes/pages/:page /notes/index.html 200',
+      '/konsum/tasks/:id /konsum/ 200',
+      '/konsum/tasks/:id/postpone /konsum/ 200',
+      '/notes/pages/:page /notes/ 200',
     ];
     assert.deepEqual(rewrites, lines);
     assert.deepEqual(
@@ -642,8 +642,11 @@ describe('build-site', () => {
         .filter((line) => line && !line.startsWith('#')),
       lines,
     );
-    // The literal route keeps its file, which the host serves first.
+    // The literal route keeps its file even when a pattern also matches it.
     assert.equal(read('konsum/tasks/add.html'), read('konsum/index.html'));
+    assert.equal(read('konsum/callback.html'), read('konsum/index.html'));
+    assert.equal(JSON.parse(read('konsum/did.json')).id, 'did:web:apps.example.org:konsum');
+    assert.match(read('404.html'), /Page not found/);
   });
 
   it('shows every app on the overview as its description has it', () => {
