@@ -1,0 +1,168 @@
+// Browser checks of the packed builder's output. No live host or Pod.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join } from 'node:path';
+import { scriptPolicyFromHeaders } from '../../scripts/lib/script-policy.mjs';
+
+const CSP = 'content-security-policy';
+export function policyHeaders(site) {
+  const policy = scriptPolicyFromHeaders(readFileSync(join(site, '_headers'), 'utf8'));
+  assert.ok(policy?.includes('script-src'));
+  return { [CSP]: policy, 'x-frame-options': 'DENY' };
+}
+
+const mime = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+  '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png',
+};
+
+export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }) {
+  const browser = await engine.launch();
+  try {
+    const headers = policyHeaders(site);
+    const page = await browser.newPage({ locale: 'de-DE', serviceWorkers: 'block' });
+    page.setDefaultTimeout(7500);
+    await page.addInitScript(() => {
+      window.blocked = [];
+      document.addEventListener('securitypolicyviolation', (event) => {
+        if (event.effectiveDirective.startsWith('script-src')) window.blocked.push(event.blockedURI);
+      });
+    });
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === 'https://pod.example.org')
+        return route.fulfill({ body: 'ok', headers: { 'access-control-allow-origin': '*' } });
+      if (![origin, 'https://alias.example.org'].includes(url.origin)) return route.abort();
+      const path = url.pathname;
+      if (path === '/unlisted.js')
+        return route.fulfill({ contentType: mime['.js'], body: 'window.unlisted = true' });
+      const file = join(site, path.endsWith('/') ? path + 'index.html' :
+        /\/(callback|open)$/.test(path) ? path + '.html' : path);
+      if (!existsSync(file)) return route.fulfill({ status: 404 });
+      const type = extname(file);
+      if (type !== '.html') return route.fulfill({ path: file, headers });
+      // Simulate post-processing by a host. Prove the scripts arrived and
+      // both were blocked, even beside the approved scripts.
+      const extra = '<script>window.injected = true</script><script src="/unlisted.js"></script>';
+      const body = readFileSync(file, 'utf8').replace('</head>', extra + '</head>');
+      return route.fulfill({ headers, contentType: mime[type], body, status: path === '/404.html' ? 404 : 200 });
+    });
+
+    const visit = async (path) => {
+      await page.goto(origin + path);
+      await page.waitForFunction(() => window.blocked.length >= 2);
+      const result = await page.evaluate(() => ({
+        blocked: window.blocked, ran: !!(window.injected || window.unlisted),
+        received: !!document.querySelector('script[src="/unlisted.js"]'),
+      }));
+      assert.equal(result.received, true);
+      assert.equal(result.ran, false);
+      assert.deepEqual(result.blocked.sort(), [origin + '/unlisted.js', 'inline'].sort(), path);
+    };
+    await visit('/');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'de');
+    await page.getByRole('button', { name: 'English', exact: true }).click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    await visit('/404.html');
+    await page.getByRole('button', { name: 'Deutsch', exact: true }).click();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'de');
+    if (fixture) {
+      await page.goto(origin + '/#' + fixture);
+      await page.waitForURL(origin + '/apps/' + fixture + '/');
+      await page.locator('button.share').waitFor();
+      await visit('/' + fixture + '/');
+      await page.locator('#root button').first().waitFor();
+      // The starter imports the app only after checking the callback origin.
+      assert.equal(await page.evaluate(async () =>
+        (await fetch('https://pod.example.org/data')).text()), 'ok');
+      const callback = '/' + fixture + '/callback?code=dummy&state=dummy';
+      await visit(callback);
+      await page.locator('#splash').waitFor({ state: 'detached' });
+      await page.goto('https://alias.example.org/' + fixture + '/?from=alias#top');
+      await page.waitForURL(origin + '/' + fixture + '/?from=alias#top');
+      await page.locator('#root button').first().waitFor();
+      // Even at the expected URL, changed entry bytes fail integrity.
+      let replaced = false;
+      await page.route('**/' + fixture + '/assets/*.js', (route) => {
+        replaced = true;
+        return route.fulfill({ contentType: mime['.js'], body: 'window.changed = true' });
+      });
+      await visit('/' + fixture + '/');
+      assert.equal(replaced, true);
+      assert.equal(await page.evaluate(() => !!window.changed), false);
+    }
+    if (draft) {
+      await visit('/apps/' + draft + '/');
+      await page.locator('button.share').waitFor();
+      await visit('/' + draft + '/open');
+      await page.locator('#root button').first().waitFor();
+      assert.equal(await page.evaluate(() => window.startup), true);
+    }
+    console.log('✓', engine.name(), browser.version(), origin, fixture ?? 'empty', 'allows the site and blocks both injected scripts');
+  } finally {
+    await browser.close();
+  }
+}
+
+// A real service worker needs a secure context. Keep an out-of-scope
+// observer open on loopback and read the shell through a controlled client.
+export async function cachedPolicyCheck({ chromium, site, fixture, rebuild }) {
+  const root = '/' + fixture + '/';
+  const file = (name) => readFileSync(join(site, root, name), 'utf8');
+  const html = file('index.html');
+  const first = policyHeaders(site)[CSP];
+  const browser = await chromium.launch();
+  const server = createServer((request, response) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    const headers = { ...policyHeaders(site), 'cache-control': 'no-cache' };
+    if (pathname.endsWith('/observe.html')) {
+      response.writeHead(200, { ...headers, 'content-type': 'text/html' });
+      return response.end('<!doctype html><title>Observer</title>');
+    }
+    const path = join(site, pathname);
+    if (!pathname.startsWith(root) || !existsSync(path)) return response.writeHead(404).end();
+    response.writeHead(200, { ...headers, 'content-type': mime[extname(path)] ?? 'application/octet-stream' });
+    response.end(readFileSync(path));
+  });
+  try {
+    await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const context = await browser.newContext();
+    context.setDefaultTimeout(10000);
+    const observer = await context.newPage();
+    await observer.goto(origin + '/observe.html');
+    await observer.evaluate(async (url) => {
+      window.registration = await navigator.serviceWorker.register(url);
+    }, root + 'sw.js');
+    await observer.waitForFunction(() => window.registration.active?.state === 'activated');
+    const open = async () => {
+      const page = await context.newPage();
+      await page.goto(origin + root + 'observe.html');
+      return page;
+    };
+    const cached = async (page) => {
+      const response = page.waitForResponse(origin + root + 'index.html');
+      const text = await page.evaluate(async () => (await fetch('index.html')).text());
+      assert.equal(text, html);
+      assert.ok((await response).fromServiceWorker());
+      return (await response).headers()[CSP];
+    };
+    const old = await open();
+    assert.equal(await cached(old), first);
+    rebuild();
+    const next = policyHeaders(site)[CSP];
+    assert.notEqual(next, first);
+    assert.equal(file('index.html'), html);
+    await observer.evaluate(async () => { await window.registration.update(); });
+    await observer.waitForFunction(() => window.registration.waiting?.state === 'installed');
+    assert.equal(await cached(old), first);
+    await old.close();
+    await observer.waitForFunction(() => !window.registration.waiting && window.registration.active?.state === 'activated');
+    assert.equal(await cached(await open()), next);
+    console.log('✓ an unchanged app gets the new cached HTML policy after close and reopen');
+  } finally {
+    server.close();
+    await browser.close();
+  }
+}

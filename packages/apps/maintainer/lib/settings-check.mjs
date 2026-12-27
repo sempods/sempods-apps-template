@@ -28,7 +28,7 @@ const MIME = {
 /** The <script> that an example's first lines add to index.html. */
 export function startupScript(example) {
   const source = readFileSync(example, 'utf8');
-  const lines = source.match(/^\/\/ +<script>$[\s\S]*?^\/\/ +<\/script>$/m);
+  const lines = source.match(/^\/\/ +<script data-sempods-startup>$[\s\S]*?^\/\/ +<\/script>$/m);
   if (!lines) throw new Error(`${basename(example)} has no startup script`);
   return lines[0].replace(/^\/\/ {4}/gm, '');
 }

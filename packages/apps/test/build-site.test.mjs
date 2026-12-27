@@ -13,6 +13,7 @@ import {
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { frameHeaders } from '../instructions/examples/frame-headers.mjs';
 import { buildSite } from '../scripts/build-site.mjs';
 import { configureSite } from '../scripts/configure-site.mjs';
 import {
@@ -23,6 +24,9 @@ import {
   headersProblem,
   manifestAddresses,
 } from '../scripts/lib/published.mjs';
+import {
+  MODULES, SHELL_REVISION, sameScripts, scriptPolicyFromHeaders, sitePolicy,
+} from '../scripts/lib/script-policy.mjs';
 import { createApp } from '../scripts/new-app.mjs';
 import { regenerate } from '../scripts/regenerate.mjs';
 import { tempRepository } from './fixture.mjs';
@@ -33,15 +37,32 @@ describe('build-site', () => {
   let builds;
   const read = (path) => readFileSync(join(root, 'site-dist', path), 'utf8');
   const exists = (path) => existsSync(join(root, 'site-dist', path));
+  const hash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
+  const allowed = (headers, pages) => {
+    const policy = scriptPolicyFromHeaders(headers);
+    const hashes = new Set(pages.flatMap((page) =>
+      [...page.matchAll(/<script(?! type="application\/ld\+json")[^>]*>([\s\S]*?)<\/script>/g)]
+        .map(([, code]) => hash(code)),
+    ));
+    assert.equal(policy, [
+      "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'", "worker-src 'self'",
+      "script-src 'strict-dynamic' " + [...hashes].sort().join(' '),
+    ].join('; '));
+  };
   // Stands in for the app's `vite build`: what the PWA build would write.
   const build = (appDir, mode, outDir) => {
     builds.push([appDir.split(/[\\/]/).pop(), mode, outDir]);
     mkdirSync(outDir, { recursive: true });
     // Vite copies public/ into the output.
     cpSync(join(appDir, 'public'), outDir, { recursive: true });
+    const id = builds.at(-1)[0];
+    writeFileSync(join(outDir, MODULES), JSON.stringify({
+      'index.html': { file: 'entry.js', isEntry: true },
+    }));
+    writeFileSync(join(outDir, 'entry.js'), 'export default ' + JSON.stringify(id));
     writeFileSync(
       join(outDir, 'index.html'),
-      `<!doctype html><html><head><title>x</title></head><p>${mode}</p></html>`,
+      `<!doctype html><html><head><title>x</title><script type="module" src="/${id}/entry.js"></script></head><p>${mode}</p></html>`,
     );
     // The PWA plugin writes the manifest from the generated configuration:
     // sempodsPwa takes the app's path as identity, start and scope.
@@ -49,11 +70,13 @@ describe('build-site', () => {
     const scope = /= sempodsPwa\(/.test(vite)
       ? vite.match(/^export const base = (".*");$/m)?.[1]
       : undefined;
-    if (scope)
+    if (scope) {
+      writeFileSync(join(outDir, 'sw.js'), `shell("${SHELL_REVISION}")`);
       writeFileSync(
         join(outDir, 'manifest.webmanifest'),
         JSON.stringify({ id: JSON.parse(scope), start_url: JSON.parse(scope), scope: JSON.parse(scope) }),
       );
+    }
     return true;
   };
   beforeEach(() => {
@@ -108,14 +131,95 @@ describe('build-site', () => {
       assert.equal(catalog['@id'], 'https://apps.example.org/');
       assert.equal(catalog.numberOfItems, 0);
       assert.deepEqual(catalog.itemListElement, []);
+      allowed(file('_headers'), [index, file('404.html')]);
       assert.equal(
         file('_headers').replace(/^#.*\n/gm, ''),
-        "/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n/apps.jsonld\n  Access-Control-Allow-Origin: *\n/\n  Link: </apps.jsonld>; rel=\"alternate\"; type=\"application/ld+json\"\n",
+        `/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: ${scriptPolicyFromHeaders(file('_headers'))}\n/apps.jsonld\n  Access-Control-Allow-Origin: *\n/\n  Link: </apps.jsonld>; rel="alternate"; type="application/ld+json"\n`,
       );
       assert.equal(existsSync(join(empty, 'site-dist', '_redirects')), false);
     } finally {
       rmSync(empty, { recursive: true, force: true });
     }
+  });
+
+  it('allows exactly the known catalog scripts and generated app loaders on each origin', () => {
+    configureSite(root, { production: 'https://apps.example.org', preview: 'https://preview.example.org' });
+    for (const options of [{}, { profile: 'preview' }, { previewOrigin: 'https://pr-8.apps.pages.dev' }]) {
+      buildSite(root, { build, ...options });
+      allowed(read('_headers'), [
+        'index.html', '404.html', 'apps/konsum/index.html', 'apps/notes/index.html',
+        'konsum/index.html', 'notes/index.html',
+      ].map(read));
+      for (const app of ['notes', 'konsum']) {
+        assert.ok(!exists(app + '/' + MODULES));
+        const page = read(app + '/index.html');
+        assert.ok(page.includes(hash(read(app + '/entry.js'))));
+        assert.equal(page, read(app + '/callback.html'));
+        assert.ok(sameScripts(page, '<!-- <script>example()</script> -->' + page));
+        assert.ok(!sameScripts(page, page + '<script src="/other.js"></script>'));
+        assert.ok(!sameScripts(page, page.replace('entry.src', 'other.src')));
+      }
+    }
+  });
+
+  it('checks startup code against the source and rejects extra scripts or a missing worker revision', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const add = (extra) => (...args) => {
+      build(...args);
+      const file = join(args[2], 'index.html');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('</head>', extra + '</head>'));
+      return true;
+    };
+    const startup = '<script data-sempods-startup>\nwindow.theme = true\n</script>';
+    for (const script of [
+      '<script>window.theme = true</script>', startup,
+      '<script type=module src=/konsum/other.js></script>',
+      '<script data-sempods-startup src=/other.js></script>',
+    ])
+      assert.throws(() => buildSite(root, { build: add(script) }), /unexpected script/);
+    for (const id of ['konsum', 'notes']) {
+      const file = join(root, 'apps', id, 'index.html');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('</head>', startup + '</head>'));
+    }
+    buildSite(root, { build: add(startup.replaceAll('\n', '\r\n')) });
+    const digest = hash('\nwindow.theme = true\n');
+    assert.equal(scriptPolicyFromHeaders(read('_headers')).split(digest).length, 2);
+    assert.throws(() => buildSite(root, { build: add(startup.replace('true', 'false')) }), /unexpected script/);
+    assert.throws(() => buildSite(root, { build: add(startup + startup) }), /unexpected script/);
+    assert.throws(() => buildSite(root, { build }), /startup script is missing/);
+    assert.throws(() => buildSite(root, { build: (...args) => {
+      add(startup)(...args);
+      writeFileSync(join(args[2], 'sw.js'), '/* custom */');
+      return true;
+    } }), /Restore VitePWA/);
+  });
+
+  it('keeps new script hashes when an existing Pages rule changes framing', () => {
+    const own = (path) => [
+      path, '  ! X-Frame-Options', '  ! Content-Security-Policy',
+      '  Content-Security-Policy: frame-ancestors https://intranet.example.org',
+    ].join('\n');
+    const overrides = own('/notes') + '\n' + own('/notes/*');
+    for (const code of ['first()', 'next()']) {
+      const policy = sitePolicy([code]);
+      const generated = headersFile([], { policy });
+      const result = frameHeaders(generated, overrides);
+      assert.equal(scriptPolicyFromHeaders(result), policy);
+      const custom = policy.replace("frame-ancestors 'none'", 'frame-ancestors https://intranet.example.org');
+      assert.equal(result.split('Content-Security-Policy: ' + custom).length, 3);
+      assert.throws(() => frameHeaders(generated, overrides.replace('frame-ancestors', 'script-src')), /Review/);
+      assert.throws(() => frameHeaders(generated, own('/notes') + 'x'.repeat(2000)), /2000/);
+      assert.throws(() => frameHeaders(generated, (own('/notes') + '\n').repeat(100)), /100/);
+    }
+    assert.throws(() => frameHeaders('', overrides), /Missing generated/);
+  });
+
+  it('counts indentation and the header name against the Pages line limit', () => {
+    const room = 2000 - '  Content-Security-Policy: '.length;
+    assert.doesNotThrow(() => headersFile([], { policy: 'x'.repeat(room) }));
+    assert.throws(() => headersFile([], { policy: 'x'.repeat(room + 1) }), /2000.*split/);
+    const policy = sitePolicy(Array.from({ length: 40 }, (_, i) => String(i)));
+    assert.throws(() => headersFile([], { policy }), /Content-Security-Policy.*2000/);
   });
 
   it('provides the catalog mark for the header and tab, with an owner override', () => {
@@ -192,7 +296,7 @@ describe('build-site', () => {
       [
         '/*',
         '  X-Frame-Options: DENY',
-        "  Content-Security-Policy: frame-ancestors 'none'",
+        '  Content-Security-Policy: ' + scriptPolicyFromHeaders(read('_headers')),
         '/apps.jsonld',
         '  Access-Control-Allow-Origin: *',
         '/',
@@ -480,6 +584,7 @@ describe('build-site', () => {
       '/konsum/client.json',
       '/konsum/did.json',
       '/konsum/manifest.webmanifest',
+      '/konsum/sw.js',
       '/konsum/icon-maskable-512.png',
     ])
       assert.ok(paths.includes(path), path);
@@ -910,17 +1015,20 @@ describe('build-site', () => {
       start: read('konsum/index.html'),
       callback: read('konsum/callback.html'),
       manifest: read('konsum/manifest.webmanifest'),
-      // Every published file but the description keeps its digest.
-      files: json('konsum/build.json').files.filter(({ path }) => !path.endsWith('/app.jsonld')),
-      headers: read('_headers'),
+      // The listed IDs change the old-link script and thus the shell revision.
+      files: json('konsum/build.json').files.filter(({ path }) => !/\/(app\.jsonld|sw\.js)$/.test(path)),
     });
     buildSite(root, { build });
     const published = snapshot();
+    const worker = read('konsum/sw.js');
+    const policy = scriptPolicyFromHeaders(read('_headers'));
     const publishedDescription = json('konsum/app.jsonld');
     for (const state of ['draft', 'draft-listed', 'published', undefined]) {
       listing({ konsum: state });
       buildSite(root, { build });
       assert.deepEqual(snapshot(), published, state);
+      assert.equal(read('konsum/sw.js') !== worker, state === 'draft');
+      assert.equal(scriptPolicyFromHeaders(read('_headers')) !== policy, state === 'draft');
       const draft = state?.startsWith('draft') ?? false;
       const { creativeWorkStatus, ...description } = json('konsum/app.jsonld');
       assert.deepEqual(description, publishedDescription, state);
@@ -1278,7 +1386,7 @@ describe('build-site', () => {
       );
       assert.ok(
         headers.includes(
-          "/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Robots-Tag: noindex\n",
+          `/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: ${scriptPolicyFromHeaders(headers)}\n  X-Robots-Tag: noindex\n`,
         ),
       );
     });

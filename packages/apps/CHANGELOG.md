@@ -8,6 +8,9 @@ configuration choices and the SDK migration.
 
 ### Changes
 
+- Site builds generate an enforced script policy for the catalog and apps,
+  including previews. Installed apps refresh the cached page when the
+  generated policy changes (#279).
 - Shared record links use the app directory as the rewrite target (#278).
   Cloudflare could redirect an explicit `index.html` target to the app's
   start page and lose the record identifier. Netlify uses the same rule.
@@ -20,6 +23,14 @@ configuration choices and the SDK migration.
 
 ### Upgrade notes
 
+- Rebuild and publish the whole site together. Follow the
+  [script policy and custom headers](instructions/publish.md#script-policy-and-custom-headers)
+  guide before deploying. Remove stale CSP overrides, including framing-only
+  rules. Import extra scripts from the app entry or mark reviewed inline
+  startup code in `index.html` with `data-sempods-startup` (including earlier
+  settings examples). Preserve the generated PWA manifest transforms.
+  Check delivered markup, browser execution and an installed app after
+  closing and reopening all windows.
 - Existing apps keep their own preview. For a new app run
   `pnpm run dev <id> --demo` and first open the printed link (for example
   `/notes?demo`). It bypasses a previous local preview's service worker.

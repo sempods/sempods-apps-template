@@ -224,9 +224,10 @@ curl -s -o /dev/null -w '%{http_code}\n' 'https://<host>/<id>/stories/no-such-st
 - `og:image`, requested with `curl -s -o /dev/null -D -`, answers `200` with
   an image type.
 - The JSON-LD, if any, parses as JSON and describes the resource.
-- The headers show `200`, `cache-control: no-store`,
-  `x-frame-options: DENY` and `content-security-policy: frame-ancestors 'none'`;
-  on the preview address also `x-robots-tag: noindex`.
+- Check the function's final response for `200`, `cache-control: no-store`,
+  `x-frame-options: DENY` and the complete generated `content-security-policy`
+  from this build's `_headers`. The executable scripts must be unchanged.
+  On the preview address also check `x-robots-tag: noindex`.
 - The address with a trailing slash shows the same head and canonical
   address. A literal route under the same prefix, if the app has one,
   answers as before, without the resource's tags.

@@ -14,6 +14,7 @@ import { isDraft, LANGUAGES, siteIdentity } from './apps.mjs';
 import { APPS_NS, CONTRACT_RESOURCES } from './data-contract.mjs';
 import { appDir } from './describe.mjs';
 import { formatJson, ifPresent } from './json.mjs';
+import { sitePolicy } from './script-policy.mjs';
 import { DETAILS_FILE, uiLanguages } from './texts.mjs';
 
 export const APP_DESCRIPTION = 'app.jsonld';
@@ -380,6 +381,8 @@ export function buildList(appOut, app) {
 
 /**
  * The _headers file Netlify and Cloudflare Pages read:
+ * - the same build-specific script policy for the whole site, including
+ *   the fallback, callbacks and pages on a secondary host;
  * - no other site may frame a page: embedding is not supported, and refusing
  *   it keeps the sign-in safe from clickjacking;
  * - the descriptions may be read from any origin, for example by the store's
@@ -401,7 +404,13 @@ export function buildList(appOut, app) {
  * to index it, in the rule all paths share.
  * An owner may append rules of their own to the written file.
  */
-export function headersFile(apps, { noindex = false } = {}) {
+export function headersFile(apps, { noindex = false, policy = sitePolicy([]) } = {}) {
+  const csp = `Content-Security-Policy: ${policy}`;
+  // Cloudflare Pages limits each _headers line, including the indentation.
+  if (`  ${csp}`.length > 2000)
+    throw new Error(
+      'The Content-Security-Policy line in _headers exceeds 2000 characters. Cloudflare Pages may drop it. Move startup scripts into app modules or split the apps across sites before publishing.',
+    );
   const rule = (path, ...headers) =>
     [path, ...headers.map((header) => `  ${header}`)].join('\n');
   const open = (path, ...headers) =>
@@ -414,7 +423,7 @@ export function headersFile(apps, { noindex = false } = {}) {
     rule(
       '/*',
       'X-Frame-Options: DENY',
-      "Content-Security-Policy: frame-ancestors 'none'",
+      csp,
       ...(noindex ? ['X-Robots-Tag: noindex'] : []),
     ),
     open(`/${SITE_CATALOG}`),

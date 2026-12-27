@@ -822,8 +822,7 @@ export function renderAppPage(entry, entries, catalog) {
  * Before the overview shows: an old link to an app's detail view, /#<id>,
  * goes on to the app's page. Without script it stays at the app's row.
  */
-const forward = (entries) => `
-    <script>(() => {
+const forward = (entries) => `(() => {
       const ids = ${JSON.stringify(entries.map((entry) => entry.id))};
       const go = () => {
         const id = decodeURIComponent(location.hash.slice(1));
@@ -831,7 +830,19 @@ const forward = (entries) => `
       };
       go();
       addEventListener('hashchange', go);
-    })();</script>`;
+    })();`;
+
+/** Exact inputs for the hashes, including languages offered only on a draft. */
+export function catalogScripts(entries, catalog) {
+  const shown = entries.filter((entry) => entry.listed);
+  const several = siteLanguages(catalog, shown).length > 1 ||
+    entries.some((entry) => !entry.listed && siteLanguages(catalog, [...shown, entry]).length > 1);
+  return [
+    ...(several ? [CHOOSE, SWITCH] : []),
+    ...(entries.length ? [SHARE] : []),
+    ...(shown.length ? [forward(shown)] : []),
+  ];
+}
 
 /**
  * The overview of `entries`, in the given order, each as renderAppPage
@@ -869,7 +880,7 @@ export function renderOverview(entries, catalog, data) {
     ...others.map((language) => meta('property', 'og:locale:alternate', OG_LOCALES[language])),
     meta('name', 'twitter:card', 'summary'),
     data ? linkedData(data) : '',
-    entries.length ? forward(entries) : '',
+    entries.length ? `\n    <script>${forward(entries)}</script>` : '',
   ].join('');
   return page(languages, {
     titles,

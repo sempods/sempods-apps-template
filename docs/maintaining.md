@@ -161,6 +161,15 @@ theme and on a broken one, then migrates it to a later packed version with
 a manual case. It needs the npm registry and the Chromium of the tooling's
 Playwright. CI runs both.
 
+The packed browser checks enforce the generated CSP on local fixtures.
+They cover catalog interactions, split imports, direct and callback
+addresses, production and both preview modes, blocked inline and same-origin
+scripts, and a cached Workbox shell across a policy change in Chromium.
+Install Playwright's WebKit alongside Chromium and run
+`SEMPODS_TEST_WEBKIT=1 pnpm run self-test` to repeat the script and origin
+checks in both engines. Host injection and actual installed devices still
+need separate verification.
+
 The self-test also uses the installed tooling's Playwright to click a native
 modal beside inert content, where the SDK places its questions since
 0.9.0-dev.2 ([SDK #264](https://github.com/sempods/sempods-typescript/issues/264)).

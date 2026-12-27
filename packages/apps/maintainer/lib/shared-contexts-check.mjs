@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { policyHeaders } from './script-policy-check.mjs';
 
 // Exercise the published app and SDK together. Only the Pod's HTTP answers
 // and the static host are fixtures. Every request stays in this browser context.
 export async function sharedContextsCheck({ browser, site, fixture }) {
   const origin = 'https://apps.example.org';
+  const headers = policyHeaders(site);
   const pod = origin + '/test-pod';
   const catalogue = pod + '/_system/contexts';
   const [home, work, archive, offline] = ['home', 'work', 'archive', 'offline'].map((name) => catalogue + '/' + name);
@@ -47,7 +49,7 @@ export async function sharedContextsCheck({ browser, site, fixture }) {
         (url.pathname === item && rewrites.includes(`${app}items/:id ${app} 200`))
       )
         file = join(site, fixture, 'index.html');
-      return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
+      return existsSync(file) ? route.fulfill({ path: file, headers }) : route.fulfill({ status: 404 });
     }
 
     switch (url.pathname) {

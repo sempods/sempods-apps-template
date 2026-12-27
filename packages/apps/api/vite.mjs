@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { escapeHtml } from '../scripts/lib/html.mjs';
+import { SHELL_REVISION } from '../scripts/lib/script-policy.mjs';
 
 const TOUCH_ICON = 'apple-touch-icon.png';
 
@@ -149,6 +150,17 @@ export function sempodsPwa({ base, manifest, addresses }) {
       // Precache the built shell only; nothing is cached at runtime.
       globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
       globIgnores: ['**/node_modules/**/*', ...screenshots],
+      // Only a published build finalizes the HTML and the site-wide CSP
+      // after Vite exits. Standalone app builds keep Workbox's revision.
+      ...(process.env.SEMPODS_SITE_BUILD === '1' && {
+        manifestTransforms: [
+          async (entries) => ({
+            manifest: entries.map((entry) => entry.url === 'index.html'
+              ? { ...entry, revision: SHELL_REVISION }
+              : entry),
+          }),
+        ],
+      }),
       runtimeCaching: [],
       // Serve the cached shell only for the app's own addresses, with any
       // query. The callback, Pod and login pages always go to the network.

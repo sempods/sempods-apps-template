@@ -14,7 +14,7 @@
 //    items.
 // 4. So the static splash shows a stored appearance before the app's script
 //    loads, add this to <head> in index.html, before its <style>:
-//    <script>
+//    <script data-sempods-startup>
 //      try {
 //        const { appearance } =
 //          JSON.parse(localStorage.getItem('__APP_ID__:preferences')) ?? {};
