@@ -29,8 +29,12 @@ async function installPreviewWorker(app, preview, page) {
   try {
     await page.goto(url);
     await page.getByRole('button', { name: 'Sign in' }).waitFor();
-    await page.waitForFunction(async () =>
-      (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+    // Playwright treats an async predicate's Promise as truthy even
+    // before it resolves. Poll the worker's state synchronously.
+    await page.evaluate(() => {
+      navigator.serviceWorker.ready.then(({ active }) => { window.previewWorker = active; });
+    });
+    await page.waitForFunction(() => window.previewWorker?.state === 'activated');
   } finally {
     await built.close();
   }
