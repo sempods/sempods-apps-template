@@ -241,6 +241,7 @@ export function buildSite(
     previewOrigin,
     profile = previewOrigin === undefined ? 'production' : 'preview',
     build = appBuild,
+    policyFor = sitePolicy,
   } = {},
 ) {
   if (!SITE_PROFILES.includes(profile))
@@ -383,22 +384,21 @@ export function buildSite(
       contract: CONTRACT_RESOURCES.map(({ file, role }) => ({ role, href: `${app.path}${file}` })),
       listed: listed(app),
     });
+    // A cached page gets the full response policy, but changes to another
+    // app or the catalog alone must not announce an update to this app.
+    if (app.pwa) reviseShell(appOut, app, policyFor(allowed));
+    // Include the final worker and shell bytes in the file digests.
+    writeJson(join(appOut, BUILD_LIST), buildList(appOut, app));
   }
 
   const siteDocument = siteCatalog(origin, descriptions, catalog);
   writeJson(join(out, SITE_CATALOG), siteDocument);
   // No search engine should index a preview of the site.
-  const policy = sitePolicy([...catalogScripts(entries, catalog), ...scripts]);
+  const policy = policyFor([...catalogScripts(entries, catalog), ...scripts]);
   const headers = headersFile(apps, { noindex: profile === 'preview', policy });
   writeFileSync(join(out, '_headers'), headers);
   const tooMany = headersProblem(headers);
   if (tooMany) warnings.push(tooMany);
-  for (const app of apps) {
-    const appOut = join(out, app.id);
-    if (app.pwa) reviseShell(appOut, app, policy);
-    // Include the final worker and shell bytes in the file digests.
-    writeJson(join(appOut, BUILD_LIST), buildList(appOut, app));
-  }
 
   const customIcon = join(root, 'favicon.svg');
   const iconOut = join(out, 'favicon.svg');

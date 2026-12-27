@@ -150,8 +150,8 @@ export function sempodsPwa({ base, manifest, addresses }) {
       // Precache the built shell only; nothing is cached at runtime.
       globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
       globIgnores: ['**/node_modules/**/*', ...screenshots],
-      // Only a published build finalizes the HTML and the site-wide CSP
-      // after Vite exits. Standalone app builds keep Workbox's revision.
+      // Only a published build finalizes the shell with this app's script
+      // hashes after Vite exits. Standalone builds keep Workbox's revision.
       ...(process.env.SEMPODS_SITE_BUILD === '1' && {
         manifestTransforms: [
           async (entries) => ({

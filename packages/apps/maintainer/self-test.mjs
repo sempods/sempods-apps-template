@@ -30,6 +30,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import semver from 'semver';
 import { readJson, writeJson } from '../scripts/lib/json.mjs';
@@ -44,7 +45,7 @@ import { checkLinks } from './lib/links.mjs';
 import { articleReaderCheck } from './lib/article-reader-check.mjs';
 import { settingsCheck } from './lib/settings-check.mjs';
 import { sharedContextsCheck } from './lib/shared-contexts-check.mjs';
-import { cachedPolicyCheck, policyHeaders, scriptPolicyCheck } from './lib/script-policy-check.mjs';
+import { cachedPolicyCheck, checkStartup, policyHeaders, scriptPolicyCheck } from './lib/script-policy-check.mjs';
 import { checkDemoOutput, demoCheck, withNodeEnv } from './lib/demo-check.mjs';
 
 // A source-pair check before the SDK is released. Overrides stay in the
@@ -553,6 +554,7 @@ async function ownDesignSystemCheck(repo, engines) {
       }],
     }];
     writeJson(config, lint);
+    checkStartup(repo, app);
     pnpmRun(repo, 'check', '--standalone', id);
     const page = readFileSync(join(app, 'dist', 'index.html'), 'utf8');
     if (!page.includes('content="#ffffff"') || !/light-dark\(#ffffff, ?#ffffff\)/.test(page))
@@ -581,9 +583,6 @@ async function ownDesignSystemCheck(repo, engines) {
     await frameCheck(repo, app);
     const origin = 'https://preview--apps.example.org';
     const site = join(repo, 'site-dist');
-    const source = join(app, 'index.html');
-    writeFileSync(source, readFileSync(source, 'utf8').replace('</head>',
-      '<script data-sempods-startup>window.startup = true</script></head>'));
     const listing = readJson(join(repo, 'apps.json'));
     listing.catalog = { lang: 'en', name: 'Apps', name_localized: { de: 'Anwendungen' } };
     const draft = listing.apps.find((item) => item.id === id);
@@ -591,19 +590,21 @@ async function ownDesignSystemCheck(repo, engines) {
     draft.listing = 'draft';
     writeJson(join(repo, 'apps.json'), listing);
     pnpmRun(repo, 'configure-site', '--production', PRODUCTION, '--preview', origin);
-    pnpmRun(repo, 'build-site', '--profile', 'preview');
-    for (const engine of engines)
-      await scriptPolicyCheck({ engine, site, origin, fixture: FIXTURE, draft: id });
+    // Simulate an earlier builder without one of today's common directives.
+    // Both builds use the packed tooling and exactly the same owner files.
+    const scripts = join(repo, 'node_modules/@sempods/apps/scripts');
+    const { buildSite } = await import(pathToFileURL(join(scripts, 'build-site.mjs')));
+    const { sitePolicy } = await import(pathToFileURL(join(scripts, 'lib/script-policy.mjs')));
+    buildSite(repo, {
+      profile: 'preview',
+      policyFor: (allowed) => sitePolicy(allowed).replace("; object-src 'none'", ''),
+    });
     await cachedPolicyCheck({
       chromium, site, fixture: FIXTURE,
-      rebuild() {
-        // A listing change alters only the catalog script and its hash.
-        const next = readJson(join(repo, 'apps.json'));
-        delete next.apps.find((item) => item.id === id).listing;
-        writeJson(join(repo, 'apps.json'), next);
-        pnpmRun(repo, 'build-site', '--profile', 'preview');
-      },
+      rebuild: () => pnpmRun(repo, 'build-site', '--profile', 'preview'),
     });
+    for (const engine of engines)
+      await scriptPolicyCheck({ engine, site, origin, fixture: FIXTURE, draft: id });
   } finally {
     rmSync(app, { recursive: true, force: true });
     rmSync(themes, { recursive: true, force: true });

@@ -9,8 +9,10 @@ configuration choices and the SDK migration.
 ### Changes
 
 - Site builds generate an enforced script policy for the catalog and apps,
-  including previews. Installed apps refresh the cached page when the
-  generated policy changes (#279).
+  including previews. Each app preloads its entry and static imports.
+  Installed apps refresh cached pages for their own changes and shared
+  policy changes. Editing another app alone does not trigger an update
+  notice (#279).
 - Shared record links use the app directory as the rewrite target (#278).
   Cloudflare could redirect an explicit `index.html` target to the app's
   start page and lose the record identifier. Netlify uses the same rule.
@@ -28,7 +30,12 @@ configuration choices and the SDK migration.
   guide before deploying. Remove stale CSP overrides, including framing-only
   rules. Import extra scripts from the app entry or mark reviewed inline
   startup code in `index.html` with `data-sempods-startup` (including earlier
-  settings examples). Preserve the generated PWA manifest transforms.
+  settings examples). Run `pnpm run check` to catch unmarked startup
+  scripts before pushing. Preserve the generated PWA manifest transforms.
+  A cached page can retain other apps' old hashes until its next update.
+  Review dependencies for `blob:` workers and WebAssembly before publishing.
+  Bundle workers as same-origin files. WebAssembly compilation stays
+  disabled on published and preview pages. The local demo is unaffected.
   Check delivered markup, browser execution and an installed app after
   closing and reopening all windows.
 - Existing apps keep their own preview. For a new app run
