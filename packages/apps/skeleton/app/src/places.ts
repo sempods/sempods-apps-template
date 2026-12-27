@@ -1,4 +1,4 @@
-import type { AddressModel } from '@sempods/app-ui';
+import type { AddressModel, Nav } from '@sempods/app-ui';
 import { app } from './sempods.generated.ts';
 
 // The app's addresses as places: the start page at the app's path, a view per
@@ -26,6 +26,9 @@ export type Place =
     }
   | { readonly kind: 'callback' }
   | { readonly kind: 'not-found'; readonly reason: 'unknown' | 'invalid' };
+
+/** The link the router supplies for a place in this app. */
+export type PlaceLink = ReturnType<Nav<Place>['link']>;
 
 /** The resource pattern of an item; apps.json `resources` declares it. */
 export const ITEM = 'items/:id';

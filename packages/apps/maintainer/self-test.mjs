@@ -44,6 +44,7 @@ import { checkLinks } from './lib/links.mjs';
 import { articleReaderCheck } from './lib/article-reader-check.mjs';
 import { settingsCheck } from './lib/settings-check.mjs';
 import { sharedContextsCheck } from './lib/shared-contexts-check.mjs';
+import { checkDemoOutput, demoCheck, withNodeEnv } from './lib/demo-check.mjs';
 
 // A source-pair check before the SDK is released. Overrides stay in the
 // temporary owner repository (also copied by its standalone check).
@@ -540,6 +541,16 @@ async function ownDesignSystemCheck(repo) {
     const pkg = readJson(join(app, 'package.json'));
     if (pkg.dependencies['lucide-react'] || existsSync(join(app, 'src', 'examples')))
       throw new Error('new-app --ui none kept the kit-only dependency or the examples');
+    // Enforce the documented boundary on both the live and demo screens.
+    const config = join(app, '.oxlintrc.json');
+    const lint = readJson(config);
+    lint.rules['no-restricted-imports'] = ['error', {
+      paths: [{
+        name: '@sempods/app-ui',
+        allowImportNames: ['useNav', 'replaceUrl', 'AddressModel', 'Nav', 'I18nProvider'],
+      }],
+    }];
+    writeJson(config, lint);
     pnpmRun(repo, 'check', '--standalone', id);
     const page = readFileSync(join(app, 'dist', 'index.html'), 'utf8');
     if (!page.includes('content="#ffffff"') || !/light-dark\(#ffffff, ?#ffffff\)/.test(page))
@@ -1500,6 +1511,7 @@ function publish(repo) {
   );
   pnpmRun(repo, 'build-site');
   const site = join(repo, 'site-dist');
+  checkDemoOutput(dir, join(site, FIXTURE));
   for (const file of [
     'index.html',
     '404.html',
@@ -2004,6 +2016,14 @@ try {
     join(app, 'src', 'strict-env.d.ts'),
     'interface ViteTypeOptions {\n  strictImportMetaEnv: unknown;\n}\n',
   );
+  const { chromium } = createRequire(
+    realpathSync(join(repo, 'node_modules/@sempods/apps/package.json')),
+  )('playwright');
+  // The contract and demo must both accept document-relative subjects.
+  const examples = join(app, 'data/examples.ttl');
+  writeFileSync(examples, readFileSync(examples, 'utf8').replace(
+    /<[^>]+> a schema:NoteDigitalDocument/, '<#stamps> a schema:NoteDigitalDocument',
+  ));
   const appSource = join(app, 'src/App.tsx');
   const overviewSource = readFileSync(appSource, 'utf8');
   writeFileSync(
@@ -2039,6 +2059,7 @@ try {
   themeCheck(repo);
   await ownDesignSystemCheck(repo);
   ownerIcon(repo);
+  await demoCheck({ app, chromium });
   pnpmRun(repo, 'regenerate');
   console.log('✓ installed package creates and checks an app');
   publish(repo);
@@ -2046,10 +2067,12 @@ try {
   await overviewCheck(repo);
   await appThemeCheck(repo);
   await examplesCheck(repo);
-  const { chromium } = createRequire(
-    realpathSync(join(repo, 'node_modules/@sempods/apps/package.json')),
-  )('playwright');
   await settingsCheck({ app, site: join(repo, 'site-dist'), fixture: FIXTURE, chromium });
+  // Even a build with development flags must not ship the local demo.
+  await withNodeEnv('development', () =>
+    pnpmRun(repo, 'build-site', '--preview-origin', 'https://pr-7.apps.example.org'),
+  );
+  checkDemoOutput(app, join(repo, 'site-dist', FIXTURE));
   await articleReaderCheck({ repo, fixture: FIXTURE, pnpmRun, chromium });
   previewOriginCheck(repo);
   // Without an ID, dev lists the apps instead of starting one.

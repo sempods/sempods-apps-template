@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { cpSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { demoCheck } from './demo-check.mjs';
 
 // Turn the temporary owner's app into the reader from the installed recipe.
 // The browser uses the actual SDK and site build with synthetic Pod replies.
@@ -9,9 +10,14 @@ export async function articleReaderCheck({ repo, fixture, pnpmRun, chromium }) {
   const examples = join(repo, 'node_modules/@sempods/apps/instructions/examples');
   cpSync(join(examples, 'articles'), join(app, 'data'), { recursive: true });
   cpSync(join(examples, 'ArticleReader.tsx'), join(app, 'src/ArticleReader.tsx'));
+  const preview = join(app, 'src/demo/Demo.tsx');
+  writeFileSync(preview, readFileSync(preview, 'utf8')
+    .replace("import { DemoNotes } from './Notes.tsx';", "import { ArticlePreview } from '../ArticleReader.tsx';")
+    .replace('<DemoNotes pod={pod} />', '<ArticlePreview pod={pod} />'));
+  await demoCheck({ app, chromium, reader: true });
   // As the recipe says: the note fields go with the screens that use them,
   // so the app's contract test compares only what the reader defines.
-  for (const file of ['App.tsx', 'OverviewScreen.tsx', 'NoteEditor.tsx', 'NewNote.tsx', 'note.ts', 'examples/CollectionScreen.tsx'])
+  for (const file of ['App.tsx', 'OverviewScreen.tsx', 'NoteEditor.tsx', 'NoteRow.tsx', 'NewNote.tsx', 'note.ts', 'demo/Notes.tsx', 'examples/CollectionScreen.tsx'])
     rmSync(join(app, 'src', file));
   // The public-pages recipe's module, type-checked by the app's build.
   cpSync(join(examples, 'public-page.ts'), join(app, 'src/public-page.ts'));

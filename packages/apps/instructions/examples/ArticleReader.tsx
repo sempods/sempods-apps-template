@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { LoadNotice, useLoad, useSdkLocale } from '@sempods/app-sdk/react';
+import type { BoundPod } from '@sempods/app-sdk';
+import { LoadNotice, useLoad, usePodLoad, useSdkLocale } from '@sempods/app-sdk/react';
 import type { SelectResult } from '@sempods/client-sdk';
 
 const schema = 'https://schema.org/';
@@ -48,7 +49,6 @@ function headlineLanguage(titles: Map<string, string>, language: string) {
 
 /** Mount inside TargetScreen with the reader's fixed Pod and context. */
 export function ArticleReader() {
-  const { language } = useSdkLocale();
   const { state, reload } = useLoad((view, signal) => view.sparql.select(query, { signal }));
   useEffect(() => {
     function refresh() {
@@ -59,7 +59,21 @@ export function ArticleReader() {
   }, [reload]);
 
   if (state.kind !== 'ready') return <LoadNotice state={state} reload={reload} />;
-  const items = Array.from(articles(state.data), ([iri, { titles, keywords }]) => {
+  return <ArticleList result={state.data} />;
+}
+
+/** Mount in the local demo with the single example graph. */
+export function ArticlePreview({ pod }: { readonly pod: BoundPod }) {
+  const { state, reload } = usePodLoad(pod, (source, signal) =>
+    source.sparql.select(query, { signal }),
+  );
+  if (state.kind !== 'ready') return <LoadNotice state={state} reload={reload} />;
+  return <ArticleList result={state.data} />;
+}
+
+function ArticleList({ result }: { readonly result: SelectResult }) {
+  const { language } = useSdkLocale();
+  const items = Array.from(articles(result), ([iri, { titles, keywords }]) => {
     const lang = headlineLanguage(titles, language);
     const title = titles.get(lang ?? '') ?? (language === 'de' ? 'Ohne Überschrift' : 'Untitled');
     return { iri, title, lang, keywords };
