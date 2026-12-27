@@ -39,8 +39,11 @@ function main() {
     return;
   }
   const app = describedApp(root, entry);
-  console.log(`${app.title}: ${devAddress(app, flags.includes('--demo'))}`);
-  const result = pnpm(['run', 'dev'], { cwd: join(root, 'apps', app.id) });
+  const demo = flags.includes('--demo');
+  console.log(`${app.title}: ${devAddress(app, demo)}`);
+  // Vite normally clears this link and prints the ordinary sign-in URL.
+  const options = demo ? ['--clearScreen', 'false', '--logLevel', 'warn'] : [];
+  const result = pnpm(['run', 'dev', ...options], { cwd: join(root, 'apps', app.id) });
   process.exitCode = result.status ?? 1;
 }
 
