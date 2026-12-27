@@ -273,7 +273,7 @@ export function publishedDocuments(root, app, origin, catalog, assets) {
  * any warnings. `previewOrigin` builds the preview profile for that origin
  * instead of site.preview of apps.json, which need not be set.
  */
-export function buildSite(root, { build = appBuild, ...options } = {}) {
+export function buildSite(root, { build = appBuild, policyFor = sitePolicy, ...options } = {}) {
   const { apps, site, catalog, profile, origin } = siteTarget(root, options);
   const { previewOrigin } = options;
   const out = join(root, SITE_DIR);
@@ -391,22 +391,21 @@ export function buildSite(root, { build = appBuild, ...options } = {}) {
       contract: CONTRACT_RESOURCES.map(({ file, role }) => ({ role, href: `${app.path}${file}` })),
       listed: listed(app),
     });
+    // A cached page gets the full response policy, but changes to another
+    // app or the catalog alone must not announce an update to this app.
+    if (app.pwa) reviseShell(appOut, app, policyFor(allowed));
+    // Include the final worker and shell bytes in the file digests.
+    writeJson(join(appOut, BUILD_LIST), buildList(appOut, app));
   }
 
   const siteDocument = siteCatalog(origin, descriptions, catalog);
   writeJson(join(out, SITE_CATALOG), siteDocument);
   // No search engine should index a preview of the site.
-  const policy = sitePolicy([...catalogScripts(entries, catalog), ...scripts]);
+  const policy = policyFor([...catalogScripts(entries, catalog), ...scripts]);
   const headers = headersFile(apps, { noindex: profile === 'preview', policy });
   writeFileSync(join(out, '_headers'), headers);
   const tooMany = headersProblem(headers);
   if (tooMany) warnings.push(tooMany);
-  for (const app of apps) {
-    const appOut = join(out, app.id);
-    if (app.pwa) reviseShell(appOut, app, policy);
-    // Include the final worker and shell bytes in the file digests.
-    writeJson(join(appOut, BUILD_LIST), buildList(appOut, app));
-  }
 
   const customIcon = join(root, 'favicon.svg');
   const iconOut = join(out, 'favicon.svg');

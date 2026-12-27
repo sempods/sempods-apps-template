@@ -1,11 +1,41 @@
 // Browser checks of the packed builder's output. No live host or Pod.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { scriptPolicyFromHeaders } from '../../scripts/lib/script-policy.mjs';
+import { pnpm } from '../../scripts/lib/pnpm.mjs';
 
 const CSP = 'content-security-policy';
+
+// An earlier settings recipe used an unmarked inline script. Check the
+// installed command before the owner has even configured a site.
+export function checkStartup(repo, app) {
+  const file = join(app, 'index.html');
+  const original = readFileSync(file, 'utf8');
+  const script = '<script>window.startup = true</script>';
+  writeFileSync(file, original.replace('</head>', script + '</head>'));
+  const check = pnpm(['run', 'check'], { cwd: repo, stdio: 'pipe', encoding: 'utf8' });
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /apps\/own-design\/index.html: unexpected script.*data-sempods-startup/);
+  writeFileSync(file, original.replace('</head>', `<script data-sempods-startup>
+window.startup = true;
+if (location.search === '?compat') {
+  const worker = new Worker('/own-design/probe.js');
+  worker.onmessage = () => { window.workerReady = true; worker.terminate(); };
+  try {
+    const blob = new Blob(['postMessage(true)'], {type: 'text/javascript'});
+    const other = new Worker(URL.createObjectURL(blob));
+    other.onmessage = () => { window.blob = true; };
+    other.onerror = () => { window.blob = false; };
+  } catch { window.blob = false; }
+  WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0]))
+    .then(() => { window.wasm = true; }, () => { window.wasm = false; });
+}
+</script></head>`));
+  writeFileSync(join(app, 'public/probe.js'), 'postMessage(true)');
+}
+
 export function policyHeaders(site) {
   const policy = scriptPolicyFromHeaders(readFileSync(join(site, '_headers'), 'utf8'));
   assert.ok(policy?.includes('script-src'));
@@ -71,7 +101,32 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
       await page.goto(origin + '/#' + fixture);
       await page.waitForURL(origin + '/apps/' + fixture + '/');
       await page.locator('button.share').waitFor();
-      await visit('/' + fixture + '/');
+      if (draft) {
+        // Hold both CSS and JS until the entry and static import have been
+        // requested. A serial waterfall cannot satisfy this barrier.
+        const pattern = '**/' + fixture + '/assets/*';
+        const release = Promise.withResolvers();
+        await page.route(pattern, async (route) => {
+          await release.promise;
+          await route.fallback();
+        });
+        const pending = new Set();
+        const parallel = page.waitForRequest((request) => {
+          const path = new URL(request.url()).pathname;
+          if (path.startsWith('/' + fixture + '/assets/') && path.endsWith('.js')) pending.add(path);
+          return pending.size >= 2;
+        });
+        const start = visit('/' + fixture + '/');
+        try {
+          await parallel;
+        } finally {
+          release.resolve();
+          await start;
+          await page.unroute(pattern);
+        }
+      } else {
+        await visit('/' + fixture + '/');
+      }
       await page.locator('#root button').first().waitFor();
       // The starter imports the app only after checking the callback origin.
       assert.equal(await page.evaluate(async () =>
@@ -98,6 +153,9 @@ export async function scriptPolicyCheck({ engine, site, origin, fixture, draft }
       await visit('/' + draft + '/open');
       await page.locator('#root button').first().waitFor();
       assert.equal(await page.evaluate(() => window.startup), true);
+      await page.goto(origin + '/' + draft + '/?compat');
+      await page.waitForFunction(() => window.workerReady && window.wasm !== undefined && window.blob !== undefined);
+      assert.deepEqual(await page.evaluate(() => [window.wasm, window.blob]), [false, false]);
     }
     console.log('✓', engine.name(), browser.version(), origin, fixture ?? 'empty', 'allows the site and blocks both injected scripts');
   } finally {
@@ -152,6 +210,7 @@ export async function cachedPolicyCheck({ chromium, site, fixture, rebuild }) {
     assert.equal(await cached(old), first);
     rebuild();
     const next = policyHeaders(site)[CSP];
+    assert.equal(next.replace("; object-src 'none'", ''), first);
     assert.notEqual(next, first);
     assert.equal(file('index.html'), html);
     await observer.evaluate(async () => { await window.registration.update(); });

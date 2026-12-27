@@ -167,8 +167,11 @@ addresses, production and both preview modes, blocked inline and same-origin
 scripts, and a cached Workbox shell across a policy change in Chromium.
 Install Playwright's WebKit alongside Chromium and run
 `SEMPODS_TEST_WEBKIT=1 pnpm run self-test` to repeat the script and origin
-checks in both engines. Host injection and actual installed devices still
-need separate verification.
+checks in both engines. The fixed preview holds stylesheets and scripts
+until the browser requests the entry and its static dependency in parallel.
+It also verifies file workers, blocked Blob workers and disabled WebAssembly.
+The cache test changes a shared CSP directive with identical app code.
+Host injection and actual installed devices still need separate verification.
 
 The self-test also uses the installed tooling's Playwright to click a native
 modal beside inert content, where the SDK places its questions since

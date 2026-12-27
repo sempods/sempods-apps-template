@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { frameHeaders } from '../instructions/examples/frame-headers.mjs';
 import { buildSite } from '../scripts/build-site.mjs';
 import { configureSite } from '../scripts/configure-site.mjs';
+import { catalogScripts } from '../scripts/lib/overview.mjs';
 import {
   CLIENT_LIMIT,
   HEADER_RULE_LIMIT,
@@ -153,13 +154,57 @@ describe('build-site', () => {
       for (const app of ['notes', 'konsum']) {
         assert.ok(!exists(app + '/' + MODULES));
         const page = read(app + '/index.html');
-        assert.ok(page.includes(hash(read(app + '/entry.js'))));
+        assert.ok(page.includes(hash(read(app + '/entry.js')).slice(1, -1)));
         assert.equal(page, read(app + '/callback.html'));
         assert.ok(sameScripts(page, '<!-- <script>example()</script> -->' + page));
         assert.ok(!sameScripts(page, page + '<script src="/other.js"></script>'));
         assert.ok(!sameScripts(page, page.replace('entry.src', 'other.src')));
       }
     }
+  });
+
+  it('preloads only the static module graph once, with integrity and one early loader', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const split = (dir, mode, out) => {
+      build(dir, mode, out);
+      writeFileSync(join(out, MODULES), JSON.stringify({
+        'index.html': { file: 'entry.js', isEntry: true, imports: ['a', 'b'], dynamicImports: ['lazy'] },
+        a: { file: 'a.js', imports: ['b'] },
+        b: { file: 'b.js', imports: ['a'] },
+        lazy: { file: 'lazy.js' },
+      }));
+      for (const name of ['a.js', 'b.js', 'lazy.js'])
+        writeFileSync(join(out, name), `export default "${name}"`);
+      const file = join(out, 'index.html');
+      const page = readFileSync(file, 'utf8').replace('<head>', `<head>
+        <link rel="stylesheet" href="/style.css">
+        <link rel="modulepreload" href="/a.js">
+        <link rel="modulepreload" href="/untrusted.js">`);
+      writeFileSync(file, page);
+      return true;
+    };
+    buildSite(root, { build: split });
+    const page = read('notes/index.html');
+    assert.equal(page.match(/<script\b/g).length, 1);
+    assert.ok(page.includes('<script data-sempods-entry>'));
+    assert.ok(page.indexOf('<script data-sempods-entry>') < page.indexOf('<link rel="stylesheet"'));
+    assert.doesNotMatch(page, /<link rel="modulepreload"|untrusted\.js|lazy\.js/);
+    for (const file of ['entry.js', 'a.js', 'b.js']) {
+      assert.equal(page.split(`/notes/${file}`).length, 2);
+      assert.ok(page.includes(hash(read('notes/' + file)).slice(1, -1)));
+    }
+    allowed(read('_headers'), [
+      'index.html', 'apps/konsum/index.html', 'konsum/index.html', 'notes/index.html',
+    ].map(read));
+    const invalid = (dir, mode, out) => {
+      split(dir, mode, out);
+      const file = join(out, MODULES);
+      const manifest = JSON.parse(readFileSync(file, 'utf8'));
+      manifest.b.file = '../other.js';
+      writeFileSync(file, JSON.stringify(manifest));
+      return true;
+    };
+    assert.throws(() => buildSite(root, { build: invalid }), /invalid static module/);
   });
 
   it('checks startup code against the source and rejects extra scripts or a missing worker revision', () => {
@@ -218,8 +263,16 @@ describe('build-site', () => {
     const room = 2000 - '  Content-Security-Policy: '.length;
     assert.doesNotThrow(() => headersFile([], { policy: 'x'.repeat(room) }));
     assert.throws(() => headersFile([], { policy: 'x'.repeat(room + 1) }), /2000.*split/);
-    const policy = sitePolicy(Array.from({ length: 40 }, (_, i) => String(i)));
-    assert.throws(() => headersFile([], { policy }), /Content-Security-Policy.*2000/);
+    const catalog = catalogScripts([{ listed: true, id: 'notes', languages: ['en', 'de'], name: {} }]);
+    assert.equal(catalog.length, 4);
+    for (const scriptsPerApp of [1, 2]) {
+      const fits = 30 / scriptsPerApp;
+      const headers = (apps) => headersFile([], {
+        policy: sitePolicy([...catalog, ...Array.from({ length: apps * scriptsPerApp }, (_, i) => String(i))]),
+      });
+      assert.doesNotThrow(() => headers(fits));
+      assert.throws(() => headers(fits + 1), /Content-Security-Policy.*2000/);
+    }
   });
 
   it('provides the catalog mark for the header and tab, with an owner override', () => {
@@ -1007,6 +1060,38 @@ describe('build-site', () => {
     assert.match(page, /<h1>[\s\S]*<span class="chip draft"/);
   });
 
+  it('updates only the changed app and refreshes both workers for shared directives', () => {
+    const manifest = join(root, 'apps.json');
+    const config = JSON.parse(readFileSync(manifest, 'utf8'));
+    config.apps.find((app) => app.id === 'notes').pwa = true;
+    writeFileSync(manifest, JSON.stringify(config));
+    configureSite(root, { production: 'https://apps.example.org' });
+    const snapshot = () => ['notes', 'konsum'].map((id) => ({
+      worker: read(id + '/sw.js'), html: read(id + '/index.html'),
+    }));
+    buildSite(root, { build });
+    const before = snapshot();
+    const policy = scriptPolicyFromHeaders(read('_headers'));
+    const edit = (dir, mode, out) => {
+      build(dir, mode, out);
+      if (dir.endsWith('notes')) writeFileSync(join(out, 'entry.js'), 'export default "edited"');
+      return true;
+    };
+    buildSite(root, { build: edit });
+    const changed = snapshot();
+    assert.notEqual(scriptPolicyFromHeaders(read('_headers')), policy);
+    assert.notEqual(changed[0].worker, before[0].worker);
+    assert.deepEqual(changed[1], before[1]);
+    buildSite(root, {
+      build: edit,
+      policyFor: (scripts) => sitePolicy(scripts) + "; frame-src 'none'",
+    });
+    snapshot().forEach(({ worker, html }, i) => {
+      assert.equal(html, changed[i].html);
+      assert.notEqual(worker, changed[i].worker);
+    });
+  });
+
   it('changes only the listing when an app moves between states', () => {
     configureSite(root, { production: 'https://apps.example.org' });
     const snapshot = () => ({
@@ -1015,8 +1100,8 @@ describe('build-site', () => {
       start: read('konsum/index.html'),
       callback: read('konsum/callback.html'),
       manifest: read('konsum/manifest.webmanifest'),
-      // The listed IDs change the old-link script and thus the shell revision.
-      files: json('konsum/build.json').files.filter(({ path }) => !/\/(app\.jsonld|sw\.js)$/.test(path)),
+      // The old-link script changes the global CSP, but no app's worker.
+      files: json('konsum/build.json').files.filter(({ path }) => !path.endsWith('/app.jsonld')),
     });
     buildSite(root, { build });
     const published = snapshot();
@@ -1027,7 +1112,7 @@ describe('build-site', () => {
       listing({ konsum: state });
       buildSite(root, { build });
       assert.deepEqual(snapshot(), published, state);
-      assert.equal(read('konsum/sw.js') !== worker, state === 'draft');
+      assert.equal(read('konsum/sw.js'), worker, state);
       assert.equal(scriptPolicyFromHeaders(read('_headers')) !== policy, state === 'draft');
       const draft = state?.startsWith('draft') ?? false;
       const { creativeWorkStatus, ...description } = json('konsum/app.jsonld');

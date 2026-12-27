@@ -209,8 +209,9 @@ Pages or Workers Static Assets.
 
 Publish the pages, assets, worker and `_headers` from the same build.
 For production and every preview, `build-site` hashes the catalog scripts
-and each app's small loader. The loader checks the Vite entry's integrity
-and starts the module. Current browsers with CSP `'strict-dynamic'` let
+and each app's small loader. The loader preloads the Vite entry and its
+static imports with integrity checks while the page loads. It starts the
+app when the document is ready. Current browsers with CSP `'strict-dynamic'` let
 trusted code load its dependencies. Check older browsers and embedded
 views before relying on them. Never use an address from a URL parameter,
 Pod or page element as a script source in trusted code.
@@ -222,9 +223,19 @@ another. The policy cannot protect against a compromised host or build.
 
 - Import app code through the main module. For a small, reviewed script
   that must run before the splash, use `<script data-sempods-startup>` in
-  `apps/<id>/index.html`. The built code must match that source. Keep
-  the Vite build and the generated Workbox options. Move inline handlers
-  to event listeners. Avoid code requiring `eval`.
+  `apps/<id>/index.html`. The built code must match that source. Run
+  `pnpm run check` before pushing. It checks startup scripts even before
+  a site is configured. Keep the Vite build and the generated Workbox
+  options. Move inline handlers to event listeners. Avoid code requiring
+  `eval`.
+- Check dependencies that use background workers or WebAssembly. Production
+  and preview pages block `blob:` workers. Bundle a worker as a separate
+  file on the same origin, for example with
+  `new Worker(new URL('./search.worker.ts', import.meta.url), { type: 'module' })`.
+  WebAssembly compilation is disabled, including inside those workers.
+  Choose a JavaScript implementation for published apps. These features can
+  work locally and fail only in the browser after publication. The local
+  demo uses Oxigraph only during development.
 - Append unrelated headers after the build. Remove any older rule that
   replaces or detaches the CSP. Keep the framing refusal for sign-in.
   If the owner already embeds a public page, change only `frame-ancestors`
@@ -246,9 +257,13 @@ another. The policy cannot protect against a compromised host or build.
   after each `pnpm run build-site`. Check the final header on both the
   exception and an ordinary page. If only a host override changes, also
   change the affected app's source HTML so installed copies refresh it.
-- The worker refreshes cached HTML when the generated policy changes, even
-  with identical app code. After updating, close every window of the app,
-  reopen it and check the response served by its worker.
+- The worker refreshes cached HTML when that app's page, its own scripts
+  or a shared CSP directive changes. Changes confined to the catalog or
+  another app's hashes do not prompt an update. Until this app next updates,
+  its cached policy can still allow a withdrawn hash from elsewhere on the
+  same site. To retire it across all installed apps, change each affected
+  app's HTML as well. After updating, close every window of the app, reopen
+  it and check the response served by its worker.
 
 ### Netlify (tested)
 
@@ -404,7 +419,11 @@ the overview for every unknown path. It reads at most 100 rules from
 for the app's path, and two per app. It warns if trailing links may be
 dropped and stops if the policy line exceeds the
 [2,000-character limit](https://developers.cloudflare.com/pages/configuration/headers/#limits).
-The hashes can reach that limit first. Count custom rules and spaces too.
+The builder enforces this line limit on every host. With four catalog
+hashes (a multilingual site with listed apps), 30 more distinct hashes
+fit. That covers **30 apps** with just their loaders, or **15 apps** if
+each also has its own distinct startup script. Drafts count too. Identical
+scripts share one hash. Count custom rules and spaces too.
 
 #### Direct upload from GitHub Actions
 

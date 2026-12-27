@@ -166,6 +166,24 @@ describe('check-deployment', () => {
     assert.match(report, /UNVERIFIED Browser/);
   });
 
+  it('recognizes the early loader and reports a changed preload independently of the CSP', async () => {
+    apps();
+    const { ok, report } = await check({}, (path, result) => {
+      if (path === '/notes/') {
+        result.body = result.body.toString().replace('/notes/assets/app.js', '/notes/assets/other.js');
+      }
+      if (path === '/draft/') {
+        result.body = result.body.toString().replace('data-sempods-entry', 'type="module"');
+      }
+    });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/ .*Returned markup/);
+    assert.match(report, /FAIL \/draft\/ .*Wrong page/);
+    assert.match(report, /PASS \/notes\/callback /);
+    assert.match(report, /PASS Response policy/);
+    assert.match(report, /FAIL Returned markup/);
+  });
+
   it('checks fixed preview identities, indexing, catalog, contract, MIME types and CORS', async () => {
     apps();
     const { ok, report } = await check({ profile: 'preview' }, (path, result) => {

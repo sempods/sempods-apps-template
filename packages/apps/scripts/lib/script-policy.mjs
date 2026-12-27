@@ -8,6 +8,7 @@ import { parse } from 'parse5';
 import { ifPresent, readJson } from './json.mjs';
 
 export const MODULES = '.sempods-modules.json';
+export const ENTRY_MARKER = 'data-sempods-entry';
 const integrity = (bytes) =>
   `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
 
@@ -34,8 +35,8 @@ function* elements(node) {
   for (const child of node.childNodes ?? []) yield* elements(child);
 }
 
-function* scriptsIn(html, sourceCodeLocationInfo = false) {
-  for (const node of elements(parse(html, { sourceCodeLocationInfo }))) {
+function* scriptsIn(page) {
+  for (const node of elements(page)) {
     if (node.tagName !== 'script' && node.tagName !== 'link') continue;
     const attrs = Object.fromEntries(node.attrs.map(({ name, value }) => [name, value]));
     const type = attrs.type?.trim().toLowerCase();
@@ -50,41 +51,82 @@ function* scriptsIn(html, sourceCodeLocationInfo = false) {
 /** Compare delivered script references separately from browser enforcement. */
 export function sameScripts(expectedHtml, actualHtml) {
   const signature = (html) =>
-    JSON.stringify([...scriptsIn(html)].map(({ attrs, preload, code }) =>
+    JSON.stringify([...scriptsIn(parse(html))].map(({ attrs, preload, code }) =>
       [preload, Object.entries(attrs).sort(), code],
     ));
   return signature(expectedHtml) === signature(actualHtml);
 }
 
-// A parser-inserted module with integrity can still have its imports blocked
-// under strict-dynamic. Create the module from a hashed, deferred bootstrap.
-// Neither the URL nor the digest comes from attributes in the delivered DOM.
-export function moduleLoader(url, bytes) {
-  return [
-    "const entry = document.createElement('script');",
-    "entry.type = 'module';",
-    'entry.src = ' + JSON.stringify(url).replaceAll('<', '\\u003c') + ';',
-    `entry.integrity = '${integrity(bytes)}';`,
-    'document.head.append(entry);',
-  ].join('\n');
+// Preload only static imports. Traverse Vite's manifest once, even with
+// shared chunks and cycles. Never promote a link from the HTML into a
+// trusted request under strict-dynamic.
+function startupModules(app, out, manifest, problem) {
+  const modules = new Map();
+  function visit(key) {
+    const chunk = manifest?.[key];
+    const file = chunk?.file;
+    if (typeof file !== 'string' || !/^[\w./-]+\.m?js$/.test(file) ||
+        file.split('/').some((part) => !part || part === '..' || part === '.'))
+      throw problem('invalid static module in the Vite build manifest.');
+    if (modules.has(file)) return;
+    modules.set(file, [app.path + file, integrity(readFileSync(join(out, file)))]);
+    for (const dependency of chunk.imports ?? []) visit(dependency);
+  }
+  if (!manifest?.['index.html']?.isEntry)
+    throw problem('expected the Vite index.html entry in its build manifest. End the build with vite build.');
+  visit('index.html');
+  return [...modules.values()];
+}
+
+// A parser-inserted module with integrity can still have imports blocked
+// under strict-dynamic. One hashed classic script starts the preloads before
+// stylesheets finish. Wait for the DOM before starting the actual module.
+export function moduleLoader(modules) {
+  return `(() => {
+  const modules = ${JSON.stringify(modules).replaceAll('<', '\\u003c')};
+  for (const [url, digest] of modules) {
+    const link = document.createElement('link');
+    link.rel = 'modulepreload';
+    link.crossOrigin = 'anonymous';
+    link.integrity = digest;
+    link.href = url;
+    document.head.append(link);
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const entry = document.createElement('script');
+    entry.type = 'module';
+    entry.integrity = modules[0][1];
+    entry.src = modules[0][0];
+    document.head.append(entry);
+  }, { once: true });
+})();`;
 }
 
 /** Return the protected shell and the exact code to allow in the site policy. */
 export function appShell(app, appDir, out, html) {
-  const manifest = join(out, MODULES);
-  const entry = ifPresent(() => readJson(manifest))?.['index.html'];
+  const file = join(out, MODULES);
+  const manifest = ifPresent(() => readJson(file));
   const problem = (reason) => new Error(`apps/${app.id}/index.html: ${reason}`);
-  if (!entry?.isEntry || !/^[\w./-]+\.m?js$/.test(entry.file) ||
-      entry.file.split('/').some((part) => !part || part === '..' || part === '.'))
-    throw problem('expected the Vite index.html entry in its build manifest. End the build with vite build.');
-  rmSync(manifest);
+  const modules = startupModules(app, out, manifest, problem);
+  rmSync(file);
   const source = readFileSync(join(appDir, 'index.html'), 'utf8');
   const startup = (tag) => Object.hasOwn(tag.attrs, 'data-sempods-startup') &&
     !Object.hasOwn(tag.attrs, 'src') && !tag.type && !tag.preload;
-  const approved = [...scriptsIn(source)].filter(startup).map(({ code }) => code);
+  const approved = [...scriptsIn(parse(source))].filter(startup).map(({ code }) => code);
   const scripts = [];
+  const page = parse(html, { sourceCodeLocationInfo: true });
+  const head = page.childNodes.find((node) => node.tagName === 'html')
+    .childNodes.find((node) => node.tagName === 'head');
+  const stylesheet = head.childNodes.find((node) =>
+    node.tagName === 'link' && node.attrs.some(({ name, value }) =>
+      name === 'rel' && value.toLowerCase().split(/\s+/).includes('stylesheet'),
+    ),
+  );
+  // Insert no later than the first stylesheet, even for an entry in the body.
+  let offset = stylesheet?.sourceCodeLocation.startOffset ??
+    head.sourceCodeLocation?.endTag?.startOffset ?? html.length;
   let found = false;
-  for (const tag of [...scriptsIn(html, true)].reverse()) {
+  for (const tag of [...scriptsIn(page)].reverse()) {
     const { attrs, code, location } = tag;
     const index = startup(tag) ? approved.indexOf(code) : -1;
     if (index >= 0) {
@@ -92,25 +134,22 @@ export function appShell(app, appDir, out, html) {
       scripts.push(code);
       continue;
     }
-    let replacement = '';
     if (!tag.preload) {
-      if (found || tag.type !== 'module' || attrs.src !== app.path + entry.file || code.trim())
+      if (found || tag.type !== 'module' || attrs.src !== modules[0][0] || code.trim())
         throw problem('unexpected script. Import code through the app module or mark reviewed inline startup code in the source with <script data-sempods-startup>.');
       found = true;
-      const loader = moduleLoader(attrs.src, readFileSync(join(out, entry.file)));
-      scripts.push(loader);
-      replacement = `<script type="module">${loader}</script>`;
     }
-    // Parser-inserted modulepreloads are subject to the same restriction.
-    // The trusted module graph loads these dependencies itself.
-    html = html.slice(0, location.startOffset) + replacement + html.slice(location.endOffset);
+    offset = Math.min(offset, location.startOffset);
+    html = html.slice(0, location.startOffset) + html.slice(location.endOffset);
   }
   if (!found) throw problem('missing Vite entry module. Restore the app module script.');
   if (approved.length) throw problem('a startup script is missing. Keep its source intact in the Vite build.');
-  return { html, scripts };
+  const loader = moduleLoader(modules);
+  const tag = `<script ${ENTRY_MARKER}>${loader}</script>`;
+  return { html: html.slice(0, offset) + tag + html.slice(offset), scripts: [...scripts, loader] };
 }
 
-// Workbox writes this revision before the other apps' hashes are known.
+// Workbox writes this placeholder before the published HTML is finalized.
 export const SHELL_REVISION = '__SEMPODS_SHELL_REVISION__';
 
 export function reviseShell(out, app, policy) {

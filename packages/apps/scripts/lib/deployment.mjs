@@ -3,7 +3,7 @@
 // Never follow a redirect, load a link from the site or echo a response.
 import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'parse5';
-import { sameScripts } from './script-policy.mjs';
+import { ENTRY_MARKER, sameScripts } from './script-policy.mjs';
 
 const MAX_BYTES = 4 * 1024 * 1024;
 const RETRY = 'Check the address and whether the rollout has finished, then retry.';
@@ -53,11 +53,12 @@ function checkPage(problems, { page, expectedHtml, policy }, headers, body) {
       ),
     );
     const bodyElement = html?.childNodes.find((node) => node.tagName === 'body');
+    const loader = { [ENTRY_MARKER]: '' };
     if (
       !has('link', { rel: 'alternate', type: 'application/ld+json', href: page.document }) ||
       (page.url && !has('meta', { property: 'og:url', content: page.url })) ||
       (page.image && !has('meta', { property: 'og:image', content: page.image })) ||
-      (page.app && !has('script', { type: 'module' }) && !has('script', { type: 'module' }, bodyElement))
+      (page.app && !has('script', loader) && !has('script', loader, bodyElement))
     )
       problems.push('Wrong page. Check the build profile, host rewrites and fallback pages.');
   }

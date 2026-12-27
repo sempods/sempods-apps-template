@@ -13,13 +13,13 @@ import {
 const production = 'https://apps.example.org';
 const preview = 'https://preview--apps.netlify.app';
 const origins = { production, preview: preview + '/' };
-const loader = moduleLoader('/journal/assets/index-1a2b.js', 'export default 1');
+const loader = moduleLoader([['/journal/assets/index-1a2b.js', 'sha256-example']]);
 const policy = sitePolicy([loader]);
 const shell = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <script type="module">${loader}</script>
+    <script data-sempods-entry>${loader}</script>
     <title>Journal</title>
     <link rel="alternate" type="application/ld+json" href="/journal/app.jsonld">
   </head>
