@@ -619,7 +619,7 @@ Choose a name for the site. No Worker script or SPA fallback is needed.
 ```json
 {
   "name": "my-apps",
-  "compatibility_date": "2026-10-12",
+  "compatibility_date": "2026-09-01",
   "assets": {
     "directory": "./site-dist",
     "html_handling": "auto-trailing-slash",

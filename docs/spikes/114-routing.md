@@ -321,7 +321,8 @@ of `site-dist/_redirects` for the experiment.
 /liste/control/:id /liste/index.html 200
 ```
 
-Serve that copy with Wrangler 4.174.0 (`pages dev site-dist`, then
+Serve that copy with Wrangler 4.174.0 (compatibility date `2026-09-01`,
+`pages dev site-dist --compatibility-date=2026-09-01`, then
 `dev --local` with the [static assets config](../../packages/apps/instructions/publish.md#cloudflare-workers-and-other-hosts))
 and Netlify CLI 24.0.1 (`dev --offline --dir site-dist`). Send a GET
 without redirect following to each path, replacing `:id` with
