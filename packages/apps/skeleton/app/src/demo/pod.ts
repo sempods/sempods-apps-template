@@ -1,6 +1,7 @@
 import { createMemoryPod } from '@sempods/app-sdk/testing';
 import init, { namedNode, Store } from 'oxigraph/web.js';
 import examples from '../../data/examples.ttl?raw';
+import { app } from '../sempods.generated.ts';
 
 // One initialization per page, outside React rendering and StrictMode.
 await init();
@@ -14,7 +15,11 @@ export function demoAddress(path: string) {
 }
 
 const store = new Store();
-store.load(examples, { format: 'text/turtle', to_graph_name: namedNode(context) });
+store.load(examples, {
+  format: 'text/turtle',
+  base_iri: new URL(app.basePath + 'data/examples.ttl', location.origin).href,
+  to_graph_name: namedNode(context),
+});
 
 // One failed request lets the person try the screen's real retry control.
 let fail = scenario === 'fail';

@@ -21,6 +21,26 @@ const copy = {
 const { language, locale } = uiLocale(app.language, navigator.languages);
 document.documentElement.lang = language;
 
+// Older local previews used this port. Keep even a reload or a detail
+// link out of their cached sign-in screen. Leave other registrations,
+// caches and the owner's session alone.
+const scope = new URL(app.basePath, location.origin).href;
+if ('serviceWorker' in navigator) {
+  const registration = await navigator.serviceWorker.getRegistration(scope);
+  if (registration) {
+    const { active, waiting, installing } = registration;
+    if (
+      registration.scope !== scope ||
+      [active, waiting, installing].some((worker) => worker && worker.scriptURL !== scope + 'sw.js')
+    ) throw new Error('Another service worker controls this address.');
+    await registration.unregister();
+    if (await navigator.serviceWorker.getRegistration(scope))
+      throw new Error('The previous preview still controls this address.');
+  }
+}
+if (location.pathname === app.basePath.slice(0, -1))
+  history.replaceState(history.state, '', app.basePath + location.search + location.hash);
+
 export function Demo() {
   return (
     <SdkLocaleProvider language={language} locale={locale}>

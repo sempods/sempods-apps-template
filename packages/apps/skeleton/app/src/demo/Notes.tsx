@@ -6,12 +6,11 @@ import {
   useSdkLocale,
 } from '@sempods/app-sdk/react';
 import type { BoundPod } from '@sempods/app-sdk';
-import type { NavLinkProps } from '@sempods/app-ui';
 import type { DraftOf } from '@sempods/client-sdk/edit';
 import { NoteFields } from '../NoteEditor.tsx';
 import { NoteRow } from '../NoteRow.tsx';
 import { note } from '../note.ts';
-import { places } from '../places.ts';
+import { places, type PlaceLink } from '../places.ts';
 import { app } from '../sempods.generated.ts';
 import { texts } from '../texts.ts';
 import { context, demoAddress, scenario } from './pod.ts';
@@ -68,7 +67,7 @@ export function DemoNotes({ pod }: { readonly pod: BoundPod }) {
     return () => window.removeEventListener('popstate', follow);
   }, []);
 
-  function link(id: string): NavLinkProps {
+  function link(id: string): PlaceLink {
     const path = places.format({ kind: 'item', subject: id, context });
     const href = demoAddress(path);
     return {

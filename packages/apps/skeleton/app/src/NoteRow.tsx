@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
-import type { NavLinkProps } from '@sempods/app-ui';
+import type { PlaceLink } from './places.ts';
 
 export function NoteRow({
   link,
   name,
   children,
 }: {
-  readonly link: NavLinkProps;
+  readonly link: PlaceLink;
   readonly name: string;
   readonly children?: ReactNode;
 }) {

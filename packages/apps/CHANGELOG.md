@@ -14,11 +14,13 @@ configuration choices and the SDK migration.
 
 ### Upgrade notes
 
-- Existing apps and their previews stay as they are. For a new app run
-  `pnpm run dev <id> --demo` and use the printed link. The flag only adds
-  `?demo` to the address. Check the app's entry before using it with an
-  older app. To adopt the demo, adapt the skeleton's development entry,
-  `src/demo/`, Oxigraph dev dependency and Vite exclusion together.
+- Existing apps keep their own preview. For a new app run
+  `pnpm run dev <id> --demo` and first open the printed link (for example
+  `/notes?demo`). It bypasses a previous local preview's service worker.
+  New apps use a separate port for `pnpm run preview`. To adopt the demo
+  in an older app, adapt the skeleton's development entry, `src/demo/`,
+  shared note components, Oxigraph dev dependency and Vite configuration
+  together before trying the link.
 
 ## 0.13.0
 

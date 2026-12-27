@@ -18,6 +18,7 @@ import {
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { devAddress } from './dev.mjs';
 import {
   APP_LANGUAGES,
   AUTO,
@@ -260,7 +261,7 @@ function main() {
     }
   }
   console.log(`Try the examples: pnpm run dev ${app.id} --demo`);
-  console.log(`Then open http://127.0.0.1:${app.devPort}${app.path}?demo`);
+  console.log(`Then open ${devAddress(app, true)}`);
 }
 
 if (

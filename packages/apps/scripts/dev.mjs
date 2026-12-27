@@ -8,9 +8,9 @@ import { describedApp } from './lib/describe.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { pnpm, scriptArgs } from './lib/pnpm.mjs';
 
-/** The development address of a described app. */
+/** The demo enters outside the scope of any old preview at app.path. */
 export const devAddress = (app, demo = false) =>
-  `http://127.0.0.1:${app.devPort}${app.path}${demo ? '?demo' : ''}`;
+  `http://127.0.0.1:${app.devPort}${demo ? app.path.slice(0, -1) + '?demo' : app.path}`;
 
 /** Every app with its name and development address, and how to start one. */
 export function appListing(root) {

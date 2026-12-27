@@ -57,8 +57,9 @@ Follow [Try it and recover deliberately](app-workflow.md#try-it-and-recover-deli
 Run `pnpm run check`. Give the person one working link and one action to
 try in their own words. Say what they should see and what resets on reload.
 Ask what they would change. A test Pod can wait until they want a live trial.
-For that trial, use the agreed scope and the ordinary app address without
-`?demo`, keeping the hostname and port through sign-in.
+For that trial, use the agreed scope and the ordinary app address from
+`pnpm run dev <id>` (for example `/notes/`). Keep the hostname and port
+through sign-in.
 
 ## Choose repository preferences (optional)
 

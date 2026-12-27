@@ -849,7 +849,7 @@ describe('new-app', () => {
     visit(join(dir, 'src'));
     assert.deepEqual(
       [...new Set(kitImports)].sort(),
-      ['AddressModel', 'I18nProvider', 'Nav', 'NavLinkProps', 'replaceUrl', 'useNav'].sort(),
+      ['AddressModel', 'I18nProvider', 'Nav', 'replaceUrl', 'useNav'].sort(),
     );
     assert.deepEqual(staticProblems(root), []);
     // The kit's frame stays the default.
@@ -2052,14 +2052,18 @@ describe('dev', () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+  it('enters the demo outside the scope of a previous preview worker', () => {
+    createApp(root, { id: 'konsum', title: 'Einkauf', language: 'de' });
+    const app = describedApp(root, readApps(root).apps[0]);
+    assert.equal(devAddress(app, true), `http://127.0.0.1:${app.devPort}/konsum?demo`);
+    assert.equal(devAddress(app), `http://127.0.0.1:${app.devPort}/konsum/`);
+  });
+
   it('lists every app with its address when no app is named', () => {
     assert.match(appListing(root), /no apps yet[\s\S]*pnpm run new-app <id>/);
     createApp(root, { id: 'konsum', title: 'Einkauf', language: 'de' });
     createApp(root, { id: 'notes', title: 'Notes', language: 'en' });
     const { apps } = readApps(root);
-    const app = describedApp(root, apps[0]);
-    assert.equal(devAddress(app, true), `http://127.0.0.1:${app.devPort}/konsum/?demo`);
-    assert.equal(devAddress(app), `http://127.0.0.1:${app.devPort}/konsum/`);
     assert.equal(
       appListing(root),
       [

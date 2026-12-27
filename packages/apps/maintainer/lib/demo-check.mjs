@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { devAddress } from '../../scripts/dev.mjs';
 
 // Starting Vite in this process can set NODE_ENV for later builds too.
 export async function withNodeEnv(value, run) {
@@ -16,24 +17,49 @@ export async function withNodeEnv(value, run) {
   }
 }
 
+// Reproduce a local preview from before the port split. Prove its worker
+// serves navigations, then give that very origin to the development server.
+async function installPreviewWorker(app, preview, page) {
+  const built = await withNodeEnv('production', () => preview({
+    root: app,
+    preview: { host: '127.0.0.1', port: 0, strictPort: true },
+    logLevel: 'silent',
+  }));
+  try {
+    const url = built.resolvedUrls.local[0];
+    await page.goto(url);
+    await page.getByRole('button', { name: 'Sign in' }).waitFor();
+    await page.waitForFunction(async () =>
+      (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+    assert.ok((await page.reload()).fromServiceWorker());
+    await page.goto('about:blank');
+    return { port: Number(new URL(url).port), devPort: built.config.server.port };
+  } finally {
+    await built.close();
+  }
+}
+
 // Use the owner's Vite and config on a free loopback port. A routed context
 // disables HTTP caching, so a second WASM request on one page is observable.
 export async function demoCheck({ app, chromium, reader = false }) {
   const vite = createRequire(join(app, 'package.json')).resolve('vite');
-  const { createServer } = await import(pathToFileURL(vite).href);
-  const server = await withNodeEnv('development', () => createServer({
-    root: app,
-    server: { host: '127.0.0.1', port: 0, strictPort: false },
-    logLevel: 'silent',
-  }));
+  const { createServer, preview } = await import(pathToFileURL(vite).href);
   const browser = await chromium.launch();
+  let server;
   try {
-    await server.listen();
-    const base = server.resolvedUrls.local[0];
     const page = await browser.newPage({
       locale: 'en', viewport: { width: 375, height: 812 },
     });
     page.setDefaultTimeout(15000);
+    const old = reader ? null : await installPreviewWorker(app, preview, page);
+    server = await withNodeEnv('development', () => createServer({
+      root: app,
+      server: { host: '127.0.0.1', port: old?.port ?? 0, strictPort: !!old },
+      logLevel: 'silent',
+    }));
+    if (old) assert.notEqual(server.config.preview.port, old.devPort);
+    await server.listen();
+    const base = server.resolvedUrls.local[0];
     const errors = [];
     let wasm = 0;
     let broken = false;
@@ -74,7 +100,10 @@ export async function demoCheck({ app, chromium, reader = false }) {
     const title = byName('textbox', 'Title');
     const save = byName('button', 'Save');
 
-    await page.goto(base + '?demo');
+    const { pathname, port } = new URL(base);
+    const first = await page.goto(devAddress({ path: pathname, devPort: port }, true));
+    assert.equal(first.fromServiceWorker(), false);
+    assert.equal(first.request().redirectedFrom(), null);
     if (reader) {
       await page.getByText('The night ferry', { exact: true }).waitFor();
       assert.deepEqual(await page.getByRole('listitem').allTextContents(), ['The night ferry · boats, travel']);
@@ -83,9 +112,13 @@ export async function demoCheck({ app, chromium, reader = false }) {
       return;
     }
     await original.waitFor();
+    assert.equal(page.url(), base + '?demo');
+    assert.equal(await page.evaluate(async () => !!await navigator.serviceWorker.getRegistration()), false);
     await isolated();
     await original.click();
     assert.match(page.url(), /\/items\/[^?]+\?context=.+&demo$/);
+    const id = new URL(page.url()).pathname.split('/').at(-1);
+    assert.equal(Buffer.from(id, 'base64url').toString(), base + 'data/examples.ttl#stamps');
     assert.equal(await byName('textbox', 'Text').inputValue(), 'Ten for the holiday cards.');
     await title.fill('Send cards');
     await save.click();
@@ -130,10 +163,10 @@ export async function demoCheck({ app, chromium, reader = false }) {
     await page.goto(base + '?demo');
     await page.getByText('The local demo could not start.', { exact: false }).waitFor();
     await isolated();
-    console.log('✓ phone demo reads, edits, resets, reopens and retries without SDK session access');
+    console.log('✓ phone demo bypasses the old preview worker and reopens relative examples without SDK session access');
   } finally {
     await browser.close();
-    await server.close();
+    await server?.close();
   }
 }
 

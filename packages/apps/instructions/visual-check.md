@@ -7,9 +7,13 @@ says when.
 ## Give the owner a preview they can use
 
 Use an existing app's own synthetic preview. For a new app run
-`pnpm run dev <id> --demo` and open the printed address ending in `?demo`.
-The flag only selects the link. An older app needs its own development
-entry for that link to be safe. Check the entry before trying it.
+`pnpm run dev <id> --demo` and open the printed address exactly as shown,
+for example `/notes?demo`. Open it once before using a saved detail link.
+An older local preview's service worker can still serve the ordinary app
+under `/notes/`. The printed link bypasses that worker and unregisters it
+without clearing the sign-in. New local builds use a separate preview port.
+The flag only selects the link. Check that an older app has its own demo
+entry before trying it.
 
 Adapt `src/demo/Notes.tsx` with the screen. In the starter, open “Buy stamps”,
 change the title and save. The list shows the new title. **Reset** or a
@@ -20,7 +24,8 @@ and display. Give the owner just the working link and one action from
 their domain, the expected result and the reset behavior.
 
 `src/demo/pod.ts` loads the public synthetic `data/examples.ttl` into one
-named graph in Oxigraph. Try `?demo=sparse` (a note without text),
+named graph in Oxigraph. Relative IRIs resolve against the examples file,
+even on a detail page. Try `?demo=sparse` (a note without text),
 `?demo=many` (longer rows), `?demo=slow` (two seconds) and `?demo=fail`
 (first read fails, then retry). Adapt the sparse and volume cases with the
 domain. Keep generated variations and private test fixtures under
@@ -29,7 +34,7 @@ domain. Keep generated variations and private test fixtures under
 Reopen a detail link and try a fresh tab. Keep the development-only import
 in `src/main.tsx` separate from the live runtime even on failure. Check
 that the demo never requests a Pod or restores a session. Check the ordinary
-address without `?demo` for the expected SDK access. In production and
+address (for example `/notes/`) for the expected SDK access. In production and
 hosted previews the ordinary entry applies even with `?demo`. Keep the
 demo, its WASM and fixtures out of those builds and their service workers.
 
