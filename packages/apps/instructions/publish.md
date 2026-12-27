@@ -179,8 +179,8 @@ Every host, whatever it is:
   file, and Netlify and Cloudflare Pages take it from the generated
   `_headers`. Serve the shapes and examples as `text/turtle` and the guide
   as `text/markdown`. On another host, configure those headers for the files;
-- keeps other sites from framing the pages with `X-Frame-Options: DENY` and
-  `Content-Security-Policy: frame-ancestors 'none'` on every response, and
+- serves the full generated `Content-Security-Policy` and
+  `X-Frame-Options: DENY` on every response, including the callback, and
   serves each app's `sw.js` and `manifest.webmanifest` with
   `Cache-Control: public, max-age=0, must-revalidate`, so an installed app
   sees a new deploy. Netlify and Cloudflare Pages take them from the
@@ -190,11 +190,9 @@ Every host, whatever it is:
 - keeps the browser's default referrer policy or a stricter one, loads no
   third-party resources on the callback route, and keeps full callback URLs
   out of host and CDN logs;
-- injects nothing into the pages, such as a badge or an analytics snippet:
-  injected code runs in the origin that holds the Pod sessions. Turn it off
-  before anyone opens the site, because an app's service worker keeps the
-  pages as it first cached them, injection included, until the app's own
-  files change.
+- delivers the generated pages intact. Disable badges, injected analytics
+  and script rewriting before anyone opens them. A browser can block an
+  injected script while the HTML containing it stays in the app's cache.
 
 Build command `pnpm run build-site`, publish directory `site-dist`.
 
@@ -207,11 +205,90 @@ resource pattern. Apps with routes only need no rewrite. Apps with resource
 patterns need a host that reads `_redirects`, such as Netlify, Cloudflare
 Pages or Workers Static Assets.
 
-Headers of your own, such as a content security policy, go after the
-generated rules: append them to `site-dist/_headers` in the build command,
-after `pnpm run build-site`. Cloudflare Pages joins the values of a header
-that two matching rules set, so do not repeat a generated header. Keep the framing
-refusal: the SDK does not support sign-in inside a frame of another site.
+### Script policy and custom headers
+
+Publish the pages, assets, worker and `_headers` from the same build.
+For production and every preview, `build-site` hashes the catalog scripts
+and each app's small loader. The loader preloads the Vite entry and its
+static imports with integrity checks while the page loads. On a published
+site or preview, `DOMContentLoaded` has already fired when the entry and
+its imports run. Start directly in the entry. In code shared with an
+earlier script, wait for that event only if `document.readyState === 'loading'`
+and start immediately otherwise. Current browsers with CSP `'strict-dynamic'` let
+trusted code load its dependencies. Check older browsers and embedded
+views before relying on them. Never use an address from a URL parameter,
+Pod or page element as a script source in trusted code.
+
+The policy blocks unapproved inline and same-origin script tags, base URL
+changes, plugins and framing. It allows workers from the app origin and
+leaves the choice of Pod open. Apps sharing an origin still trust one
+another. The policy cannot protect against a compromised host or build.
+
+- Import app code through the main module. For a small, reviewed script
+  that must run before the splash, use `<script data-sempods-startup>` in
+  `apps/<id>/index.html`. The built code must match that source. Run
+  `pnpm run check` before pushing. It checks startup scripts even before
+  a site is configured. Keep the Vite build and the generated Workbox
+  options. Move inline handlers to event listeners. Avoid code requiring
+  `eval`.
+- Production and preview pages block `blob:` workers. Bundle a worker as a separate
+  file on the same origin, for example with
+  `new Worker(new URL('./search.worker.ts', import.meta.url), { type: 'module' })`.
+- WebAssembly compilation is off by default. If an app needs it, set
+  `"wasm": true` on that app's entry in `apps.json` and run
+  `pnpm run regenerate`. This adds `'wasm-unsafe-eval'` to the **whole
+  site's** script policy, including file workers. A single app, even a
+  draft, enables it for every app on the site. JavaScript `eval` and
+  `new Function` stay blocked. The local Oxigraph demo needs no opt-in.
+- Mark each app that needs WebAssembly. Without the opt-in it works
+  locally and fails only in the browser after publication. `check` and
+  `build-site` warn when a build contains a `.wasm` file and the app has
+  no `wasm` field. They cannot see a module embedded in JavaScript. If the
+  app does not use the file, set the field to `false`.
+- Only an opted-in PWA precaches its own built `.wasm` files. Its build
+  stops when a precached file exceeds Workbox's default of 2 MiB. For a
+  larger file, raise the limit in the app's `vite.config.ts` and keep the
+  generated options. Test a reload offline.
+
+  ```ts
+  VitePWA({
+    ...pwa,
+    workbox: { ...pwa.workbox, maximumFileSizeToCacheInBytes: 8 * 1024 * 1024 },
+  })
+  ```
+
+- To withdraw an opt-in, set the field to `false` or remove it, regenerate
+  and rebuild. The first opt-in and the last withdrawal trigger an update
+  for every installed app. Republish the whole site and check the new
+  policy after closing and reopening each app.
+- Append unrelated headers after the build. Remove any older rule that
+  replaces or detaches the CSP. Keep the framing refusal for sign-in.
+  If the owner already embeds a public page, change only `frame-ancestors`
+  in a copy of the freshly generated policy for those paths. On Pages
+  [detach the earlier headers](https://developers.cloudflare.com/pages/configuration/headers/)
+  on the specific paths and set that complete policy. An existing
+  `site-headers` with rules like the following can use the
+  [framing example](examples/frame-headers.mjs).
+
+  ```text
+  /news/*
+    ! X-Frame-Options
+    ! Content-Security-Policy
+    Content-Security-Policy: frame-ancestors https://intranet.example.org
+  ```
+
+  Replace the step that appends that file with
+  `node node_modules/@sempods/apps/instructions/examples/frame-headers.mjs`
+  after each `pnpm run build-site`. Check the final header on both the
+  exception and an ordinary page. If only a host override changes, also
+  change the affected app's source HTML so installed copies refresh it.
+- The worker refreshes cached HTML when that app's page, its own scripts
+  or a shared CSP directive changes. Changes confined to the catalog or
+  another app's hashes do not prompt an update. Until this app next updates,
+  its cached policy can still allow a withdrawn hash from elsewhere on the
+  same site. To retire it across all installed apps, change each affected
+  app's HTML as well. After updating, close every window of the app, reopen
+  it and check the response served by its worker.
 
 ### Netlify (tested)
 
@@ -269,7 +346,9 @@ order:
 4. Before anyone opens the site, turn off Project configuration → General →
    "Powered by Netlify" badge (on by default for newer free projects): it
    injects a script into every page, the callback included. Check that no
-   page still contains `/.netlify/scripts/hud`.
+   page still contains `/.netlify/scripts/hud`. If this cannot be disabled,
+   pause publication and discuss a compatible host with the owner. A CSP
+   block alone does not establish compatibility with a given plan.
 5. In the first deploy's log, Node comes from `.node-version` and pnpm from
    `packageManager` (through Corepack); nothing needs setting. Deploy previews
    of pull requests fail on purpose, as `netlify.toml` says; the owner may
@@ -362,8 +441,14 @@ Pages serves `<id>/callback.html` at `/<id>/callback` and reads the generated
 `_redirects` and `_headers`. Without the top-level `404.html` it would serve
 the overview for every unknown path. It reads at most 100 rules from
 `_headers`; `build-site` writes up to nine shared by all apps, with `:app`
-for the app's path, and two per app, so about 45 apps fit, and it warns
-when the file has more. Rules of your own count too.
+for the app's path, and two per app. It warns if trailing links may be
+dropped and stops if the policy line exceeds the
+[2,000-character limit](https://developers.cloudflare.com/pages/configuration/headers/#limits).
+The builder enforces this line limit on every host. With four catalog
+hashes (a multilingual site with listed apps), 30 more distinct hashes
+fit. That covers **30 apps** with just their loaders, or **15 apps** if
+each also has its own distinct startup script. Drafts count too. Identical
+scripts share one hash. Count custom rules and spaces too.
 
 #### Direct upload from GitHub Actions
 
@@ -648,7 +733,9 @@ Use the configured origin for sign-in. The Workers deployment and preview
 setup still need a live check.
 
 A host without `_redirects` support, such as GitHub Pages, serves apps with
-routes only. Resource addresses there show the not-found page.
+routes only. Resource addresses there show the not-found page. A host that
+ignores `_headers` needs equivalent response headers generated on each
+build. Without them the script and framing protections are missing.
 
 ### Secrets
 
@@ -665,7 +752,7 @@ SDK's `deployment.md`.
    - `curl -s -o /dev/null -D - 'https://<host>/<id>/callback?code=x&state=y'`
      (a GET, as the browser sends it) returns `200` and no `Location`, with
      `x-frame-options: DENY` and
-     `content-security-policy: frame-ancestors 'none'`;
+     the complete `content-security-policy` from this build's `_headers`;
    - `curl -s 'https://<host>/<id>/did.json'` returns the JSON with
      `"id": "did:web:<host>:<id>"`;
    - `curl -s -D - 'https://<host>/<id>/app.jsonld'` returns the JSON with
@@ -682,8 +769,11 @@ SDK's `deployment.md`.
      e.g. `curl -s -i 'https://<host>/<id>/tasks/abc?context=x'`.
      Expect `200`, no `Location`, the framing headers and the same HTML as
      `/<id>/`. An undeclared path must still return `404`.
-   - the callback page, `curl -s 'https://<host>/<id>/callback?code=x&state=y'`,
-     loads no script but the app's own (`/<id>/assets/…`).
+   - compare the scripts in the returned HTML with the build at the
+     overview, detail page, start, callback with dummy parameters and 404.
+     Inspect the final response of any public-page function too. Then
+     check the browser's network and CSP messages separately to see what
+     actually loaded or was blocked. Test language switching and sharing.
 2. In a fresh browser profile on the published site, the owner signs in to
    each editor, grants only the intended context, saves something and
    reloads. For a reader, open it as its audience would: anonymously for a

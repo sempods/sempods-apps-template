@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { escapeHtml } from '../scripts/lib/html.mjs';
+import { SHELL_REVISION } from '../scripts/lib/script-policy.mjs';
 
 const TOUCH_ICON = 'apple-touch-icon.png';
 
@@ -123,7 +124,7 @@ export function sempodsPage({
  * update applies once every window is closed. The manifest's screenshots stay
  * out of the precache.
  */
-export function sempodsPwa({ base, manifest, addresses }) {
+export function sempodsPwa({ base, manifest, addresses, wasm = false }) {
   const { background_color, theme_color, icons, ...about } = manifest;
   // Screenshots are for install dialogs and stores, not for the app offline.
   // A browser reads each src relative to the manifest, which lies at base.
@@ -147,8 +148,19 @@ export function sempodsPwa({ base, manifest, addresses }) {
     },
     workbox: {
       // Precache the built shell only; nothing is cached at runtime.
-      globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+      globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}', ...(wasm ? ['**/*.wasm'] : [])],
       globIgnores: ['**/node_modules/**/*', ...screenshots],
+      // Only a published build finalizes the shell with this app's script
+      // hashes after Vite exits. Standalone builds keep Workbox's revision.
+      ...(process.env.SEMPODS_SITE_BUILD === '1' && {
+        manifestTransforms: [
+          async (entries) => ({
+            manifest: entries.map((entry) => entry.url === 'index.html'
+              ? { ...entry, revision: SHELL_REVISION }
+              : entry),
+          }),
+        ],
+      }),
       runtimeCaching: [],
       // Serve the cached shell only for the app's own addresses, with any
       // query. The callback, Pod and login pages always go to the network.

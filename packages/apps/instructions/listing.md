@@ -9,7 +9,9 @@ screenshots are safe to publish even for a draft.
 
 `apps.json` has `schemaVersion: 2` and an `apps` array. Each entry records
 `id`, `language`, `path`, `devPort` and `pwa`, plus optional `routes`,
-`resources` and [listing status](publish.md#show-an-app-as-a-draft).
+`resources`, [listing status](publish.md#show-an-app-as-a-draft) and
+[`wasm`](publish.md#script-policy-and-custom-headers). WebAssembly is off
+by default. Opting in enables compilation across the entire site.
 Only `pnpm run configure-site` writes the optional `site` and regenerates
 every app's configuration from it. Do not add other deployment fields.
 

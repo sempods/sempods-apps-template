@@ -57,6 +57,7 @@ import { builtPageProblems } from './lib/page.mjs';
 import { ifPresent, readJson, writeJson } from './lib/json.mjs';
 import {
   catalogIcon,
+  catalogScripts,
   detailPath,
   renderAppPage,
   renderNotFound,
@@ -81,6 +82,7 @@ import {
   siteCatalog,
 } from './lib/published.mjs';
 import { SDK } from './lib/sdk.mjs';
+import { appShell, MODULES, reviseShell, sitePolicy, wasmWarning } from './lib/script-policy.mjs';
 import { textCompleteness, uiLanguages } from './lib/texts.mjs';
 
 export const SITE_DIR = 'site-dist';
@@ -97,9 +99,10 @@ function appBuild(appDir, mode, outDir, values = {}) {
   const args = [
     ...['run', 'build', '--mode', mode],
     ...['--outDir', relative(appDir, outDir), '--emptyOutDir'],
+    '--manifest', MODULES,
   ];
   // Only build-site sets them, and only for the mode that reads them.
-  const env = { ...process.env };
+  const env = { ...process.env, SEMPODS_SITE_BUILD: '1' };
   for (const name of Object.values(PREVIEW_ORIGIN_VALUES)) delete env[name];
   Object.assign(env, values);
   return pnpm(args, { cwd: appDir, env }).status === 0;
@@ -275,7 +278,12 @@ export function buildSite(
   const origin = previewOrigin ?? site[profile];
   const descriptions = [];
 
+  // The header covers the entire site, including drafts. Every cached
+  // shell must pick up the first opt-in and the last withdrawal.
+  const wasm = apps.some((app) => app.wasm === true);
+  const policyFor = (scripts) => sitePolicy(scripts, { wasm });
   const entries = [];
+  const scripts = [];
   const warnings = [];
   const rewrites = [];
   for (const app of apps) {
@@ -293,13 +301,18 @@ export function buildSite(
           });
     if (!built) throw new Error(`apps/${app.id}: the build failed.`);
     const index = join(appOut, 'index.html');
-    const html = ifPresent(() => readFileSync(index, 'utf8'));
-    if (html === undefined)
+    const builtHtml = ifPresent(() => readFileSync(index, 'utf8'));
+    if (builtHtml === undefined)
       throw new Error(
         `apps/${app.id}: the build wrote no index.html to ${SITE_DIR}/${app.id}; the app's build script must end with vite build.`,
       );
     const pageProblems = builtPageProblems(appOut, app);
     if (pageProblems.length > 0) throw new Error(pageProblems.join('; '));
+    const { html, scripts: allowed } = appShell(app, appDir, appOut, builtHtml);
+    scripts.push(...allowed);
+    writeFileSync(index, html);
+    const undecided = wasmWarning(app, appOut);
+    if (undecided) warnings.push(undecided);
 
     for (const file of RESERVED)
       if (removeIfPresent(join(appOut, file)))
@@ -376,14 +389,18 @@ export function buildSite(
       contract: CONTRACT_RESOURCES.map(({ file, role }) => ({ role, href: `${app.path}${file}` })),
       listed: listed(app),
     });
-    // Last, so it lists every file the app publishes.
+    // A cached page gets the full response policy, but changes to another
+    // app or the catalog alone must not announce an update to this app.
+    if (app.pwa) reviseShell(appOut, app, policyFor(allowed));
+    // Include the final worker and shell bytes in the file digests.
     writeJson(join(appOut, BUILD_LIST), buildList(appOut, app));
   }
 
   const siteDocument = siteCatalog(origin, descriptions, catalog);
   writeJson(join(out, SITE_CATALOG), siteDocument);
   // No search engine should index a preview of the site.
-  const headers = headersFile(apps, { noindex: profile === 'preview' });
+  const policy = policyFor([...catalogScripts(entries, catalog), ...scripts]);
+  const headers = headersFile(apps, { noindex: profile === 'preview', policy });
   writeFileSync(join(out, '_headers'), headers);
   const tooMany = headersProblem(headers);
   if (tooMany) warnings.push(tooMany);

@@ -2,6 +2,7 @@
 // the host's first response and the head after navigation in the browser.
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
+import { moduleLoader, sameScripts, sitePolicy } from '../scripts/lib/script-policy.mjs';
 import {
   applyHead,
   headMarkup,
@@ -12,11 +13,13 @@ import {
 const production = 'https://apps.example.org';
 const preview = 'https://preview--apps.netlify.app';
 const origins = { production, preview: preview + '/' };
+const loader = moduleLoader([['/journal/assets/index-1a2b.js', 'sha256-example']]);
+const policy = sitePolicy([loader]);
 const shell = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <script type="module" crossorigin src="/journal/assets/index-1a2b.js"></script>
+    <script data-sempods-entry>${loader}</script>
     <title>Journal</title>
     <link rel="alternate" type="application/ld+json" href="/journal/app.jsonld">
   </head>
@@ -34,7 +37,7 @@ const next = () =>
         'Content-Length': String(new TextEncoder().encode(shell).length),
         ETag: '"shell"',
         'X-Frame-Options': 'DENY',
-        'Content-Security-Policy': "frame-ancestors 'none'",
+        'Content-Security-Policy': policy,
       },
     }),
   );
@@ -86,7 +89,8 @@ describe('public resource pages', () => {
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('x-frame-options'), 'DENY');
-    assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'none'");
+    assert.equal(response.headers.get('content-security-policy'), policy);
+    assert.ok(sameScripts(shell, html));
     assert.equal(response.headers.get('x-robots-tag'), null);
     for (const name of ['content-length', 'etag'])
       assert.equal(response.headers.get(name), null, name);

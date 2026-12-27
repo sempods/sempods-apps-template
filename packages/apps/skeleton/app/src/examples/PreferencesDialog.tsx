@@ -21,7 +21,7 @@
 // 3. So the static splash also shows the larger text before the app's
 //    script loads, replace the script that Preferences.tsx adds to <head> in
 //    index.html with this one:
-//    <script>
+//    <script data-sempods-startup>
 //      try {
 //        const { appearance, largeText } =
 //          JSON.parse(localStorage.getItem('__APP_ID__:preferences')) ?? {};

@@ -33,6 +33,7 @@ import {
   themeProblems,
 } from './lib/themes.mjs';
 import { builtPageProblems, pageProblems } from './lib/page.mjs';
+import { appShell, MODULES, wasmWarning } from './lib/script-policy.mjs';
 import { migrationState } from './migrate.mjs';
 import { PACKAGE } from './lib/shared.mjs';
 import { readJson, writeJson } from './lib/json.mjs';
@@ -443,14 +444,25 @@ async function main() {
       step(`apps/${app.id}: data contract`, false);
     }
     step(`apps/${app.id}: lint`, run(['run', 'lint'], dir));
-    const built = run(['run', 'build'], dir);
+    const built = run(['run', 'build', '--manifest', MODULES], dir);
     step(`apps/${app.id}: typecheck and build`, built);
-    // The build's page: its title, splash and colours are filled in.
-    if (built)
-      for (const problem of builtPageProblems(join(dir, 'dist'), app)) {
+    if (built) {
+      const out = join(dir, 'dist');
+      const problems = builtPageProblems(out, app);
+      try {
+        // Validate the same scripts as build-site, leaving the local HTML
+        // and Workbox revision intact. No published origin is required.
+        appShell(app, dir, out, readFileSync(join(out, 'index.html'), 'utf8'));
+      } catch (error) {
+        problems.push(error.message);
+      }
+      for (const problem of problems) {
         console.error(`✗ ${problem}`);
         failures.push(problem);
       }
+      const warning = wasmWarning(app, out);
+      if (warning) console.warn(`check: ${warning}`);
+    }
     step(`apps/${app.id}: tests`, run(['run', 'test'], dir));
   }
   // Outside the workspace, an app finds only what its own package.json

@@ -245,7 +245,7 @@ function pwaSource(app, colours, icons) {
   if (screenshots.length > 0)
     about.push(`    screenshots: [\n${screenshots.join('\n')}\n    ],`);
   return `sempodsPwa({
-  base,
+  base,${app.wasm ? '\n  wasm: true,' : ''}
   // The installed app's manifest, from app.json and the app's theme.
   manifest: {
 ${about.join('\n')}

@@ -8,6 +8,12 @@ configuration choices and the SDK migration.
 
 ### Changes
 
+- Site builds generate an enforced script policy for the catalog and apps,
+  including previews. Each app preloads its entry and static imports.
+  Installed apps refresh cached pages for their own changes and shared
+  policy changes. Editing another app alone does not trigger an update
+  notice. The browser theme colour resyncs when a late stylesheet loads
+  (#279).
 - Shared record links use the app directory as the rewrite target (#278).
   Cloudflare could redirect an explicit `index.html` target to the app's
   start page and lose the record identifier. Netlify uses the same rule.
@@ -20,6 +26,29 @@ configuration choices and the SDK migration.
 
 ### Upgrade notes
 
+- Rebuild and publish the whole site together. Follow the
+  [script policy and custom headers](instructions/publish.md#script-policy-and-custom-headers)
+  guide before deploying. Remove stale CSP overrides, including framing-only
+  rules. Import extra scripts from the app entry or mark reviewed inline
+  startup code in `index.html` with `data-sempods-startup` (including earlier
+  settings examples). Run `pnpm run check` to catch unmarked startup
+  scripts before pushing. Preserve the generated PWA manifest transforms.
+  A cached page can retain other apps' old hashes until its next update.
+  The published entry and its imports run after `DOMContentLoaded`. Start
+  directly or wait for that event only while `document.readyState === 'loading'`.
+  Bundle workers as same-origin files. Blob workers stay blocked.
+- WebAssembly is off by default. For each app that needs it, set
+  `"wasm": true` in its `apps.json` entry and run `pnpm run regenerate`.
+  This permits compilation across the entire site, including drafts and
+  file workers. `check` and `build-site` warn about a built `.wasm` file
+  in an app without the field. Set it to `false` if the file is unused.
+  Only opted-in PWAs precache their local `.wasm` files, by default up to
+  2 MiB each.
+  The local demo needs no change. After the first opt-in or the last
+  withdrawal, rebuild and publish the site and let every installed app
+  update.
+  Check delivered markup, browser execution and an installed app after
+  closing and reopening all windows.
 - Existing apps keep their own preview. For a new app run
   `pnpm run dev <id> --demo` and first open the printed link (for example
   `/notes?demo`). It bypasses a previous local preview's service worker.

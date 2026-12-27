@@ -44,6 +44,7 @@ import { checkLinks } from './lib/links.mjs';
 import { articleReaderCheck } from './lib/article-reader-check.mjs';
 import { settingsCheck } from './lib/settings-check.mjs';
 import { sharedContextsCheck } from './lib/shared-contexts-check.mjs';
+import { cachedPolicyCheck, checkStartup, policyHeaders, scriptPolicyCheck } from './lib/script-policy-check.mjs';
 import { checkDemoOutput, demoCheck, withNodeEnv } from './lib/demo-check.mjs';
 
 // A source-pair check before the SDK is released. Overrides stay in the
@@ -526,7 +527,8 @@ async function frameCheck(repo, app) {
  * long names inside and the focus in place; then it goes again, so the
  * later steps see one app.
  */
-async function ownDesignSystemCheck(repo) {
+async function ownDesignSystemCheck(repo, engines) {
+  const [chromium] = engines;
   const id = 'own-design';
   const app = join(repo, 'apps', id);
   const themes = join(repo, 'themes');
@@ -551,6 +553,7 @@ async function ownDesignSystemCheck(repo) {
       }],
     }];
     writeJson(config, lint);
+    checkStartup(repo, app);
     pnpmRun(repo, 'check', '--standalone', id);
     const page = readFileSync(join(app, 'dist', 'index.html'), 'utf8');
     if (!page.includes('content="#ffffff"') || !/light-dark\(#ffffff, ?#ffffff\)/.test(page))
@@ -577,10 +580,40 @@ async function ownDesignSystemCheck(repo) {
     if (skipped.status !== 0 || !/apps\/own-design builds without the stylesheet of @sempods\/app-ui/.test(skipped.stdout))
       throw new Error(`check:theme did not skip the app on its own design system:\n${skipped.stdout}${skipped.stderr}`);
     await frameCheck(repo, app);
+    const origin = 'https://preview--apps.example.org';
+    const site = join(repo, 'site-dist');
+    const listing = readJson(join(repo, 'apps.json'));
+    listing.catalog = { lang: 'en', name: 'Apps', name_localized: { de: 'Anwendungen' } };
+    const draft = listing.apps.find((item) => item.id === id);
+    draft.routes = ['open'];
+    draft.listing = 'draft';
+    draft.wasm = true;
+    writeJson(join(repo, 'apps.json'), listing);
+    pnpmRun(repo, 'configure-site', '--production', PRODUCTION, '--preview', origin);
+    pnpmRun(repo, 'build-site', '--profile', 'preview');
+    const preview = { site, origin, fixture: FIXTURE, draft: id };
+    for (const engine of engines)
+      await scriptPolicyCheck({ engine, ...preview, wasm: true, colorScheme: 'dark' });
+    // Withdraw the draft's opt-in. The other app has identical code but
+    // must pick up the stricter shared policy after close and reopen.
+    await cachedPolicyCheck({
+      chromium, ...preview,
+      rebuild: () => {
+        const file = join(repo, 'apps.json');
+        const configured = readJson(file);
+        delete configured.apps.find((item) => item.id === id).wasm;
+        writeJson(file, configured);
+        pnpmRun(repo, 'regenerate');
+        pnpmRun(repo, 'build-site', '--profile', 'preview');
+      },
+    });
+    for (const engine of engines)
+      await scriptPolicyCheck({ engine, ...preview });
   } finally {
     rmSync(app, { recursive: true, force: true });
     rmSync(themes, { recursive: true, force: true });
     writeFileSync(join(repo, 'apps.json'), manifest);
+    pnpmRun(repo, 'regenerate');
     run('pnpm', [...INSTALL], repo);
   }
   console.log(
@@ -710,6 +743,7 @@ async function appThemeCheck(repo) {
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
   const site = join(repo, 'site-dist');
+  const headers = policyHeaders(site);
   const mime = {
     '.html': 'text/html',
     '.js': 'text/javascript',
@@ -735,6 +769,7 @@ async function appThemeCheck(repo) {
         );
         if (!existsSync(file)) return route.abort();
         await route.fulfill({
+          headers,
           body: readFileSync(file),
           contentType: mime[extname(file)] ?? 'application/octet-stream',
         });
@@ -918,6 +953,7 @@ async function overviewCheck(repo) {
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
   const site = join(repo, 'site-dist');
+  const headers = policyHeaders(site);
   const mime = {
     '.html': 'text/html',
     '.js': 'text/javascript',
@@ -931,6 +967,7 @@ async function overviewCheck(repo) {
       const file = join(site, path.endsWith('/') ? `${path}index.html` : path);
       if (!existsSync(file)) return route.fulfill({ status: 404, body: '' });
       await route.fulfill({
+        headers,
         body: readFileSync(file),
         contentType: mime[extname(file)] ?? 'application/octet-stream',
       });
@@ -2006,6 +2043,14 @@ try {
     'installed snapshot',
   );
 
+  const { chromium, webkit } = createRequire(
+    realpathSync(join(repo, 'node_modules/@sempods/apps/package.json')),
+  )('playwright');
+  const engines = process.env.SEMPODS_TEST_WEBKIT === '1' ? [chromium, webkit] : [chromium];
+  const site = join(repo, 'site-dist');
+  const empty = 'https://empty.apps.example.org';
+  pnpmRun(repo, 'build-site', '--preview-origin', empty);
+  for (const engine of engines) await scriptPolicyCheck({ engine, site, origin: empty });
   pnpmRun(repo, 'new-app', FIXTURE, '--title', 'Self test');
   // Verify the executable pnpm selects, not just the installed package
   // version: the tooling's TypeScript 6 must not shadow the app's compiler.
@@ -2016,9 +2061,6 @@ try {
     join(app, 'src', 'strict-env.d.ts'),
     'interface ViteTypeOptions {\n  strictImportMetaEnv: unknown;\n}\n',
   );
-  const { chromium } = createRequire(
-    realpathSync(join(repo, 'node_modules/@sempods/apps/package.json')),
-  )('playwright');
   // The contract and demo must both accept document-relative subjects.
   const examples = join(app, 'data/examples.ttl');
   writeFileSync(examples, readFileSync(examples, 'utf8').replace(
@@ -2057,12 +2099,14 @@ try {
   standaloneCheck(repo);
   writeFileSync(appSource, overviewSource);
   themeCheck(repo);
-  await ownDesignSystemCheck(repo);
+  await ownDesignSystemCheck(repo, engines);
   ownerIcon(repo);
   await demoCheck({ app, chromium });
   pnpmRun(repo, 'regenerate');
   console.log('✓ installed package creates and checks an app');
   publish(repo);
+  for (const engine of engines)
+    await scriptPolicyCheck({ engine, site, origin: PRODUCTION, fixture: FIXTURE });
   bundleCheck(repo);
   await overviewCheck(repo);
   await appThemeCheck(repo);
@@ -2073,6 +2117,8 @@ try {
     pnpmRun(repo, 'build-site', '--preview-origin', 'https://pr-7.apps.example.org'),
   );
   checkDemoOutput(app, join(repo, 'site-dist', FIXTURE));
+  for (const engine of engines)
+    await scriptPolicyCheck({ engine, site, origin: 'https://pr-7.apps.example.org', fixture: FIXTURE });
   await articleReaderCheck({ repo, fixture: FIXTURE, pnpmRun, chromium });
   previewOriginCheck(repo);
   // Without an ID, dev lists the apps instead of starting one.

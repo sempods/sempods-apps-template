@@ -13,8 +13,10 @@ import {
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { frameHeaders } from '../instructions/examples/frame-headers.mjs';
 import { buildSite } from '../scripts/build-site.mjs';
 import { configureSite } from '../scripts/configure-site.mjs';
+import { catalogScripts } from '../scripts/lib/overview.mjs';
 import {
   CLIENT_LIMIT,
   HEADER_RULE_LIMIT,
@@ -23,6 +25,9 @@ import {
   headersProblem,
   manifestAddresses,
 } from '../scripts/lib/published.mjs';
+import {
+  MODULES, SHELL_REVISION, sameScripts, scriptPolicyFromHeaders, sitePolicy,
+} from '../scripts/lib/script-policy.mjs';
 import { createApp } from '../scripts/new-app.mjs';
 import { regenerate } from '../scripts/regenerate.mjs';
 import { tempRepository } from './fixture.mjs';
@@ -33,15 +38,32 @@ describe('build-site', () => {
   let builds;
   const read = (path) => readFileSync(join(root, 'site-dist', path), 'utf8');
   const exists = (path) => existsSync(join(root, 'site-dist', path));
+  const hash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
+  const allowed = (headers, pages) => {
+    const policy = scriptPolicyFromHeaders(headers);
+    const hashes = new Set(pages.flatMap((page) =>
+      [...page.matchAll(/<script(?! type="application\/ld\+json")[^>]*>([\s\S]*?)<\/script>/g)]
+        .map(([, code]) => hash(code)),
+    ));
+    assert.equal(policy, [
+      "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'", "worker-src 'self'",
+      "script-src 'strict-dynamic' " + [...hashes].sort().join(' '),
+    ].join('; '));
+  };
   // Stands in for the app's `vite build`: what the PWA build would write.
   const build = (appDir, mode, outDir) => {
     builds.push([appDir.split(/[\\/]/).pop(), mode, outDir]);
     mkdirSync(outDir, { recursive: true });
     // Vite copies public/ into the output.
     cpSync(join(appDir, 'public'), outDir, { recursive: true });
+    const id = builds.at(-1)[0];
+    writeFileSync(join(outDir, MODULES), JSON.stringify({
+      'index.html': { file: 'entry.js', isEntry: true },
+    }));
+    writeFileSync(join(outDir, 'entry.js'), 'export default ' + JSON.stringify(id));
     writeFileSync(
       join(outDir, 'index.html'),
-      `<!doctype html><html><head><title>x</title></head><p>${mode}</p></html>`,
+      `<!doctype html><html><head><title>x</title><script type="module" src="/${id}/entry.js"></script></head><p>${mode}</p></html>`,
     );
     // The PWA plugin writes the manifest from the generated configuration:
     // sempodsPwa takes the app's path as identity, start and scope.
@@ -49,11 +71,13 @@ describe('build-site', () => {
     const scope = /= sempodsPwa\(/.test(vite)
       ? vite.match(/^export const base = (".*");$/m)?.[1]
       : undefined;
-    if (scope)
+    if (scope) {
+      writeFileSync(join(outDir, 'sw.js'), `shell("${SHELL_REVISION}")`);
       writeFileSync(
         join(outDir, 'manifest.webmanifest'),
         JSON.stringify({ id: JSON.parse(scope), start_url: JSON.parse(scope), scope: JSON.parse(scope) }),
       );
+    }
     return true;
   };
   beforeEach(() => {
@@ -108,13 +132,149 @@ describe('build-site', () => {
       assert.equal(catalog['@id'], 'https://apps.example.org/');
       assert.equal(catalog.numberOfItems, 0);
       assert.deepEqual(catalog.itemListElement, []);
+      allowed(file('_headers'), [index, file('404.html')]);
       assert.equal(
         file('_headers').replace(/^#.*\n/gm, ''),
-        "/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n/apps.jsonld\n  Access-Control-Allow-Origin: *\n/\n  Link: </apps.jsonld>; rel=\"alternate\"; type=\"application/ld+json\"\n",
+        `/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: ${scriptPolicyFromHeaders(file('_headers'))}\n/apps.jsonld\n  Access-Control-Allow-Origin: *\n/\n  Link: </apps.jsonld>; rel="alternate"; type="application/ld+json"\n`,
       );
       assert.equal(existsSync(join(empty, 'site-dist', '_redirects')), false);
     } finally {
       rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  it('allows exactly the known catalog scripts and generated app loaders on each origin', () => {
+    configureSite(root, { production: 'https://apps.example.org', preview: 'https://preview.example.org' });
+    for (const options of [{}, { profile: 'preview' }, { previewOrigin: 'https://pr-8.apps.pages.dev' }]) {
+      buildSite(root, { build, ...options });
+      allowed(read('_headers'), [
+        'index.html', '404.html', 'apps/konsum/index.html', 'apps/notes/index.html',
+        'konsum/index.html', 'notes/index.html',
+      ].map(read));
+      for (const app of ['notes', 'konsum']) {
+        assert.ok(!exists(app + '/' + MODULES));
+        const page = read(app + '/index.html');
+        assert.ok(page.includes(hash(read(app + '/entry.js')).slice(1, -1)));
+        assert.equal(page, read(app + '/callback.html'));
+        assert.ok(sameScripts(page, '<!-- <script>example()</script> -->' + page));
+        assert.ok(!sameScripts(page, page + '<script src="/other.js"></script>'));
+        assert.ok(!sameScripts(page, page.replace('entry.src', 'other.src')));
+      }
+    }
+  });
+
+  it('preloads only the static module graph once, with integrity and one early loader', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const split = (dir, mode, out) => {
+      build(dir, mode, out);
+      writeFileSync(join(out, MODULES), JSON.stringify({
+        'index.html': { file: 'entry.js', isEntry: true, imports: ['a', 'b'], dynamicImports: ['lazy'] },
+        a: { file: 'a.js', imports: ['b'] },
+        b: { file: 'b.js', imports: ['a'] },
+        lazy: { file: 'lazy.js' },
+      }));
+      for (const name of ['a.js', 'b.js', 'lazy.js'])
+        writeFileSync(join(out, name), `export default "${name}"`);
+      const file = join(out, 'index.html');
+      const page = readFileSync(file, 'utf8').replace('<head>', `<head>
+        <link rel="stylesheet" href="/style.css">
+        <link rel="modulepreload" href="/a.js">
+        <link rel="modulepreload" href="/untrusted.js">`);
+      writeFileSync(file, page);
+      return true;
+    };
+    buildSite(root, { build: split });
+    const page = read('notes/index.html');
+    assert.equal(page.match(/<script\b/g).length, 1);
+    assert.ok(page.includes('<script data-sempods-entry>'));
+    assert.ok(page.indexOf('<script data-sempods-entry>') < page.indexOf('<link rel="stylesheet"'));
+    assert.doesNotMatch(page, /<link rel="modulepreload"|untrusted\.js|lazy\.js/);
+    for (const file of ['entry.js', 'a.js', 'b.js']) {
+      assert.equal(page.split(`/notes/${file}`).length, 2);
+      assert.ok(page.includes(hash(read('notes/' + file)).slice(1, -1)));
+    }
+    allowed(read('_headers'), [
+      'index.html', 'apps/konsum/index.html', 'konsum/index.html', 'notes/index.html',
+    ].map(read));
+    const invalid = (dir, mode, out) => {
+      split(dir, mode, out);
+      const file = join(out, MODULES);
+      const manifest = JSON.parse(readFileSync(file, 'utf8'));
+      manifest.b.file = '../other.js';
+      writeFileSync(file, JSON.stringify(manifest));
+      return true;
+    };
+    assert.throws(() => buildSite(root, { build: invalid }), /invalid static module/);
+  });
+
+  it('checks startup code against the source and rejects extra scripts or a missing worker revision', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const add = (extra) => (...args) => {
+      build(...args);
+      const file = join(args[2], 'index.html');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('</head>', extra + '</head>'));
+      return true;
+    };
+    const startup = '<script data-sempods-startup>\nwindow.theme = true\n</script>';
+    for (const script of [
+      '<script>window.theme = true</script>', startup,
+      '<script type=module src=/konsum/other.js></script>',
+      '<script data-sempods-startup src=/other.js></script>',
+    ])
+      assert.throws(() => buildSite(root, { build: add(script) }), /unexpected script/);
+    for (const id of ['konsum', 'notes']) {
+      const file = join(root, 'apps', id, 'index.html');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('</head>', startup + '</head>'));
+    }
+    buildSite(root, { build: add(startup.replaceAll('\n', '\r\n')) });
+    const digest = hash('\nwindow.theme = true\n');
+    assert.equal(scriptPolicyFromHeaders(read('_headers')).split(digest).length, 2);
+    assert.throws(() => buildSite(root, { build: add(startup.replace('true', 'false')) }), /unexpected script/);
+    assert.throws(() => buildSite(root, { build: add(startup + startup) }), /unexpected script/);
+    assert.throws(() => buildSite(root, { build }), /startup script is missing/);
+    assert.throws(() => buildSite(root, { build: (...args) => {
+      add(startup)(...args);
+      writeFileSync(join(args[2], 'sw.js'), '/* custom */');
+      return true;
+    } }), /Restore VitePWA/);
+  });
+
+  it('keeps new script hashes when an existing Pages rule changes framing', () => {
+    const own = (path) => [
+      path, '  ! X-Frame-Options', '  ! Content-Security-Policy',
+      '  Content-Security-Policy: frame-ancestors https://intranet.example.org',
+    ].join('\n');
+    const overrides = own('/notes') + '\n' + own('/notes/*');
+    for (const code of ['first()', 'next()']) {
+      const policy = sitePolicy([code]);
+      const generated = headersFile([], { policy });
+      const result = frameHeaders(generated, overrides);
+      assert.equal(scriptPolicyFromHeaders(result), policy);
+      const custom = policy.replace("frame-ancestors 'none'", 'frame-ancestors https://intranet.example.org');
+      assert.equal(result.split('Content-Security-Policy: ' + custom).length, 3);
+      assert.throws(() => frameHeaders(generated, overrides.replace('frame-ancestors', 'script-src')), /Review/);
+      assert.throws(() => frameHeaders(generated, own('/notes') + 'x'.repeat(2000)), /2000/);
+      assert.throws(() => frameHeaders(generated, (own('/notes') + '\n').repeat(100)), /100/);
+    }
+    assert.throws(() => frameHeaders('', overrides), /Missing generated/);
+  });
+
+  it('counts indentation and the header name against the Pages line limit', () => {
+    const room = 2000 - '  Content-Security-Policy: '.length;
+    assert.doesNotThrow(() => headersFile([], { policy: 'x'.repeat(room) }));
+    assert.throws(() => headersFile([], { policy: 'x'.repeat(room + 1) }), /2000.*split/);
+    const catalog = catalogScripts([{ listed: true, id: 'notes', languages: ['en', 'de'], name: {} }]);
+    assert.equal(catalog.length, 4);
+    for (const scriptsPerApp of [1, 2]) {
+      const fits = 30 / scriptsPerApp;
+      for (const wasm of [false, true]) {
+        const headers = (apps) => {
+          const scripts = Array.from({ length: apps * scriptsPerApp }, (_, i) => String(i));
+          return headersFile([], { policy: sitePolicy([...catalog, ...scripts], { wasm }) });
+        };
+        assert.doesNotThrow(() => headers(fits));
+        assert.throws(() => headers(fits + 1), /Content-Security-Policy.*2000/);
+      }
     }
   });
 
@@ -192,7 +352,7 @@ describe('build-site', () => {
       [
         '/*',
         '  X-Frame-Options: DENY',
-        "  Content-Security-Policy: frame-ancestors 'none'",
+        '  Content-Security-Policy: ' + scriptPolicyFromHeaders(read('_headers')),
         '/apps.jsonld',
         '  Access-Control-Allow-Origin: *',
         '/',
@@ -480,6 +640,7 @@ describe('build-site', () => {
       '/konsum/client.json',
       '/konsum/did.json',
       '/konsum/manifest.webmanifest',
+      '/konsum/sw.js',
       '/konsum/icon-maskable-512.png',
     ])
       assert.ok(paths.includes(path), path);
@@ -902,6 +1063,103 @@ describe('build-site', () => {
     assert.match(page, /<h1>[\s\S]*<span class="chip draft"/);
   });
 
+  it('updates only the changed app when the shared directives stay the same', () => {
+    const manifest = join(root, 'apps.json');
+    const config = JSON.parse(readFileSync(manifest, 'utf8'));
+    config.apps.find((app) => app.id === 'notes').pwa = true;
+    writeFileSync(manifest, JSON.stringify(config));
+    configureSite(root, { production: 'https://apps.example.org' });
+    const snapshot = () => ['notes', 'konsum'].map((id) => ({
+      worker: read(id + '/sw.js'), html: read(id + '/index.html'),
+    }));
+    buildSite(root, { build });
+    const before = snapshot();
+    const policy = scriptPolicyFromHeaders(read('_headers'));
+    const edit = (dir, mode, out) => {
+      build(dir, mode, out);
+      if (dir.endsWith('notes')) writeFileSync(join(out, 'entry.js'), 'export default "edited"');
+      return true;
+    };
+    buildSite(root, { build: edit });
+    const changed = snapshot();
+    assert.notEqual(scriptPolicyFromHeaders(read('_headers')), policy);
+    assert.notEqual(changed[0].worker, before[0].worker);
+    assert.deepEqual(changed[1], before[1]);
+  });
+
+  it('refreshes both shells on the first WebAssembly opt-in and the last withdrawal', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const file = join(root, 'apps.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    const notes = config.apps.find((app) => app.id === 'notes');
+    const konsum = config.apps.find((app) => app.id === 'konsum');
+    notes.pwa = true;
+    notes.listing = 'draft';
+    const publish = () => {
+      writeFileSync(file, JSON.stringify(config));
+      regenerate(root);
+      buildSite(root, { build });
+      return {
+        policy: scriptPolicyFromHeaders(read('_headers')),
+        html: [read('notes/index.html'), read('konsum/index.html')],
+        workers: [read('notes/sw.js'), read('konsum/sw.js')],
+      };
+    };
+    const initial = publish();
+    assert.doesNotMatch(initial.policy, /unsafe-eval/);
+    notes.wasm = true;
+    const enabled = publish();
+    assert.equal(enabled.policy, initial.policy.replace("'strict-dynamic'", "'strict-dynamic' 'wasm-unsafe-eval'"));
+    assert.deepEqual(enabled.html, initial.html);
+    enabled.workers.forEach((worker, i) => assert.notEqual(worker, initial.workers[i]));
+    // The test build has no local .wasm files. Another opt-in alone
+    // changes neither the shared permission nor the cached assets.
+    konsum.wasm = true;
+    assert.deepEqual(publish(), enabled);
+    notes.wasm = false;
+    assert.deepEqual(publish(), enabled);
+    delete konsum.wasm;
+    assert.deepEqual(publish(), initial);
+  });
+
+  it('warns about a built WebAssembly file until the app decides on it', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const file = join(root, 'apps.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    const notes = config.apps.find((app) => app.id === 'notes');
+    const withModule = (dir, mode, out) => {
+      build(dir, mode, out);
+      if (dir.endsWith('notes')) {
+        mkdirSync(join(out, 'assets'));
+        writeFileSync(join(out, 'assets/search.wasm'), '');
+      }
+      return true;
+    };
+    const { warnings } = buildSite(root, { build: withModule });
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /^apps\/notes: the build contains assets\/search\.wasm, but apps\.json has no "wasm" field/);
+    for (const wasm of [true, false]) {
+      notes.wasm = wasm;
+      writeFileSync(file, JSON.stringify(config));
+      assert.deepEqual(buildSite(root, { build: withModule }).warnings, []);
+    }
+  });
+
+  it('honours a non-PWA opt-in on production and both preview profiles', () => {
+    const file = join(root, 'apps.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    config.apps.find((app) => app.id === 'notes').wasm = true;
+    writeFileSync(file, JSON.stringify(config));
+    configureSite(root, { production: 'https://apps.example.org', preview: 'https://preview.example.org' });
+    for (const options of [{}, { profile: 'preview' }, { previewOrigin: 'https://pr-8.apps.pages.dev' }]) {
+      buildSite(root, { build, ...options });
+      const policy = scriptPolicyFromHeaders(read('_headers'));
+      assert.match(policy, /script-src 'strict-dynamic' 'wasm-unsafe-eval'/);
+      assert.doesNotMatch(policy, /'unsafe-eval'|blob:/);
+      assert.ok(!exists('notes/sw.js'));
+    }
+  });
+
   it('changes only the listing when an app moves between states', () => {
     configureSite(root, { production: 'https://apps.example.org' });
     const snapshot = () => ({
@@ -910,17 +1168,20 @@ describe('build-site', () => {
       start: read('konsum/index.html'),
       callback: read('konsum/callback.html'),
       manifest: read('konsum/manifest.webmanifest'),
-      // Every published file but the description keeps its digest.
+      // The old-link script changes the global CSP, but no app's worker.
       files: json('konsum/build.json').files.filter(({ path }) => !path.endsWith('/app.jsonld')),
-      headers: read('_headers'),
     });
     buildSite(root, { build });
     const published = snapshot();
+    const worker = read('konsum/sw.js');
+    const policy = scriptPolicyFromHeaders(read('_headers'));
     const publishedDescription = json('konsum/app.jsonld');
     for (const state of ['draft', 'draft-listed', 'published', undefined]) {
       listing({ konsum: state });
       buildSite(root, { build });
       assert.deepEqual(snapshot(), published, state);
+      assert.equal(read('konsum/sw.js'), worker, state);
+      assert.equal(scriptPolicyFromHeaders(read('_headers')) !== policy, state === 'draft');
       const draft = state?.startsWith('draft') ?? false;
       const { creativeWorkStatus, ...description } = json('konsum/app.jsonld');
       assert.deepEqual(description, publishedDescription, state);
@@ -1278,7 +1539,7 @@ describe('build-site', () => {
       );
       assert.ok(
         headers.includes(
-          "/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: frame-ancestors 'none'\n  X-Robots-Tag: noindex\n",
+          `/*\n  X-Frame-Options: DENY\n  Content-Security-Policy: ${scriptPolicyFromHeaders(headers)}\n  X-Robots-Tag: noindex\n`,
         ),
       );
     });
