@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Exercise the published app and SDK together. Only the Pod's HTTP answers
@@ -31,14 +31,21 @@ export async function sharedContextsCheck({ browser, site, fixture }) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
+  const app = `/${fixture}/`;
+  const item = `${app}items/${Buffer.from(shared).toString('base64url')}`;
+  const address = `${origin}${item}?context=${encodeURIComponent(home)}`;
+  const rewrites = readFileSync(join(site, '_redirects'), 'utf8').split('\n');
   await context.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname.startsWith('/' + fixture + '/')) {
+    if (url.pathname.startsWith(app)) {
       let file = join(site, url.pathname);
       if (url.pathname.endsWith('/callback')) file += '.html';
-      else if (url.pathname.endsWith('/') || url.pathname.includes('/items/'))
+      else if (
+        url.pathname === app ||
+        (url.pathname === item && rewrites.includes(`${app}items/:id ${app} 200`))
+      )
         file = join(site, fixture, 'index.html');
       return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
     }
@@ -105,10 +112,21 @@ export async function sharedContextsCheck({ browser, site, fixture }) {
   const title = dialog.getByRole('textbox', { name: 'Title' });
   const save = dialog.getByRole('button', { name: 'Save', exact: true });
   try {
-    await page.goto(origin + '/' + fixture + '/');
+    // Enter on a shared link with no session or service worker. Sign-in and
+    // reload must both return to the same record in the same context.
+    const first = await page.goto(address);
+    assert.equal(first.status(), 200);
+    assert.equal(first.request().redirectedFrom(), null);
+    assert.equal(page.url(), address);
     await page.getByLabel('Pod address', { exact: true }).fill(pod);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.getByRole('link', { name: 'Share test contexts' }).click();
+    assert.equal(await title.inputValue(), 'Home description');
+    assert.equal(page.url(), address);
+    await page.reload();
+    assert.equal(await title.inputValue(), 'Home description');
+    assert.equal(page.url(), address);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     const sharedRow = page.getByRole('listitem').filter({ hasText: 'Home description' });
     await sharedRow.waitFor();
     assert.equal(await sharedRow.getByText('home', { exact: true }).count(), 0);
@@ -184,7 +202,7 @@ export async function sharedContextsCheck({ browser, site, fixture }) {
       ['PUT', home], ['PUT', work], ['PATCH', home], ['PUT', home],
     ]);
     assert.deepEqual(errors, []);
-    console.log('✓ generated overview: shared sources, scoped edit, partial read/retry, read-only and remembered creation destination');
+    console.log('✓ generated overview: shared link through sign-in and reload, shared sources, scoped edit, partial read/retry, read-only and remembered creation destination');
   } catch (error) {
     throw new Error(`Shared contexts: ${error.message}\n${await page.locator('body').innerText()}\n${errors.join('\n')}`, { cause: error });
   } finally {

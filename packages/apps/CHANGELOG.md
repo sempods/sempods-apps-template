@@ -4,6 +4,25 @@ Each release lists what changed and **upgrade notes** for the assistant that
 applies it. The notes cover what an update cannot decide alone: owner files,
 configuration choices and the SDK migration.
 
+## 0.14.0
+
+### Changes
+
+- Shared record links use the app directory as the rewrite target (#278).
+  Cloudflare could redirect an explicit `index.html` target to the app's
+  start page and lose the record identifier. Netlify uses the same rule.
+- The [publishing guide](instructions/publish.md#cloudflare-pages) covers
+  Cloudflare Pages from one GitHub repository, optional branch previews,
+  Direct Upload and a local check for Workers Static Assets.
+
+### Upgrade notes
+
+Run the normal tooling update and finish `migrate`. Apps with resource
+patterns need a new site build and deployment for the change to take effect.
+Check for hand-written rewrites that overlap the generated rules, then
+verify a shared record link in a fresh browser and after reload. Keep the
+existing origins, identities and provider settings. No SDK change is needed.
+
 ## 0.13.0
 
 ### Changes

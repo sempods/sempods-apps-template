@@ -67,6 +67,9 @@ below that should open the app offline, it serves ten without the shell
 
 ## The proposed contract, checked layer by layer
 
+The [host comparison for #278](#host-comparison-for-278) below updates the
+rewrite target from this original experiment.
+
 [route-contract.mjs](https://github.com/sempods/sempods-apps-template/blob/6e1b2015504207791536a5796711025255ab0a80/spikes/120-ui/scripts/route-contract.mjs) checks
 24 addresses against four layers at once (`evidence/route-contract.json`):
 
@@ -303,3 +306,57 @@ like the provided module here, not as `routes.ts` copied into each app.
 - Focus adoption in haed/sempods-apps#88: replace `routeFallback.ts`, the
   hand-written Netlify rules and the `returnTo` override with the generated
   ones.
+
+## Host comparison for #278
+
+The original target can lose the record ID before the app starts. A packed
+0.14.0-dev builder with SDK 0.11.0 generated one app, `liste`, with
+`items/:id`, `items/:id/postpone` and literal routes `open` and `items/add`.
+To compare the targets on one build, append a control rule only in a copy
+of `site-dist/_redirects` for the experiment.
+
+```text
+/liste/items/:id /liste/ 200
+/liste/items/:id/postpone /liste/ 200
+/liste/control/:id /liste/index.html 200
+```
+
+Serve that copy with Wrangler 4.174.0 (`pages dev site-dist`, then
+`dev --local` with the [static assets config](../../packages/apps/instructions/publish.md#cloudflare-workers-and-other-hosts))
+and Netlify CLI 24.0.1 (`dev --offline --dir site-dist`). Send a GET
+without redirect following to each path, replacing `:id` with
+`dXJuOm5vdGU6YXJjaGl2ZQ` and adding `?context=urn%3Atest%3Acontext%23one&tab=history`.
+
+| Local host | Control | Record | Nested action | Fresh Chromium, sign-in and reload |
+| --- | --- | --- | --- | --- |
+| Pages | 308 | 200 | 200 | Same record and URL |
+| Workers Static Assets | 307 | 200 | 200 | Same record and URL |
+| Netlify | 200 | 200 | 200 | Same record and URL |
+
+Both redirects kept the query but pointed to `/liste/`. All three hosts
+served the generated app HTML byte for byte without a `Location` header for
+the new rules, `/liste/callback?code=x&state=y` and both literal routes.
+The responses included `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'`.
+`did.json`, bundled JavaScript, the worker, manifest, app description and
+shapes kept their contents. The description and shapes allowed cross-origin
+reads. Netlify dev returned `public, max-age=0` for the worker and manifest,
+omitting the generated `must-revalidate`. Both an unknown path and an
+undeclared action below a record returned the generated 404 page with 404.
+
+For each emulator, a fresh Chromium context blocked service workers.
+Playwright forwarded app requests at the configured origin to that emulator
+with redirect following off and used the [synthetic Pod](../../packages/apps/maintainer/lib/shared-contexts-check.mjs)
+for sign-in and records. Opening the link to `urn:note:shared` in the
+`home` context showed “Home description” with the exact path and encoded
+context preserved after sign-in and reload.
+
+The [Direct Upload report](https://github.com/sempods/sempods-apps-template/issues/212)
+describes working rewrites on a deployed site. Pages Git and Direct Upload
+can now use the same build, including the framing and cache headers that
+the report added separately. The [preview workflow](https://github.com/sempods/sempods-apps-template/issues/211)
+used a temporary `configure-site` change. Today `SEMPODS_PREVIEW_ORIGIN`
+gives that build the branch alias as its own identity without writing
+to the repository. The Actions summary links reviewers to that alias.
+
+The comparison above is local. A first GET against both targets on each
+deployed host remains open.

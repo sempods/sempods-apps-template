@@ -364,10 +364,11 @@ export function buildSite(
       mkdirSync(dirname(join(appOut, route)), { recursive: true });
       writeFileSync(join(appOut, `${route}.html`), html);
     }
-    // Resource patterns have no file per address: the host rewrites exactly
-    // these addresses to the page, after the published files.
+    // Rewrite only declared resources to the app's canonical directory.
+    // Cloudflare can redirect an index.html target to that directory, losing
+    // the resource path before the app sees it.
     for (const pattern of app.resources ?? [])
-      rewrites.push(`${app.path}${pattern} ${app.path}index.html 200`);
+      rewrites.push(`${app.path}${pattern} ${app.path} 200`);
 
     entries.push({
       ...overviewEntry(app, description, appOut),

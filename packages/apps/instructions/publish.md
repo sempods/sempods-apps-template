@@ -168,8 +168,10 @@ Every host, whatever it is:
   recognises the callback only at its exact path;
 - for an app with `resources` in `apps.json`, applies the rewrites in
   `site-dist/_redirects`: each resource address, such as
-  `/<id>/tasks/<id>`, answers with the app's page and `200`, after the
-  published files;
+  `/<id>/tasks/<id>`, answers with the app's page and `200`, with the full
+  address intact. Keep public assets outside these patterns. Cloudflare
+  applies [redirect rules](https://developers.cloudflare.com/pages/configuration/redirects/)
+  even where a file exists.
 - answers `/<id>/did.json` with the JSON document, not with an app page;
 - lets any site read `/apps.jsonld`, each `/<id>/app.jsonld` and the
   data contract files it links with the
@@ -201,9 +203,9 @@ already answer every path, the generated `_redirects` answers exactly the
 declared resource addresses, and a wider rule can replace scripts, `sw.js` and
 `did.json`. The SDK's `deployment.md` shows such a rewrite for a single app on
 its own site; this layout replaces it with a file per route and a rewrite per
-resource pattern. Apps with routes only need no rewrite on any host; apps
-with resource patterns need a host that reads `_redirects`: Netlify or
-Cloudflare Pages.
+resource pattern. Apps with routes only need no rewrite. Apps with resource
+patterns need a host that reads `_redirects`, such as Netlify, Cloudflare
+Pages or Workers Static Assets.
 
 Headers of your own, such as a content security policy, go after the
 generated rules: append them to `site-dist/_headers` in the build command,
@@ -304,7 +306,49 @@ for a published deploy, so keep the order rather than skipping a step.
 8. Only then does the owner open the site and sign in, as "Check the
    deployment" describes.
 
-### Cloudflare Pages (not tested by sempods apps)
+### Cloudflare Pages
+
+[Cloudflare recommends Workers](https://developers.cloudflare.com/pages/) for
+new sites. For a personal GitHub repository, Pages with Git is the shortest
+path here. It builds on push without a workflow or a Cloudflare token in
+GitHub. The new resource rules have been checked locally on Pages, Workers
+and Netlify. Verify them on the deployed site before sharing links.
+
+Choose [Direct Upload](#direct-upload-from-github-actions) up front
+if GitHub Actions should build the site. Switching a Direct Upload project
+to Git requires a new project. For Workers, see the
+[local static site check](#cloudflare-workers-and-other-hosts) below.
+
+#### Connect one GitHub repository
+
+1. Push `main` to the owner's GitHub repository. In **Workers & Pages →
+   Create application**, continue to **Pages** and
+   [import a Git repository](https://developers.cloudflare.com/pages/get-started/git-integration/).
+   Give Cloudflare access only to that repository.
+2. Choose production branch `main`, no framework preset and the repository
+   root (leave the root directory blank). Set build command
+   `pnpm run build-site` and output directory `site-dist`. The
+   [build image](https://developers.cloudflare.com/pages/configuration/build-image/)
+   reads Node from `.node-version`. Set `PNPM_VERSION` to the version number
+   in the root `package.json`'s `packageManager` for Production and Preview.
+3. **Save and Deploy**. If the site has no production address yet, this
+   first build stops at the missing `site.production`. Read the assigned
+   `<pages-host>` from the project, including any suffix Cloudflare added.
+   The project name alone can give you the wrong identity.
+4. Before pushing other branches, open **Settings → Build → Branch control**.
+   Pages builds all other branches by default and previews are public.
+   Set [preview branch control](https://developers.cloudflare.com/pages/configuration/branch-build-controls/)
+   to **None**, or **Custom branches** with only `preview` included for a
+   fixed preview. In that case set `SEMPODS_SITE_PROFILE=preview` in the
+   Preview environment only.
+5. Follow [step 1](#1-choose-the-addresses-once) with
+   `--production https://<pages-host>` (or the owner's verified domain) and,
+   for that optional branch, `--preview https://preview.<pages-host>`.
+   Check the local build, commit the configuration and push to `main`.
+   For a fixed preview push the configured commit to `preview` too. Check
+   the build log for both pinned versions and
+   [verify the deployment](#4-check-the-deployment). Share the branch alias
+   with reviewers. A commit URL moves the app to the configured origin.
 
 Pages serves `<id>/callback.html` at `/<id>/callback` and reads the generated
 `_redirects` and `_headers`. Without the top-level `404.html` it would serve
@@ -313,19 +357,12 @@ the overview for every unknown path. It reads at most 100 rules from
 for the app's path, and two per app, so about 45 apps fit, and it warns
 when the file has more. Rules of your own count too.
 
-When Pages builds the repository, set in the project's build settings: build
-command `pnpm run build-site`, build output directory `site-dist`. For the fixed preview address, set the variable
-`SEMPODS_SITE_PROFILE=preview` for the Preview environment. The branch alias
-`https://preview.<project>.pages.dev` then shows the `preview` branch. Commit
-addresses (`https://<hash>.<project>.pages.dev`), and `https://<project>.pages.dev`
-beside an address on the owner's own domain, move to the address their build
-was made for.
-
 #### Direct upload from GitHub Actions
 
-Instead of letting Pages build the repository, GitHub Actions can build the
-site and upload `site-dist` with `wrangler`. Walk the owner through it in
-this order:
+This advanced option uploads the same `site-dist` with
+[Wrangler](https://developers.cloudflare.com/pages/get-started/direct-upload/).
+Keep the workflow and any extra host rules in the owner's repository.
+The build already writes the framing and cache headers.
 
 1. Add `wrangler` as a development dependency of the root, so the lockfile
    fixes its version. `pnpm install` then stops, because its packages
@@ -342,17 +379,16 @@ this order:
 2. The owner creates the Pages project once as a direct-upload project, in
    the Cloudflare dashboard or with `pnpm exec wrangler login` and
    `pnpm exec wrangler pages project create`, with `main` as its production
-   branch. Its address is `https://<project>.pages.dev`; Cloudflare appends
-   a few characters when the name is taken, so read the address from the
-   project before running `configure-site` with it. The fixed preview
-   address is `https://preview.<project>.pages.dev`.
+   branch. Read the assigned hostname before running `configure-site`, as
+   above. Use `https://preview.<pages-host>` for a fixed preview. Keep the
+   project name for Wrangler.
 3. The owner creates an API token in the Cloudflare dashboard with the
    account permission Cloudflare Pages: Edit and nothing else, and stores it
    in the repository's GitHub Actions secrets as `CLOUDFLARE_API_TOKEN`,
    with the account ID from the dashboard as `CLOUDFLARE_ACCOUNT_ID`.
 4. Write `.github/workflows/deploy.yml` with the project name. A push to
    `main` publishes production and a push to `preview` the fixed preview
-   address; without a preview address, leave `preview` out of `branches`.
+   address. Without a preview address, leave `preview` out of `branches`.
    Pull requests deploy nothing here; [Previews per pull request](#previews-per-pull-request-not-tested-by-sempods-apps)
    adds them.
 
@@ -456,6 +492,9 @@ characters to a taken name; `<project>` stays the project name for
    the page; the page's `_redirects` therefore answers every
    `/<id>/sw.js`, also of an app the preview no longer has, with a service
    worker that removes the app, its caches included, and reloads it.
+   A successful preview puts its stable link in the Actions run summary
+   for the reviewer. The build sets the preview identity for this run
+   without changing `apps.json`.
 
    ```yaml
    name: Deploy
@@ -480,6 +519,8 @@ characters to a taken name; `<project>` stays the project name for
    jobs:
      # Pull requests only when trusted people open them in this repository.
      deploy:
+       env:
+         SEMPODS_PREVIEW_ORIGIN: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.<pages-host>', github.event.pull_request.number) || '' }}
        if: >-
          github.event_name == 'push' ||
          (github.event_name == 'pull_request' &&
@@ -501,13 +542,14 @@ characters to a taken name; `<project>` stays the project name for
          - run: pnpm run build-site
            env:
              SEMPODS_SITE_PROFILE: ${{ github.ref_name == 'main' && 'production' || 'preview' }}
-             SEMPODS_PREVIEW_ORIGIN: ${{ github.event_name == 'pull_request' && format('https://pr-{0}.<pages-host>', github.event.pull_request.number) || '' }}
          - uses: cloudflare/wrangler-action@v4
            with:
              apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
              accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
              packageManager: pnpm
              command: pages deploy site-dist --project-name=<project> --branch=${{ env.BRANCH }}
+         - if: github.event_name == 'pull_request'
+           run: echo "[Open preview]($SEMPODS_PREVIEW_ORIGIN/)" >> "$GITHUB_STEP_SUMMARY"
      retire:
        if: >-
          github.event_name == 'workflow_dispatch' ||
@@ -570,12 +612,29 @@ characters to a taken name; `<project>` stays the project name for
 
 ### Cloudflare Workers and other hosts
 
-The layout suits hosts that serve `/<path>` from `<path>.html`. Cloudflare
-Workers static assets do this by default, but the tooling has no recipe yet
-for their asset and deploy configuration. A host without `_redirects`
-support, such as GitHub Pages, serves apps with routes only; resource
-addresses there show the not-found page. For any other host, check the requirements above before
-the first sign-in.
+To try [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/routing/static-site-generation/),
+use the same build and this `wrangler.jsonc` in the owner's repository root.
+Choose a name for the site. No Worker script or SPA fallback is needed.
+
+```json
+{
+  "name": "my-apps",
+  "compatibility_date": "2026-10-12",
+  "assets": {
+    "directory": "./site-dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}
+```
+
+With Wrangler installed as above, `pnpm run build-site` then
+`pnpm exec wrangler dev --local` lets you check the HTTP responses locally.
+Use the configured origin for sign-in. The Workers deployment and preview
+setup still need a live check.
+
+A host without `_redirects` support, such as GitHub Pages, serves apps with
+routes only. Resource addresses there show the not-found page.
 
 ### Secrets
 
@@ -605,10 +664,10 @@ SDK's `deployment.md`.
      returns `200` with `cache-control: public, max-age=0, must-revalidate`;
    - each route, `curl -s -o /dev/null -D - 'https://<host>/<id>/<route>'`,
      returns `200` and no `Location`;
-   - for each resource pattern, one address with an identifier, for example
-     `curl -s -o /dev/null -D - 'https://<host>/<id>/tasks/abc?context=x'`,
-     returns `200` and no `Location`, and `/<id>/did.json` still returns the
-     JSON;
+   - for each resource pattern, try a first GET without following redirects,
+     e.g. `curl -s -i 'https://<host>/<id>/tasks/abc?context=x'`.
+     Expect `200`, no `Location`, the framing headers and the same HTML as
+     `/<id>/`. An undeclared path must still return `404`.
    - the callback page, `curl -s 'https://<host>/<id>/callback?code=x&state=y'`,
      loads no script but the app's own (`/<id>/assets/…`).
 2. In a fresh browser profile on the published site, the owner signs in to
@@ -616,7 +675,11 @@ SDK's `deployment.md`.
    reloads. For a reader, open it as its audience would: anonymously for a
    public reader, or signed in with read access for a private reader.
    Follow the contract links from its description and run its guide's check
-   if it publishes one. Never ask for credentials or tokens.
+   if it publishes one. For a resource, copy a test record's link into a
+   fresh browser profile so a service worker cannot mask a redirect.
+   After any sign-in and again after reload, check the exact path and query
+   and that the same record opens in the intended context. Never ask for
+   credentials or tokens.
 3. On the preview address, verify the reader or editor with its own access
    against a test context.
 4. In the host's and any CDN's settings, turn off or redact query strings and
