@@ -2,7 +2,7 @@
 // from Vite's build manifest and startup code explicitly named by the owner.
 // Never collect hashes by scraping everything a finished page contains.
 import { createHash } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'parse5';
 import { ifPresent, readJson } from './json.mjs';
@@ -23,6 +23,18 @@ export function sitePolicy(scripts, { wasm = false } = {}) {
     : "'none'";
   // No default-src or connect-src: a person chooses their own Pod.
   return `frame-ancestors 'none'; base-uri 'none'; object-src 'none'; worker-src 'self'; script-src ${sources}`;
+}
+
+/**
+ * Why a build may need a WebAssembly decision, otherwise undefined. The app
+ * works locally without one and would fail only in the published page. An
+ * explicit false says that the app does not use the file.
+ */
+export function wasmWarning(app, out) {
+  if (app.wasm !== undefined) return undefined;
+  const file = readdirSync(out, { recursive: true }).find((name) => name.endsWith('.wasm'));
+  return file &&
+    `apps/${app.id}: the build contains ${file.replaceAll('\\', '/')}, but apps.json has no "wasm" field for this app. Published pages block WebAssembly by default. Set "wasm" to true if the app uses it, otherwise to false, and run pnpm run regenerate.`;
 }
 
 /** The enforced policy in the global rule of the local build's _headers. */
