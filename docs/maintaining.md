@@ -156,10 +156,12 @@ pnpm run self-test
 `check` runs the script tests and the Markdown link check. `self-test` packs
 both packages, creates a repository with the creator and installs the packed
 tooling. It checks the session command against a simulated release pair,
-creates, checks, configures and builds an app, runs `check:theme` on its
-theme and on a broken one, then migrates it to a later packed version with
-a manual case. It needs the npm registry and the Chromium of the tooling's
-Playwright. CI runs both.
+creates, checks, configures and builds an app and runs `check:theme` on its
+theme and on a broken one. It runs `check:splash` on the generated app and
+both settings recipes, then verifies that a missing script and a change to
+another app's preferences fail the check. Finally it migrates the app to a
+later packed version with a manual case. It needs the npm registry and the
+Chromium of the tooling's Playwright. CI runs both.
 
 The packed browser checks enforce the generated CSP on local fixtures.
 They cover catalog interactions, split imports, direct and callback

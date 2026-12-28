@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { launch, MISSING_BROWSER } from './check-theme.mjs';
+import { launch, MISSING_BROWSER } from './lib/browser-check.mjs';
 import { readApps } from './lib/apps.mjs';
 import { writeGenerated } from './lib/generate.mjs';
 import { describedApp } from './lib/describe.mjs';

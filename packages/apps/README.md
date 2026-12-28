@@ -68,6 +68,9 @@ Create a repository with `pnpm create @sempods/apps <directory>`
   app on the kit's stylesheet in light and dark mode and every action variant, in Chromium through
   Playwright; `--json` prints the reports, and `--install-browser` installs
   the browser once.
+- `pnpm run check:splash [<id>]` checks the [startup colours](instructions/visual-check.md#check-the-startup-colours)
+  of the built page and the SDK together in Chromium. It shares the browser
+  and the `--json` and `--install-browser` options with `check:theme`.
 
 Contents:
 

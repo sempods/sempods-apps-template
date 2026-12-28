@@ -8,6 +8,10 @@ configuration choices and the SDK migration.
 
 ### Changes
 
+- [Check the startup colours](instructions/visual-check.md#check-the-startup-colours)
+  with `pnpm run check:splash <id>`. It catches a flash of the wrong
+  background between the HTML splash and the first SDK screen, including
+  a saved appearance opposite to the device setting (#273).
 - Site builds generate an enforced script policy for the catalog and apps,
   including previews. Each app preloads its entry and static imports.
   Installed apps refresh cached pages for their own changes and shared
@@ -30,6 +34,8 @@ configuration choices and the SDK migration.
 
 ### Upgrade notes
 
+- `migrate` adds the optional `check:splash` script. It reuses the Chromium
+  installation of `check:theme`. Existing apps keep their own startup code.
 - Rebuild and publish the whole site together. Follow the
   [script policy and custom headers](instructions/publish.md#script-policy-and-custom-headers)
   guide before deploying. Remove stale CSP overrides, including framing-only

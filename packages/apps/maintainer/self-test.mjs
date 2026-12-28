@@ -43,7 +43,7 @@ import {
 import { checkLinks } from './lib/links.mjs';
 import { articleReaderCheck } from './lib/article-reader-check.mjs';
 import { installedDeploymentCheck } from './lib/deployment-fixture.mjs';
-import { settingsCheck } from './lib/settings-check.mjs';
+import { installedSplashCheck, settingsCheck } from './lib/settings-check.mjs';
 import { sharedContextsCheck } from './lib/shared-contexts-check.mjs';
 import { cachedPolicyCheck, checkStartup, policyHeaders, scriptPolicyCheck } from './lib/script-policy-check.mjs';
 import { checkDemoOutput, demoCheck, withNodeEnv } from './lib/demo-check.mjs';
@@ -63,6 +63,7 @@ const REQUIRED = [
   'bin/sempods-apps.mjs',
   'scripts/check.mjs',
   'scripts/check-deployment.mjs',
+  'scripts/check-splash.mjs',
   'scripts/check-theme.mjs',
   'scripts/lib/kit.mjs',
   'scripts/create.mjs',
@@ -2101,6 +2102,7 @@ try {
   standaloneCheck(repo);
   writeFileSync(appSource, overviewSource);
   themeCheck(repo);
+  installedSplashCheck(repo, app);
   await ownDesignSystemCheck(repo, engines);
   ownerIcon(repo);
   await demoCheck({ app, chromium });

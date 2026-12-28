@@ -72,6 +72,31 @@ its own design system (`--ui none`) builds without the kit's stylesheet, so
 the command skips it: check its contrast with the design system's own means
 and on the screenshots.
 
+## Check the startup colours
+
+After changing the splash, theme or appearance settings, run
+`pnpm run check:splash <id>`. Omit the ID to check every app. It uses
+the same Chromium as `check:theme`. If needed, install it once with
+`pnpm run check:splash --install-browser`. Both checks run on demand.
+
+The check builds the app and opens it locally in fresh browser profiles at
+375px and 1280px in light and dark mode. It serves only files from the build.
+It measures the background of `#splash` after the stylesheets load, then lets
+the app start and measures the first SDK startup screen. Use `--json` to see
+each pair of colours.
+
+An app that reads `<id>:preferences` with `localStorage.getItem` during
+startup should honour a saved light or dark choice on both screens. If the
+splash shows the system colour first, check the script in the head of
+`index.html` against the [preferences example](screens.md#ui-kit-components).
+Both screens should follow the device when the choice is System, missing or
+invalid, when storage is blocked or when only another app has a saved choice.
+Apps without the recipe should always follow the device. Startup should leave
+both apps' preferences untouched.
+
+Check the native launch screen of an installed app [on the device](colours.md#page-installed-app-and-catalog).
+It appears before the browser shows the page.
+
 ## Look at the real states
 
 Check the relevant states in the preview. With agreed test access, also
