@@ -286,6 +286,9 @@ const splashName = (app) =>
  * app's data and calls into @sempods/apps/vite, which holds the behaviour.
  */
 export function viteSource(app, colours = PLAIN_COLOURS, icons = {}) {
+  const reading = app.webMcp && {
+    language: app.language, listing: app.listing, publicSources: app.webMcp.publicSources,
+  };
   const assets = Object.fromEntries(
     Object.entries(icons).map(([file, path]) => [path, file]),
   );
@@ -297,7 +300,7 @@ export const base = ${json(app.path)};
 // Title, description link, initial colours, splash name and launcher icons
 // of every page Vite serves or builds.
 export const pageTitle = sempodsPage({
-  app: ${json(app.id)},${app.webMcp ? '\n  publicReading: true,' : ''}
+  app: ${json(app.id)},${reading ? '\n  publicReading: ' + json(reading) + ',' : ''}
   base,
   title: ${json(app.title)},
   splashName: ${json(splashName(app))},

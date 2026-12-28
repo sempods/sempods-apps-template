@@ -1,7 +1,7 @@
 // The generated article reader after a tooling upgrade. All network traffic
 // stays in the fixture. The app and (when available) the SDK are real.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -72,15 +72,21 @@ export async function readingCheck({ repo, fixture, origin, pnpmRun, chromium, s
   declare(self);
   const vite = createRequire(join(app, 'package.json')).resolve('vite');
   const { createServer } = await import(pathToFileURL(vite).href);
-  const server = await withNodeEnv('development', () => createServer({
-    root: app, server: { host: '127.0.0.1', port: 0 }, logLevel: 'silent',
-  }));
+  // Like an independent copy, the app must start and serve the full
+  // description without its owner's manifest.
+  const manifest = join(repo, 'apps.json');
+  renameSync(manifest, manifest + '.saved');
+  let server;
   try {
+    server = await withNodeEnv('development', () => createServer({
+      root: app, server: { host: '127.0.0.1', port: 0 }, logLevel: 'silent',
+    }));
     await server.listen();
     const base = server.resolvedUrls.local[0];
     await discover(base, new URL(base).origin, [self]);
   } finally {
-    await server.close();
+    renameSync(manifest + '.saved', manifest);
+    await server?.close();
   }
 
   // A single change in Turtle has to reach the visitor's language.

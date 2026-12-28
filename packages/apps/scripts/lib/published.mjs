@@ -13,7 +13,6 @@ import { join, relative, sep } from 'node:path';
 import { READING_FILE, sourceBindings } from '../../api/web-mcp.mjs';
 import { isDraft, LANGUAGES, siteIdentity } from './apps.mjs';
 import { APPS_NS, CONTRACT_RESOURCES } from './data-contract.mjs';
-import { appDir } from './describe.mjs';
 import { formatJson, ifPresent } from './json.mjs';
 import { sitePolicy } from './script-policy.mjs';
 import { DETAILS_FILE, uiLanguages } from './texts.mjs';
@@ -105,14 +104,14 @@ function languageMap(languages, lang, base, localized, fallback) {
  * The detail texts of an app as schema.org TextObjects, one per language
  * with a text: details.md in the base language, details.<lang>.md in others.
  */
-function detailTexts(root, app) {
+function detailTexts(dir, app) {
   const shown = uiLanguages(app);
   const languages = [...shown, ...LANGUAGES.filter((l) => !shown.includes(l))];
   return languages.flatMap((language) => {
     const file =
       language === app.about.lang ? DETAILS_FILE : `details.${language}.md`;
     const text = ifPresent(() =>
-      readFileSync(join(appDir(root, app.id), file), 'utf8'),
+      readFileSync(join(dir, file), 'utf8'),
     );
     return text === undefined
       ? []
@@ -152,7 +151,7 @@ function screenshotImage(iri, about, { src, sizes, type, label, label_localized 
  * app.json has, so a store can list the app in those languages too. A draft
  * (`listing` in apps.json) says so with `creativeWorkStatus`.
  */
-export function appDescription(root, app, origin, { icon, publisher, contract, sources } = {}) {
+export function appDescription(dir, app, origin, { icon, publisher, contract, sources } = {}) {
   const iri = appIri(origin, app);
   const { about } = app;
   const languages = uiLanguages(app);
@@ -171,7 +170,7 @@ export function appDescription(root, app, origin, { icon, publisher, contract, s
     about.description,
     about.description_localized,
   );
-  const details = detailTexts(root, app);
+  const details = detailTexts(dir, app);
   return {
     '@context': sources
       ? [...DESCRIPTION_CONTEXT, { reading: 'https://apps.sempods.org/experimental/reading#' }]

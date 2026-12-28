@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { publicReading } from '../api/web-mcp.mjs';
@@ -44,7 +44,7 @@ it('only accepts intentional public sources and a single interpretation per Pod'
   }
 });
 
-it('cannot start a development reader with stale or withdrawn public sources', (t) => {
+it('starts a standalone development reader but rejects stale or withdrawn sources', (t) => {
   const root = tempRepository('sempods-reader-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   createApp(root, { id: 'notes', title: 'Notes' });
@@ -53,12 +53,16 @@ it('cannot start a development reader with stale or withdrawn public sources', (
   const about = readJson(file);
   writeJson(file, { ...about, webMcp: { publicSources: [self, other] } });
   regenerate(root);
-  const start = () => serveReading({ config: { root: dir }, middlewares: { use() {} } }, 'notes', '/notes/');
-  start();
+  const standalone = join(root, 'copy');
+  cpSync(dir, standalone, { recursive: true });
+  const start = (root) => serveReading({ config: { root }, middlewares: { use() {} } }, 'notes', '/notes/', {
+    language: 'en', publicSources: [self, other],
+  });
+  start(standalone);
   writeJson(file, { ...about, webMcp: { publicSources: [self] } });
-  assert.throws(start, /regenerate/);
+  assert.throws(() => start(dir), /regenerate/);
   writeJson(file, about);
-  assert.throws(start, /regenerate/);
+  assert.throws(() => start(dir), /regenerate/);
   regenerate(root);
   assert.doesNotMatch(readFileSync(join(dir, 'src/sempods.generated.ts'), 'utf8'), /publicSources|web-mcp/);
 });

@@ -238,9 +238,10 @@ export function publishedDocuments(root, app, origin, catalog, assets, profile) 
     : undefined;
   // The shapes name themselves and the app relative to their published
   // address, so another app reads the same IRIs as app.jsonld states.
-  const files = readContract(join(root, 'apps', app.id));
+  const dir = join(root, 'apps', app.id);
+  const files = readContract(dir);
   const data = contractAt(files, app, origin, profile === 'preview');
-  const description = appDescription(root, app, origin, {
+  const description = appDescription(dir, app, origin, {
     icon,
     publisher: catalog?.publisher,
     contract: data.contract,

@@ -272,9 +272,13 @@ export const appDir = (root, id) => join(root, 'apps', id);
 
 /** Reads and validates apps/<id>/app.json. Throws when it is missing or invalid. */
 export function readDescription(root, id) {
+  return readDescriptionIn(appDir(root, id), id);
+}
+
+function readDescriptionIn(dir, id) {
   const where = `apps/${id}/${DESCRIPTION_FILE}`;
   const description = ifPresent(() =>
-    readJson(join(appDir(root, id), DESCRIPTION_FILE)),
+    readJson(join(dir, DESCRIPTION_FILE)),
   );
   if (description === undefined)
     throw new Error(
@@ -313,7 +317,12 @@ const screenshot = ({ src, sizes, type, form_factor, label, label_localized }) =
  * short name falling back to the name.
  */
 export function describedApp(root, app) {
-  const described = readDescription(root, app.id);
+  return describedAppIn(appDir(root, app.id), app);
+}
+
+/** A standalone app also owns its description, without a parent apps.json. */
+export function describedAppIn(dir, app) {
+  const described = readDescriptionIn(dir, app.id);
   const { lang, name, description, categories } = described;
   const shortName = described.short_name ?? name;
   const about = {

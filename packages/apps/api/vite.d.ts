@@ -2,6 +2,7 @@
 // dependencies: an app that uses this export declares both itself.
 import type { Plugin } from 'vite';
 import type { ManifestOptions, VitePWAOptions } from 'vite-plugin-pwa';
+import type { PublicSource } from './web-mcp.js';
 
 /** The page's initial colours, from the app's theme. */
 export interface PageColours {
@@ -19,7 +20,11 @@ export interface PageOptions {
   /** The app's ID, named in recovery commands. */
   readonly app: string;
   /** Serve an opted-in reader's public descriptions on loopback. */
-  readonly publicReading?: boolean;
+  readonly publicReading?: {
+    readonly language: string;
+    readonly listing?: string;
+    readonly publicSources: readonly PublicSource[];
+  };
   /** The app's path, for example `/tasks/`, with both slashes. */
   readonly base: string;
   /** The page title (`<title>`), as plain text. */

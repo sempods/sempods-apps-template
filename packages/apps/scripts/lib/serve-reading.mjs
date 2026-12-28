@@ -1,21 +1,17 @@
 // Local discovery uses the same documents as build-site, with the origin
 // on which the browser opened the app. Never serve an arbitrary data/ file.
-import { resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { READING_FILE } from '../../api/web-mcp.mjs';
-import { readApps } from './apps.mjs';
 import { CONTRACT_RESOURCES, readContract } from './data-contract.mjs';
-import { appDir, describedApp } from './describe.mjs';
-import { staleGenerated } from './generate.mjs';
+import { describedAppIn } from './describe.mjs';
 import { APP_DESCRIPTION, appDescription } from './published.mjs';
 import { contractAt } from './reading-profile.mjs';
 
-export function serveReading(server, id, base) {
-  const root = resolve(server.config.root, '../..');
-  const { apps, site, catalog } = readApps(root);
-  const entry = apps.find((item) => item.id === id);
-  const app = entry && describedApp(root, entry);
+export function serveReading(server, id, base, { language, listing, publicSources }) {
+  const dir = server.config.root;
+  const app = describedAppIn(dir, { id, path: base, language, listing });
   // A removed source must not survive in yesterday's generated module.
-  if (!app?.webMcp || staleGenerated(appDir(root, id), app, site).length)
+  if (!app.webMcp || !isDeepStrictEqual(app.webMcp.publicSources, publicSources))
     throw new Error(`apps/${id}: run pnpm run regenerate before serving this public reader.`);
   const types = new Map(CONTRACT_RESOURCES.map(({ file, type }) => [file, type]));
   types.set(APP_DESCRIPTION, 'application/ld+json');
@@ -29,10 +25,10 @@ export function serveReading(server, id, base) {
     try {
       const protocol = server.config.server.https ? 'https' : 'http';
       const origin = new URL(`${protocol}://${host}`).origin;
-      const files = readContract(appDir(root, id));
+      const files = readContract(dir);
       const { contract, sources, reading } = contractAt(files, app, origin);
       const body = file === APP_DESCRIPTION
-        ? JSON.stringify(appDescription(root, app, origin, { publisher: catalog?.publisher, contract, sources }))
+        ? JSON.stringify(appDescription(dir, app, origin, { contract, sources }))
         : file === READING_FILE ? JSON.stringify(reading) : files[file];
       response.setHeader('Access-Control-Allow-Origin', '*');
       response.setHeader('Content-Type', types.get(file) + '; charset=utf-8');

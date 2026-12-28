@@ -74,7 +74,7 @@ export function sempodsPage({
     async configureServer(server) {
       if (publicReading) {
         const { serveReading } = await import('../scripts/lib/serve-reading.mjs');
-        serveReading(server, app, base);
+        serveReading(server, app, base, publicReading);
       }
       server.middlewares.use((request, response, next) => {
         const path = new URL(request.url ?? '/', 'http://localhost').pathname;
