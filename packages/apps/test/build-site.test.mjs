@@ -373,6 +373,7 @@ describe('build-site', () => {
         '  Cache-Control: public, max-age=0, must-revalidate',
         '/:app/manifest.webmanifest',
         '  Cache-Control: public, max-age=0, must-revalidate',
+        '  Content-Type: application/manifest+json',
         '/apps/konsum/',
         link('/konsum/app.jsonld'),
         '/konsum/',

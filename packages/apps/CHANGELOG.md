@@ -23,6 +23,10 @@ configuration choices and the SDK migration.
 - New apps offer a [local demo](instructions/visual-check.md) with the
   app's own contract examples. Try the editor, reset the examples or test
   a failed read without a Pod, a host or a GitHub account (#281).
+- [Check a deployment](instructions/publish.md#4-check-the-deployment)
+  with `pnpm run check-deployment` after a production or preview rollout.
+  The report flags broken links, changed scripts, identities and headers.
+  It leaves browser and Pod checks to the owner (#280).
 
 ### Upgrade notes
 
@@ -56,6 +60,13 @@ configuration choices and the SDK migration.
   in an older app, adapt the skeleton's development entry, `src/demo/`,
   shared note components, Oxigraph dev dependency and Vite configuration
   together before trying the link.
+- `migrate` adds `check-deployment` to the root scripts. Use the same
+  revision and options for `build-site` and `check-deployment` so the
+  script and policy checks can use the matching `site-dist/`. Apply any
+  framing exceptions to the local build before checking. If a wildcard
+  includes the sign-in callback, restore `X-Frame-Options: DENY` and
+  `frame-ancestors 'none'` for that path after the wildcard. The generated
+  `_headers` now sets `application/manifest+json` for PWA manifests.
 
 Run the normal tooling update and finish `migrate`. Apps with resource
 patterns need a new site build and deployment for the change to take effect.

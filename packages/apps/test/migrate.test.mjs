@@ -120,6 +120,19 @@ describe('migrate', () => {
   });
   afterEach(() => rmSync(work, { recursive: true, force: true }));
 
+  it('adds check-deployment to an owner repository predating the command', () => {
+    publish('0.9.0', (starter) =>
+      editJson(starter, 'package.json', ({ scripts }) => {
+        delete scripts['check-deployment'];
+      }),
+    );
+    const repo = createRepo('0.9.0');
+    install(repo, '1.0.0');
+    migrateTo(repo, '1.0.0');
+    const { scripts } = readJson(join(repo, 'package.json'));
+    assert.equal(scripts['check-deployment'], 'sempods-apps check-deployment');
+  });
+
   it('migrates later from the older baseline across skipped releases', () => {
     publish('2.0.0', v2);
     publish('3.0.0', v3);

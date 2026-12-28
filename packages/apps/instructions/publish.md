@@ -169,8 +169,10 @@ Every host, whatever it is:
 - for an app with `resources` in `apps.json`, applies the rewrites in
   `site-dist/_redirects`: each resource address, such as
   `/<id>/tasks/<id>`, answers with the app's page and `200`, with the full
-  address intact. Keep public assets outside these patterns. Cloudflare
-  applies [redirect rules](https://developers.cloudflare.com/pages/configuration/redirects/)
+  address intact. A [public-page function](public-pages.md) can return
+  that page with `404` for a missing record. Keep public assets outside
+  these patterns. Cloudflare applies
+  [redirect rules](https://developers.cloudflare.com/pages/configuration/redirects/)
   even where a file exists.
 - answers `/<id>/did.json` with the JSON document, not with an app page;
 - lets any site read `/apps.jsonld`, each `/<id>/app.jsonld` and the
@@ -180,11 +182,13 @@ Every host, whatever it is:
   `_headers`. Serve the shapes and examples as `text/turtle` and the guide
   as `text/markdown`. On another host, configure those headers for the files;
 - serves the full generated `Content-Security-Policy` and
-  `X-Frame-Options: DENY` on every response, including the callback, and
-  serves each app's `sw.js` and `manifest.webmanifest` with
+  `X-Frame-Options: DENY` by default. Keep the callback protected when
+  [allowing framing on specific paths](#script-policy-and-custom-headers).
+- serves each app's `sw.js` and `manifest.webmanifest` with
   `Cache-Control: public, max-age=0, must-revalidate`, so an installed app
-  sees a new deploy. Netlify and Cloudflare Pages take them from the
-  generated `_headers`; on another host, configure them;
+  sees a new deploy. Serve the manifest as `application/manifest+json`.
+  Netlify and Cloudflare Pages take these headers from the generated
+  `_headers`. Configure them on other hosts too.
 - does not rewrite every path to an `index.html`, which would also replace
   scripts, `sw.js` and `did.json`. Unknown paths show the not-found page;
 - keeps the browser's default referrer policy or a stricter one, loads no
@@ -266,21 +270,28 @@ another. The policy cannot protect against a compromised host or build.
   If the owner already embeds a public page, change only `frame-ancestors`
   in a copy of the freshly generated policy for those paths. On Pages
   [detach the earlier headers](https://developers.cloudflare.com/pages/configuration/headers/)
-  on the specific paths and set that complete policy. An existing
-  `site-headers` with rules like the following can use the
-  [framing example](examples/frame-headers.mjs).
+  on the specific paths and set that complete policy. Prefer a narrow
+  path such as `/news/articles/*`. If an existing rule covers `/news/*`,
+  it also covers sign-in. Restore both protections for `/news/callback`
+  **after** the wildcard in `site-headers`. The [framing example](examples/frame-headers.mjs)
+  adds the rest of the generated policy to both rules.
 
   ```text
   /news/*
     ! X-Frame-Options
     ! Content-Security-Policy
     Content-Security-Policy: frame-ancestors https://intranet.example.org
+  /news/callback
+    ! X-Frame-Options
+    ! Content-Security-Policy
+    Content-Security-Policy: frame-ancestors 'none'
+    X-Frame-Options: DENY
   ```
 
   Replace the step that appends that file with
   `node node_modules/@sempods/apps/instructions/examples/frame-headers.mjs`
-  after each `pnpm run build-site`. Check the final header on both the
-  exception and an ordinary page. If only a host override changes, also
+  after each `pnpm run build-site`. Check the public page, the callback
+  and an ordinary page. If only a host override changes, also
   change the affected app's source HTML so installed copies refresh it.
 - The worker refreshes cached HTML when that app's page, its own scripts
   or a shared CSP directive changes. Changes confined to the catalog or
@@ -748,42 +759,61 @@ SDK's `deployment.md`.
 
 ## 4. Check the deployment
 
-1. For each app and both addresses:
-   - `curl -s -o /dev/null -D - 'https://<host>/<id>/callback?code=x&state=y'`
-     (a GET, as the browser sends it) returns `200` and no `Location`, with
-     `x-frame-options: DENY` and
-     the complete `content-security-policy` from this build's `_headers`;
-   - `curl -s 'https://<host>/<id>/did.json'` returns the JSON with
-     `"id": "did:web:<host>:<id>"`;
-   - `curl -s -D - 'https://<host>/<id>/app.jsonld'` returns the JSON with
-     `"@id": "https://<host>/<id>/"` and the header
-     `access-control-allow-origin: *`;
-   - `curl -s 'https://<host>/apps/<id>/' | grep 'og:'` shows the app's
-     page with `og:url` `https://<host>/apps/<id>/` and an `og:image` that
-     loads;
-   - for an app with `"pwa": true`, `curl -s -o /dev/null -D - 'https://<host>/<id>/sw.js'`
-     returns `200` with `cache-control: public, max-age=0, must-revalidate`;
-   - each route, `curl -s -o /dev/null -D - 'https://<host>/<id>/<route>'`,
-     returns `200` and no `Location`;
-   - for each resource pattern, try a first GET without following redirects,
-     e.g. `curl -s -i 'https://<host>/<id>/tasks/abc?context=x'`.
-     Expect `200`, no `Location`, the framing headers and the same HTML as
-     `/<id>/`. An undeclared path must still return `404`.
-   - compare the scripts in the returned HTML with the build at the
-     overview, detail page, start, callback with dummy parameters and 404.
-     Inspect the final response of any public-page function too. Then
-     check the browser's network and CSP messages separately to see what
-     actually loaded or was blocked. Test language switching and sharing.
-2. In a fresh browser profile on the published site, the owner signs in to
-   each editor, grants only the intended context, saves something and
-   reloads. For a reader, open it as its audience would: anonymously for a
-   public reader, or signed in with read access for a private reader.
+1. Once the owner has chosen to publish and the rollout has finished,
+   check each address with the same revision and options as its build.
+   Pick the matching pair each time. The build prepares `site-dist/`
+   locally. If the site has a [framing exception](#script-policy-and-custom-headers),
+   apply the same post-build step locally before `check-deployment`. It
+   reads the final `site-dist/_headers` in file order. Every callback
+   must still return `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
+   Neither command publishes anything.
+
+   ```sh
+   pnpm run build-site
+   pnpm run check-deployment
+
+   pnpm run build-site --profile preview
+   pnpm run check-deployment --profile preview
+
+   pnpm run build-site --preview-origin https://pr-12.apps.example.org
+   pnpm run check-deployment --preview-origin https://pr-12.apps.example.org
+   ```
+
+   Both commands also read `SEMPODS_SITE_PROFILE` and
+   `SEMPODS_PREVIEW_ORIGIN`. The check makes anonymous GETs only to the
+   selected site. It checks the overview, catalog, app pages including
+   drafts, identities, public contracts, routes, framing and PWA caching.
+   It uses dummy callback parameters and synthetic record links, checks
+   unknown paths for 404 and never follows a redirect.
+
+   Read the report with the owner. For `FAIL`, check the named path and
+   suggested fix, then repeat. If a host login intervenes, leave access
+   protection in the owner's hands. The check compares scripts in the
+   returned markup and the response's Content Security Policy with the
+   local build. It also checks the site-wide WebAssembly permission against
+   the current `apps.json`. If either comparison is `UNVERIFIED`, rebuild
+   for this address and retry. A `PASS` says what the server returned.
+   Which scripts actually ran is a separate browser check.
+
+   For a synthetic record link, a `404` with the correct app page leaves
+   the resource `UNVERIFIED`. A generic error page fails. If a public-page
+   function is present, [check its final response](public-pages.md) for a
+   known public resource. For a static rewrite expect `200` even for the
+   synthetic link.
+
+2. In a fresh browser profile, check that each app opens. Inspect the
+   scripts the browser loads and any CSP violations, especially on the
+   callback. Try the catalog's language switch and sharing. The owner
+   signs in to each editor, grants access only to a test context, saves a
+   test record and reloads. For a reader, open it
+   anonymously if public, or signed in with read access if private.
    Follow the contract links from its description and run its guide's check
    if it publishes one. For a resource, copy a test record's link into a
    fresh browser profile so a service worker cannot mask a redirect.
    After any sign-in and again after reload, check the exact path and query
    and that the same record opens in the intended context. Never ask for
-   credentials or tokens.
+   credentials or tokens. For an installable app, also have the owner
+   check launch, sign-in and updates on an installed device.
 3. On the preview address, verify the reader or editor with its own access
    against a test context.
 4. In the host's and any CDN's settings, turn off or redact query strings and
@@ -793,8 +823,8 @@ SDK's `deployment.md`.
    Falling back to another identity is not a fix.
 
 Record the published addresses, identities, what was checked and what was not
-in each app's `NOTES.md`. A site published before its first app has only the
-overview to check; record the address and the domain steps in the first
+in each app's `NOTES.md`. A site published before its first app still has
+an overview and an empty catalog. Record the address and domain steps in the first
 app's notes when it is created.
 
 Give the owner the app page link and one thing to try. State separately

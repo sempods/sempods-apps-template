@@ -13,6 +13,7 @@
     "regenerate": "sempods-apps regenerate",
     "configure-site": "sempods-apps configure-site",
     "build-site": "sempods-apps build-site",
+    "check-deployment": "sempods-apps check-deployment",
     "check": "sempods-apps check",
     "check:content": "sempods-apps check-content",
     "check:theme": "sempods-apps check-theme",

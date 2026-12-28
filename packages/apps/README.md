@@ -31,6 +31,10 @@ Create a repository with `pnpm create @sempods/apps <directory>`
 - `pnpm run build-site` builds all apps, the overview and a page per app to
   share into one static site, `site-dist/`, with `_redirects` rewrites for
   the apps' resource addresses.
+- `pnpm run check-deployment` checks the first HTTP responses of the
+  selected site, using the same profile or preview origin as `build-site`.
+  See [Check the deployment](instructions/publish.md#4-check-the-deployment)
+  for the browser checks that still need the owner.
 - `pnpm run sdk-update <version>` moves all apps to one SDK release: the SDK
   packages and the UI kit.
 - `pnpm run update --check` looks for a compatible app builder update.

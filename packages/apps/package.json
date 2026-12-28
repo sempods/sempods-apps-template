@@ -6,7 +6,7 @@
     "highlights": [
       "Try a new app locally with sample data before signing in or choosing a host.",
       "Publish from GitHub to Cloudflare Pages and keep shared record links intact on reload.",
-      "The site build gives browsers a policy to block unexpected scripts, including on sign-in pages."
+      "Block unexpected scripts and check a published site or preview for changed pages, links and security headers."
     ]
   },
   "description": "Tooling for a sempods apps repository: create, check, update and publish several sempods apps with one shared SDK version.",
