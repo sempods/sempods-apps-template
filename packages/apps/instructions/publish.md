@@ -270,21 +270,28 @@ another. The policy cannot protect against a compromised host or build.
   If the owner already embeds a public page, change only `frame-ancestors`
   in a copy of the freshly generated policy for those paths. On Pages
   [detach the earlier headers](https://developers.cloudflare.com/pages/configuration/headers/)
-  on the specific paths and set that complete policy. An existing
-  `site-headers` with rules like the following can use the
-  [framing example](examples/frame-headers.mjs).
+  on the specific paths and set that complete policy. Prefer a narrow
+  path such as `/news/articles/*`. If an existing rule covers `/news/*`,
+  it also covers sign-in. Restore both protections for `/news/callback`
+  **after** the wildcard in `site-headers`. The [framing example](examples/frame-headers.mjs)
+  adds the rest of the generated policy to both rules.
 
   ```text
   /news/*
     ! X-Frame-Options
     ! Content-Security-Policy
     Content-Security-Policy: frame-ancestors https://intranet.example.org
+  /news/callback
+    ! X-Frame-Options
+    ! Content-Security-Policy
+    Content-Security-Policy: frame-ancestors 'none'
+    X-Frame-Options: DENY
   ```
 
   Replace the step that appends that file with
   `node node_modules/@sempods/apps/instructions/examples/frame-headers.mjs`
-  after each `pnpm run build-site`. Check the final header on both the
-  exception and an ordinary page. If only a host override changes, also
+  after each `pnpm run build-site`. Check the public page, the callback
+  and an ordinary page. If only a host override changes, also
   change the affected app's source HTML so installed copies refresh it.
 - The worker refreshes cached HTML when that app's page, its own scripts
   or a shared CSP directive changes. Changes confined to the catalog or
@@ -757,8 +764,9 @@ SDK's `deployment.md`.
    Pick the matching pair each time. The build prepares `site-dist/`
    locally. If the site has a [framing exception](#script-policy-and-custom-headers),
    apply the same post-build step locally before `check-deployment`. It
-   reads the final `site-dist/_headers` for each path. Neither command
-   publishes anything.
+   reads the final `site-dist/_headers` in file order. Every callback
+   must still return `X-Frame-Options: DENY` and `frame-ancestors 'none'`.
+   Neither command publishes anything.
 
    ```sh
    pnpm run build-site

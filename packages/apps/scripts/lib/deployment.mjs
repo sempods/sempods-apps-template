@@ -44,39 +44,54 @@ function directives(policy) {
   return values;
 }
 
-// The Pages example detaches both framing headers and replaces the CSP.
-// Only frame-ancestors can vary by path. Keep comparing every other
-// directive, including script hashes, with the original site policy.
+const NO_FRAMING = { options: 'deny', ancestors: new Set(["'none'"]) };
+
+// Pages applies matching rules in file order. A detach clears earlier
+// values of just that header. Only framing can vary by path, so compare
+// all other CSP directives with the original generated policy.
 export function pagePolicyFor(text) {
   const generated = scriptPolicyFromHeaders(text);
   if (!generated) return;
   const shared = directives(generated);
   shared.delete('frame-ancestors');
-  const exceptions = [];
-  for (const rule of lf(text).split(/(?=^\/)/m)) {
+  const rules = [];
+  for (const rule of lf(text).split(/(?=^[^\s#])/m)) {
     const [pathname, ...lines] = rule.split('\n').map((line) => line.trim());
-    if (!pathname.startsWith('/') || !lines.some((line) => /^!\s*X-Frame-Options$/i.test(line)))
-      continue;
-    const detach = lines.findLastIndex((line) => /^!\s*Content-Security-Policy$/i.test(line));
-    if (detach < 0) continue;
-    const replacement = lines.slice(detach + 1).find((line) => /^Content-Security-Policy:/i.test(line));
-    if (!replacement) continue;
-    const ancestors = directives(replacement.slice('Content-Security-Policy:'.length)).get('frame-ancestors');
-    if (ancestors?.size) exceptions.push({ pattern: new URLPattern({ pathname }), ancestors });
+    if (!pathname.startsWith('/')) continue;
+    const changes = [];
+    for (const line of lines) {
+      const detach = line.match(/^!\s+(X-Frame-Options|Content-Security-Policy)$/i);
+      const set = line.match(/^(X-Frame-Options|Content-Security-Policy):\s*(.*)$/i);
+      if (detach) changes.push([detach[1]]);
+      if (set) changes.push([set[1], set[2]]);
+    }
+    if (changes.length) rules.push({ pattern: new URLPattern({ pathname }), changes });
   }
-  return (pathname) => ({
-    shared,
-    ancestors: exceptions.findLast(({ pattern }) => pattern.test({ pathname }))?.ancestors,
-  });
+  return (pathname) => {
+    const headers = new Headers();
+    for (const { pattern, changes } of rules) {
+      if (!pattern.test({ pathname })) continue;
+      for (const [name, value] of changes) {
+        if (value === undefined) headers.delete(name);
+        else headers.append(name, value);
+      }
+    }
+    const options = headers.get('x-frame-options')?.toLowerCase();
+    const ancestors = directives(headers.get('content-security-policy') ?? '').get('frame-ancestors');
+    return { shared, framing: ancestors?.size ? { options, ancestors } : NO_FRAMING };
+  };
 }
 
 function checkPage(problems, { page, expectedHtml, policy, wasm }, headers, body) {
   const actual = directives(headers.get('content-security-policy') ?? '');
-  const expectedOptions = policy?.ancestors ? undefined : 'deny';
-  const framingMatches = headers.get('x-frame-options')?.toLowerCase() === expectedOptions &&
-    isDeepStrictEqual(actual.get('frame-ancestors'), policy?.ancestors ?? new Set(["'none'"]));
+  // Even a matching local wildcard must never authorize framing a callback.
+  const framing = page.callback || !policy ? NO_FRAMING : policy.framing;
+  const framingMatches = headers.get('x-frame-options')?.toLowerCase() === framing.options &&
+    isDeepStrictEqual(actual.get('frame-ancestors'), framing.ancestors);
   if (!framingMatches)
-    problems.push('Framing headers missing or changed. Check the final _headers rules for this path.');
+    problems.push(page.callback
+      ? "Framing must be blocked on the callback. Restore X-Frame-Options: DENY and frame-ancestors 'none' after any wildcard rule."
+      : 'Framing headers missing or changed. Check the final _headers rules for this path.');
   actual.delete('frame-ancestors');
   // Revoking an opt-in can leave the catalog unchanged. Even a matching
   // local catalog cannot vouch for the previous build's permission.

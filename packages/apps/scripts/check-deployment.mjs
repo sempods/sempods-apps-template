@@ -70,7 +70,7 @@ function expectations(root, { apps, origin, catalog, wasm }) {
     const entry = (address, markers) =>
       page(address, { app: true, document, ...markers }, `${app.id}/index.html`);
     entry(path);
-    entry(`${new URL(siteIdentity(origin, app).redirectUri).pathname}?code=x&state=y`);
+    entry(`${new URL(siteIdentity(origin, app).redirectUri).pathname}?code=x&state=y`, { callback: true });
     for (const route of app.routes ?? []) entry(`${path}${route}`);
     for (const pattern of app.resources ?? [])
       entry(`${path}${fillPlaceholders(pattern, RECORD)}?context=x`, { resource: true });

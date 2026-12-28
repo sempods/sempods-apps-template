@@ -205,16 +205,22 @@ describe('check-deployment', () => {
     assert.match(report, /FAIL \/notes\/manifest.webmanifest .*revalidate/);
   });
 
-  function withFraming() {
+  const allowFraming = (path) => [
+    path, '  ! X-Frame-Options', '  ! Content-Security-Policy',
+    '  Content-Security-Policy: frame-ancestors https://intranet.example.org',
+  ].join('\n');
+  const denyFraming = (path) => [
+    path, '  ! X-Frame-Options', '  ! Content-Security-Policy',
+    "  Content-Security-Policy: frame-ancestors 'none'", '  X-Frame-Options: DENY',
+  ].join('\n');
+  const withoutOptionsDetach = (rule) => rule.replace('  ! X-Frame-Options\n', '');
+
+  function withFraming(rules = [allowFraming('/notes/open'), allowFraming('/notes/notes/*')]) {
     apps();
     buildSite(root, { build });
     const file = join(site, '_headers');
     const generated = readFileSync(file, 'utf8');
-    const own = ['/notes/open', '/notes/notes/*'].map((path) => [
-      path, '  ! X-Frame-Options', '  ! Content-Security-Policy',
-      '  Content-Security-Policy: frame-ancestors https://intranet.example.org',
-    ].join('\n')).join('\n');
-    writeFileSync(file, frameHeaders(generated, own));
+    writeFileSync(file, frameHeaders(generated, rules.join('\n')));
     return generated;
   }
 
@@ -225,6 +231,74 @@ describe('check-deployment', () => {
     assert.match(report, /PASS \/notes\/open /);
     assert.match(report, /PASS \/notes\/notes\/[\w-]+\/edit /);
     assert.match(report, /PASS \/notes\/callback /);
+    assert.match(report, /PASS Response policy/);
+  });
+
+  const wholeApp = allowFraming('/notes/*');
+  const callback = denyFraming('/notes/callback');
+  for (const [name, rules] of [
+    ['only a wildcard', [wholeApp]],
+    ['a wildcard after the callback rule', [callback, wholeApp]],
+  ]) {
+    it(`rejects a frameable callback with ${name} even when the host matches the build`, async () => {
+      withFraming(rules);
+      const { ok, report } = await check({}, undefined, { skipBuild: true });
+      assert.equal(ok, false);
+      assert.match(report, /FAIL \/notes\/callback .*X-Frame-Options: DENY.*frame-ancestors 'none'/);
+      assert.match(report, /PASS \/notes\/open /);
+      assert.match(report, /PASS \/draft\/callback /);
+      assert.match(report, /PASS Returned markup/);
+      assert.match(report, /FAIL Response policy/);
+    });
+  }
+
+  it('requires both callback protections independently of local overrides', async () => {
+    withFraming([
+      '/draft/callback\n  ! X-Frame-Options',
+      withoutOptionsDetach(allowFraming('/notes/callback')),
+    ]);
+    const { ok, report } = await check({}, undefined, { skipBuild: true });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/draft\/callback .*Framing/);
+    assert.match(report, /FAIL \/notes\/callback .*Framing/);
+    assert.match(report, /FAIL Response policy/);
+  });
+
+  const restore = [callback, denyFraming('/notes/open')];
+  for (const [name, rules] of [
+    ['with a second X-Frame-Options detach', restore],
+    ['without a second X-Frame-Options detach', restore.map(withoutOptionsDetach)],
+  ]) {
+    it(`restores protection on the callback and an ordinary page ${name}`, async () => {
+      withFraming([wholeApp, ...rules]);
+      const { ok, report } = await check({}, undefined, { skipBuild: true });
+      assert.ok(ok, report);
+      assert.match(report, /PASS \/notes\/callback /);
+      assert.match(report, /PASS \/notes\/open /);
+      assert.match(report, /PASS \/notes\/notes\/new /);
+      assert.match(report, /PASS Response policy/);
+    });
+  }
+
+  it('checks restored headers and still compares the shared CSP on the callback', async () => {
+    withFraming([wholeApp, ...restore]);
+    const { ok, report } = await check({}, (path, { headers }) => {
+      if (path === '/notes/open') delete headers['x-frame-options'];
+      if (path === '/notes/callback')
+        headers['content-security-policy'] = headers['content-security-policy']
+          .replace("object-src 'none'", 'object-src *');
+    }, { skipBuild: true });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/open .*Framing/);
+    assert.match(report, /FAIL \/notes\/callback .*Response script policy/);
+    assert.match(report, /FAIL Response policy/);
+  });
+
+  it('keeps X-Frame-Options when a public resource rule replaces only the CSP', async () => {
+    withFraming([withoutOptionsDetach(allowFraming('/notes/notes/*'))]);
+    const { ok, report } = await check({}, undefined, { skipBuild: true });
+    assert.ok(ok, report);
+    assert.match(report, /PASS \/notes\/notes\/[\w-]+\/edit /);
     assert.match(report, /PASS Response policy/);
   });
 
