@@ -42,6 +42,7 @@ import {
 } from '../scripts/lib/shared.mjs';
 import { checkLinks } from './lib/links.mjs';
 import { articleReaderCheck } from './lib/article-reader-check.mjs';
+import { readingCheck } from './lib/reading-check.mjs';
 import { installedDeploymentCheck } from './lib/deployment-fixture.mjs';
 import { installedSplashCheck, settingsCheck } from './lib/settings-check.mjs';
 import { sharedContextsCheck } from './lib/shared-contexts-check.mjs';
@@ -73,6 +74,9 @@ const REQUIRED = [
   'skeleton/app/.oxlintrc.json',
   'instructions/app-workflow.md',
   'instructions/data.md',
+  'instructions/web-mcp.md',
+  'api/web-mcp.mjs',
+  'api/web-mcp.d.ts',
   'instructions/screens.md',
   'instructions/listing.md',
   'instructions/visual-check.md',
@@ -2019,18 +2023,18 @@ try {
         run('tar', ['-xOf', tarball, 'package/package.json'], repo, true),
       );
       if (
-        ['@sempods/client-sdk', '@sempods/app-sdk', '@sempods/app-ui'].includes(
+        ['@sempods/client-sdk', '@sempods/app-sdk', '@sempods/app-ui', '@sempods/web-mcp'].includes(
           pkg.name,
         )
       ) {
-        if (pkg.version !== manifest.devDependencies[pkg.name])
+        if (pkg.version !== manifest.devDependencies['@sempods/app-sdk'])
           throw new Error(
             `SDK tarball version differs from starter: ${pkg.name}`,
           );
         sdk[pkg.name] = `file:${tarball}`;
       }
     }
-    if (Object.keys(sdk).length !== 3)
+    if (!['@sempods/client-sdk', '@sempods/app-sdk', '@sempods/app-ui'].every((name) => sdk[name]))
       throw new Error('Provide one tarball for each SDK package.');
     Object.assign(overrides, sdk);
   }
@@ -2135,6 +2139,23 @@ try {
   migrateExercise(repo, work, tooling);
   const preview = 'https://pr-7.apps.example.org';
   await installedDeploymentCheck(repo, preview, '--preview-origin', preview);
+  // The current stable SDK predates public tools. Exercise the real
+  // integration as soon as the installed SDK exports the hook.
+  const hook = run(process.execPath, ['--input-type=module', '-e',
+    "import * as sdk from '@sempods/app-sdk/react'; console.log(typeof sdk.useWebMcpView)"], app, true);
+  const supported = hook.trim() === 'function';
+  if (!supported && !semver.prerelease(version))
+    throw new Error('A stable release needs a published SDK with useWebMcpView and public reader guidance.');
+  if (sdkTarballs && supported && !overrides['@sempods/web-mcp'])
+    throw new Error('Provide the matching @sempods/web-mcp tarball for this SDK.');
+  if (supported) {
+    assert.match(readFileSync(join(repo, 'node_modules/@sempods/app-sdk/docs/ai-app-builder.md'), 'utf8'), /WebMCP/);
+    const pkg = readJson(join(app, 'package.json'));
+    pkg.dependencies['@sempods/web-mcp'] = pkg.dependencies['@sempods/app-sdk'];
+    writeJson(join(app, 'package.json'), pkg);
+    run('pnpm', ['install', '--no-frozen-lockfile'], repo);
+  }
+  await readingCheck({ repo, fixture: FIXTURE, origin: PRODUCTION, pnpmRun, chromium, supported });
 } catch (error) {
   console.error(`self-test: ${error.message}`);
   failed = true;

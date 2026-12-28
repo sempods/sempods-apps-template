@@ -36,6 +36,9 @@ field names of a web app manifest:
 ```
 
 - `lang` is the language the texts are written in, one the app is shown in.
+- The optional [`webMcp` declaration](web-mcp.md) identifies public sources
+  for visitors. It stays out of the web app manifest. Leave it absent
+  unless the owner chose the sources.
 - `name` is the app's only title, and `short_name` an optional shorter one for
   a home screen. A name needs no translation; add `name_localized` only when
   it differs, such as `{ "en": "Shopping list" }`.

@@ -18,6 +18,8 @@ export interface PageColours {
 export interface PageOptions {
   /** The app's ID, named in recovery commands. */
   readonly app: string;
+  /** Serve an opted-in reader's public descriptions on loopback. */
+  readonly publicReading?: boolean;
   /** The app's path, for example `/tasks/`, with both slashes. */
   readonly base: string;
   /** The page title (`<title>`), as plain text. */

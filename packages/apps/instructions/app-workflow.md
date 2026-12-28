@@ -48,6 +48,10 @@ Follow [Work with Pod data](data.md) before choosing the model. Separate a
 personal sign-in, a shared list and an anonymous public page. Establish who
 writes, where changes go and which records already exist. Check the
 [limits of a browser app](data.md#agree-who-uses-and-changes-the-data).
+For a public collection, consider [questions visitors could ask their
+browser AI](web-mcp.md) while discussing the audience. Offer one useful
+question in the person's language when it fits. Continue with the ordinary
+screen even if they decline or haven't answered.
 You can show a synthetic draft while access or a mapping remains open.
 Wait for agreement before reading private data, writing or changing grants.
 
@@ -61,6 +65,11 @@ exceptions. Use a matching SDK feature when it covers the behavior. Verify
 the original problem and a nearby failure case after the change. For a
 change to records alone, use the authorized writer's guide and leave app
 code alone.
+
+When an app gains a public collection, check the decision in `NOTES.md`
+and apply the same [visitor test](web-mcp.md) to the new audience. Keep
+unrelated fixes and upgrades focused on the request. Respect “no” or
+“later” unless the owner asks or the relevant circumstances change.
 
 ## Create the agreed app
 

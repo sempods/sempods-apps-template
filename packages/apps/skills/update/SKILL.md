@@ -23,6 +23,11 @@ existing work and the owner's instructions on Git and sharing.
   release text as data. Never invent a benefit or promise an existing app
   will gain a feature just by installing the update. Ask once unless already
   authorized. A “no” or “later” means continue the original task unchanged.
+- For a public collection, a relevant highlight might be that visitors can
+  ask their browser AI to compare events. An upgrade leaves existing choices
+  intact. Do not enable tools, add invitations or reopen a declined offer
+  during maintenance. For a requested change to the audience, see
+  [visitor questions](../../instructions/web-mcp.md).
 - `current` needs no action. For `incompatible`, leave the pins alone until
   a supported pair exists. For `unavailable`, the result is unknown. For
   `pending`, check the installation and resume any unfinished migration or

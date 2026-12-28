@@ -65,6 +65,7 @@ const KEYS = new Set([
   'lang',
   'categories',
   'screenshots',
+  'webMcp',
   ...Object.keys(TEXT_FIELDS).flatMap((field) => [field, `${field}_localized`]),
 ]);
 
@@ -101,6 +102,38 @@ export function validateDescription(description, where = DESCRIPTION_FILE) {
       });
   }
   problems.push(...screenshotShapeProblems(description, where));
+  if (description.webMcp !== undefined)
+    problems.push(...sourceProblems(description.webMcp, `${where}.webMcp`));
+  return problems;
+}
+
+// Keep this independent of sign-in, presets, grants and selected contexts.
+// Only canonical public addresses may end up in the bundle or in JSON-LD.
+function sourceProblems(value, where) {
+  const { publicSources } = value ?? {};
+  if (!Array.isArray(publicSources) || !publicSources.length || Object.keys(value).length !== 1)
+    return [`${where} must contain only a non-empty publicSources list`];
+  const problems = [];
+  const seen = new Set();
+  for (const [index, source] of publicSources.entries()) {
+    const at = `${where}.publicSources[${index}]`;
+    const { pod, context, profile } = source ?? {};
+    const url = typeof pod === 'string' && URL.canParse(pod) && new URL(pod);
+    if (!url || url.protocol !== 'https:' || url.username || url.password ||
+        /[?#]/.test(pod) || url.href.replace(/\/+$/, '') !== pod) {
+      problems.push(`${at}.pod must be a public HTTPS Pod base without credentials, query, fragment or trailing slash`);
+      continue;
+    }
+    if (seen.has(pod)) problems.push(`${at}: declare each public Pod only once`);
+    seen.add(pod);
+    if (Object.keys(source).some((key) => !['pod', 'context', 'profile'].includes(key)))
+      problems.push(`${at}: only pod, context and profile are public source fields`);
+    if (context === undefined && profile === undefined) continue;
+    const prefix = pod + '/_system/contexts/';
+    if (profile !== 'self' || typeof context !== 'string' || !context.startsWith(prefix) ||
+        !/^[^/?#]+$/.test(context.slice(prefix.length)) || new URL(context).href !== context)
+      problems.push(`${at}: give a context of this Pod and profile "self" together, or just pod for an unprofiled source`);
+  }
   return problems;
 }
 
@@ -308,6 +341,7 @@ export function describedApp(root, app) {
   return {
     ...app,
     title: about.name,
+    ...(described.webMcp && { webMcp: described.webMcp }),
     ...(description === undefined ? {} : { description: about.description }),
     about,
   };

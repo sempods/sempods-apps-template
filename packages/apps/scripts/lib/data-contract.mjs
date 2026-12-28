@@ -59,8 +59,8 @@ export function readContract(dir) {
   return files;
 }
 
-export function publishContract(dir, out) {
-  const files = readContract(dir);
+// Publish the very bytes the descriptions and reading profile came from.
+export function publishContract(out, files) {
   const destination = join(out, 'data');
   if (lstatSync(destination, { throwIfNoEntry: false })?.isSymbolicLink())
     throw new Error(`${destination} must be a directory in the built app.`);

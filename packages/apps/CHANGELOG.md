@@ -8,6 +8,10 @@ configuration choices and the SDK migration.
 
 ### Changes
 
+- [Let visitors explore public collections](instructions/web-mcp.md) with
+  their browser AI. One declaration supplies public source links and SDK
+  bindings. Localised field meanings come from the existing contract (#268).
+
 - [Check the startup colours](instructions/visual-check.md#check-the-startup-colours)
   with `pnpm run check:splash <id>`. It catches a flash of the wrong
   background between the HTML splash and the first SDK screen, including
@@ -33,6 +37,12 @@ configuration choices and the SDK migration.
   It leaves browser and Pod checks to the owner (#280).
 
 ### Upgrade notes
+
+- Updating leaves public reading tools off for apps without a declaration.
+  Keep the owner's decision in `NOTES.md`. On request, check the installed
+  SDK guide, add the matching optional reader and follow the
+  [public reader guide](instructions/web-mcp.md). A visible invitation is
+  a separate choice. Regenerate after changing sources or contract version.
 
 - `migrate` adds the optional `check:splash` script. It reuses the Chromium
   installation of `check:theme`. Existing apps keep their own startup code.

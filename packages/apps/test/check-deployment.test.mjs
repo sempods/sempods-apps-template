@@ -118,6 +118,34 @@ describe('check-deployment', () => {
     assert.ok(!urls.includes('/draft/manifest.webmanifest'));
   });
 
+  it('checks a public reading projection against the current contract and its headers', async () => {
+    apps();
+    const file = join(root, 'apps/notes/app.json');
+    const pod = 'https://pods.example/notes';
+    const self = { pod, context: pod + '/_system/contexts/main', profile: 'self' };
+    writeJson(file, { ...readJson(file), webMcp: { publicSources: [self] } });
+    regenerate(root);
+    const { ok, report } = await check({}, (path, result) => {
+      if (path === '/notes/data/reading.json') {
+        delete result.headers['access-control-allow-origin'];
+        result.headers['content-type'] = 'text/html';
+        result.body = '{}';
+      }
+    });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/data\/reading.json .*Content-Type.*CORS.*metadata/);
+    assert.doesNotMatch(report, /draft\/data\/reading.json/);
+    const description = readJson(join(site, 'notes/app.jsonld'));
+    const [source] = description['reading:publicSource'];
+    assert.equal(source['reading:pod']['@id'], pod);
+    assert.equal(source['reading:context']['@id'], self.context);
+    assert.equal(source['dct:conformsTo']['@id'], description['dct:conformsTo']['@id']);
+    assert.equal(source['reading:profileDocument']['@id'], production + '/notes/data/reading.json');
+    assert.equal(source['reading:guidance']['@id'], production + '/notes/data/guidance.md');
+    assert.equal(source['reading:mcpEndpoint']['@id'], pod + '/_system/mcp');
+    assert.equal(readJson(join(site, 'draft/app.jsonld'))['reading:publicSource'], undefined);
+  });
+
   it('catches a lost record path, a callback redirect, a soft 404 and the wrong app', async () => {
     apps();
     const { ok, report } = await check({}, (path, result) => {

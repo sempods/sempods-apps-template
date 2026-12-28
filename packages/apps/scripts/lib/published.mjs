@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { publicReading, READING_FILE } from '../../api/web-mcp.mjs';
 import { isDraft, LANGUAGES, siteIdentity } from './apps.mjs';
 import { APPS_NS, CONTRACT_RESOURCES } from './data-contract.mjs';
 import { appDir } from './describe.mjs';
@@ -151,7 +152,7 @@ function screenshotImage(iri, about, { src, sizes, type, label, label_localized 
  * app.json has, so a store can list the app in those languages too. A draft
  * (`listing` in apps.json) says so with `creativeWorkStatus`.
  */
-export function appDescription(root, app, origin, { icon, publisher, contract } = {}) {
+export function appDescription(root, app, origin, { icon, publisher, contract, sources } = {}) {
   const iri = appIri(origin, app);
   const { about } = app;
   const languages = uiLanguages(app);
@@ -172,13 +173,16 @@ export function appDescription(root, app, origin, { icon, publisher, contract } 
   );
   const details = detailTexts(root, app);
   return {
-    '@context': DESCRIPTION_CONTEXT,
+    '@context': sources
+      ? [...DESCRIPTION_CONTEXT, { reading: 'https://apps.sempods.org/experimental/reading#' }]
+      : DESCRIPTION_CONTEXT,
     '@id': iri,
     '@type': 'WebApplication',
     name,
     ...(Object.keys(description).length > 0 ? { description } : {}),
     ...(details.length > 0 ? { subjectOf: details } : {}),
     'dct:conformsTo': dataProfile(iri, contract?.version),
+    ...(sources && { 'reading:publicSource': sourceDescriptions(iri, sources, contract.version) }),
     ...shapeLinks('apps:readsShape', contract?.reads),
     ...shapeLinks('apps:writesShape', contract?.writes),
     ...(about.categories ? { applicationCategory: about.categories } : {}),
@@ -197,6 +201,22 @@ export function appDescription(root, app, origin, { icon, publisher, contract } 
       `${iri}${CLIENT_DOCUMENT}`,
     ],
   };
+}
+
+// Each blank node associates one anonymous Pod with exactly its declared
+// interpretation. The existing PROF node holds the version and resources.
+function sourceDescriptions(iri, sources, version) {
+  const { publicPods } = publicReading(iri, sources, version);
+  return publicPods.map(({ pod, profiles, guidance }) => ({
+    'reading:pod': { '@id': pod },
+    'reading:mcpEndpoint': { '@id': pod + '/_system/mcp' },
+    ...(profiles && {
+      'reading:context': { '@id': profiles[0].context },
+      'dct:conformsTo': { '@id': profiles[0].profile },
+      'reading:guidance': { '@id': guidance },
+      'reading:profileDocument': { '@id': iri + READING_FILE },
+    }),
+  }));
 }
 
 /**
@@ -432,6 +452,12 @@ export function headersFile(apps, { noindex = false, policy = sitePolicy([]) } =
   const any = (test) => apps.some(test);
   if (any(() => true)) {
     headers.push(open(`/:app/${APP_DESCRIPTION}`));
+    for (const app of apps) {
+      if (noindex || !app.webMcp) continue;
+      headers.push(rule(app.path + APP_DESCRIPTION, 'Content-Type: application/ld+json; charset=utf-8'));
+      if (app.webMcp.publicSources.some(({ profile }) => profile === 'self'))
+        headers.push(open(app.path + READING_FILE, 'Content-Type: application/json; charset=utf-8'));
+    }
     // Every app publishes its data contract.
     for (const { file, type } of CONTRACT_RESOURCES)
       headers.push(open(`/:app/${file}`, `Content-Type: ${type}; charset=utf-8`));
