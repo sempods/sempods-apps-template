@@ -9,14 +9,13 @@ import { publishedDocuments, SITE_DIR, siteOptions, siteTarget } from './build-s
 import { sdkAcceptsOrigin } from './configure-site.mjs';
 import { fillPlaceholders, listed, siteIdentity } from './lib/apps.mjs';
 import { CONTRACT_RESOURCES, readContract } from './lib/data-contract.mjs';
-import { firstResponse } from './lib/deployment.mjs';
+import { firstResponse, pagePolicyFor } from './lib/deployment.mjs';
 import { ifPresent } from './lib/json.mjs';
 import { detailPath } from './lib/overview.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import {
   APP_DESCRIPTION, CLIENT_DOCUMENT, identifierProblems, SITE_CATALOG, siteCatalog,
 } from './lib/published.mjs';
-import { scriptPolicyFromHeaders } from './lib/script-policy.mjs';
 
 const JSON_TYPES = ['application/json'];
 const LINKED = { types: ['application/ld+json', ...JSON_TYPES], cors: true };
@@ -29,8 +28,8 @@ function localBuild(root, catalog) {
   const read = (file) => ifPresent(() => readFileSync(join(root, SITE_DIR, file), 'utf8'));
   try {
     if (isDeepStrictEqual(JSON.parse(read(SITE_CATALOG)), catalog)) {
-      const policy = scriptPolicyFromHeaders(read('_headers') ?? '');
-      if (policy) return { read, policy };
+      const policyFor = pagePolicyFor(read('_headers') ?? '');
+      if (policyFor) return { read, policyFor };
     }
   } catch {
     // An interrupted build can leave partial documents.
@@ -49,7 +48,8 @@ function expectations(root, { apps, origin, catalog, wasm }) {
   const build = localBuild(root, site);
   const checks = [];
   const page = (path, markers, file) => checks.push({
-    path, types: ['text/html'], page: markers, expectedHtml: build?.read(file), policy: build?.policy, wasm,
+    path, types: ['text/html'], page: markers, expectedHtml: build?.read(file),
+    policy: build?.policyFor(path.split('?')[0]), wasm,
   });
   const missing = (path) => page(`${path}__sempods-missing__`, 'missing', '404.html');
   page('/', { document: `/${SITE_CATALOG}`, url: `${origin}/` }, 'index.html');
@@ -67,12 +67,13 @@ function expectations(root, { apps, origin, catalog, wasm }) {
     if (image)
       checks.push({ path: new URL(image).pathname, types: ['image/png', 'image/jpeg', 'image/webp'] });
 
-    const entry = (address) => page(address, { app: true, document }, `${app.id}/index.html`);
+    const entry = (address, markers) =>
+      page(address, { app: true, document, ...markers }, `${app.id}/index.html`);
     entry(path);
     entry(`${new URL(siteIdentity(origin, app).redirectUri).pathname}?code=x&state=y`);
     for (const route of app.routes ?? []) entry(`${path}${route}`);
     for (const pattern of app.resources ?? [])
-      entry(`${path}${fillPlaceholders(pattern, RECORD)}?context=x`);
+      entry(`${path}${fillPlaceholders(pattern, RECORD)}?context=x`, { resource: true });
     missing(path);
 
     checks.push(
@@ -125,8 +126,10 @@ export async function checkDeployment(root, { request = fetch, ...options } = {}
       if (problems.length) {
         failures++;
         lines.push(`FAIL ${label}  ${problems.join(' ')}`);
+      } else if (page?.resource && result.status === 404) {
+        lines.push(`UNVERIFIED ${label}  HTTP 404 with the app page. Check a known public resource separately.`);
       } else {
-        lines.push(`PASS ${label}  HTTP ${page === 'missing' ? 404 : 200}`);
+        lines.push(`PASS ${label}  HTTP ${result.status}`);
       }
       if (page) pages.push(result);
     }

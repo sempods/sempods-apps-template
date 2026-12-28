@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { frameHeaders } from '../instructions/examples/frame-headers.mjs';
+import { publicPage } from '../instructions/examples/public-page.ts';
 import { deploymentFixture } from '../maintainer/lib/deployment-fixture.mjs';
 import { buildSite } from '../scripts/build-site.mjs';
 import { checkDeployment } from '../scripts/check-deployment.mjs';
@@ -65,7 +67,7 @@ describe('check-deployment', () => {
     regenerate(root);
   }
 
-  async function check(options = {}, change, { skipBuild = false, remote = site } = {}) {
+  async function check(options = {}, change, { skipBuild = false, remote = site, serve } = {}) {
     if (!skipBuild) buildSite(root, { build, ...options });
     fixture = await deploymentFixture(remote, change);
     const origins = new Set();
@@ -73,7 +75,8 @@ describe('check-deployment', () => {
       ...options,
       request(url, init) {
         origins.add(url.origin);
-        return fetch(fixture.address + url.pathname + url.search, init);
+        const next = () => fetch(fixture.address + url.pathname + url.search, init);
+        return serve ? serve(url, next) : next();
       },
     });
     const origin = options.previewOrigin ?? (options.profile === 'preview' ? preview : production);
@@ -137,6 +140,55 @@ describe('check-deployment', () => {
     assert.ok(!fixture.requests.some((req) => req.url.includes('secret')));
   });
 
+  it('checks the public-page shell on a synthetic 404 and leaves a known resource to try', async () => {
+    apps();
+    const { ok, report } = await check({}, undefined, {
+      serve: (url, next) => url.searchParams.has('context')
+        ? publicPage(new Request(url), next, {
+            origins: { production, preview },
+            lookup: async () => ({ kind: 'missing' }),
+          })
+        : next(),
+    });
+    assert.ok(ok, report);
+    assert.match(report, /UNVERIFIED \/notes\/notes\/[\w-]+ .*HTTP 404.*known public resource/);
+    assert.match(report, /UNVERIFIED \/notes\/notes\/[\w-]+\/edit .*HTTP 404/);
+    assert.match(report, /PASS Returned markup/);
+    assert.match(report, /PASS Response policy/);
+    assert.match(report, /PASS \/notes\/callback .*HTTP 200/);
+  });
+
+  it('rejects a lost rewrite, a changed 404 shell and a callback returning the app with 404', async () => {
+    apps();
+    const { ok, report } = await check({}, (path, result) => {
+      if (path === '/notes/callback') result.status = 404;
+      if (!path.startsWith('/notes/notes/') || path.endsWith('/new')) return;
+      result.status = 404;
+      if (path.endsWith('/edit')) {
+        result.body += '<script>secret()</script>';
+        delete result.headers['content-security-policy'];
+      } else {
+        result.body = readFileSync(join(site, '404.html'));
+      }
+    });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/notes\/[\w-]+ .*Wrong page/);
+    assert.match(report, /FAIL \/notes\/notes\/[\w-]+\/edit .*Framing.*Returned markup/);
+    assert.match(report, /FAIL \/notes\/callback .*HTTP 404/);
+    assert.match(report, /FAIL Returned markup/);
+    assert.match(report, /FAIL Response policy/);
+  });
+
+  it('requires the deployed manifest type even if the host serves unknown files as binary', async () => {
+    apps();
+    const { ok, report } = await check({}, (path, { headers }) => {
+      if (path.endsWith('/manifest.webmanifest')) headers['content-type'] = 'application/octet-stream';
+    });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/manifest.webmanifest .*Wrong Content-Type/);
+    assert.match(report, /PASS \/notes\/sw.js /);
+  });
+
   it('separates changed response policy from markup and checks PWA revalidation', async () => {
     apps();
     const { ok, report } = await check({}, (path, { headers }) => {
@@ -151,6 +203,72 @@ describe('check-deployment', () => {
     assert.match(report, /FAIL Response policy/);
     assert.match(report, /FAIL \/notes\/sw.js .*revalidate/);
     assert.match(report, /FAIL \/notes\/manifest.webmanifest .*revalidate/);
+  });
+
+  function withFraming() {
+    apps();
+    buildSite(root, { build });
+    const file = join(site, '_headers');
+    const generated = readFileSync(file, 'utf8');
+    const own = ['/notes/open', '/notes/notes/*'].map((path) => [
+      path, '  ! X-Frame-Options', '  ! Content-Security-Policy',
+      '  Content-Security-Policy: frame-ancestors https://intranet.example.org',
+    ].join('\n')).join('\n');
+    writeFileSync(file, frameHeaders(generated, own));
+    return generated;
+  }
+
+  it('checks exact and wildcard Pages framing rules, including paths with a query', async () => {
+    withFraming();
+    const { ok, report } = await check({}, undefined, { skipBuild: true });
+    assert.ok(ok, report);
+    assert.match(report, /PASS \/notes\/open /);
+    assert.match(report, /PASS \/notes\/notes\/[\w-]+\/edit /);
+    assert.match(report, /PASS \/notes\/callback /);
+    assert.match(report, /PASS Response policy/);
+  });
+
+  it('rejects a host that omits the configured framing exception', async () => {
+    const generated = withFraming();
+    const remote = join(root, 'remote');
+    cpSync(site, remote, { recursive: true });
+    writeFileSync(join(remote, '_headers'), generated);
+    const { ok, report } = await check({}, undefined, { remote, skipBuild: true });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/open .*Framing/);
+    assert.match(report, /PASS \/notes\/callback /);
+    assert.match(report, /FAIL Response policy/);
+  });
+
+  it('still checks detached headers, script hashes and callback protection', async () => {
+    withFraming();
+    const { ok, report } = await check({}, (path, { headers }) => {
+      const key = 'content-security-policy';
+      if (path === '/notes/open') headers['x-frame-options'] = 'DENY';
+      if (path === '/notes/notes/new') headers[key] = headers[key].replace('sha256-', 'sha384-');
+      if (path.endsWith('/edit')) headers[key] = headers[key].replace('https://intranet.example.org', '*');
+      if (path === '/notes/callback') {
+        delete headers['x-frame-options'];
+        headers[key] = headers[key].replace("frame-ancestors 'none'", 'frame-ancestors *');
+      }
+    }, { skipBuild: true });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/open .*Framing/);
+    assert.match(report, /FAIL \/notes\/notes\/new .*Response script policy/);
+    assert.match(report, /FAIL \/notes\/notes\/[\w-]+\/edit .*Framing/);
+    assert.match(report, /FAIL \/notes\/callback .*Framing/);
+    assert.match(report, /FAIL Response policy/);
+  });
+
+  it('keeps strict framing without a matching build', async () => {
+    withFraming();
+    const remote = join(root, 'remote');
+    renameSync(site, remote);
+    const { ok, report } = await check({}, undefined, { remote, skipBuild: true });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/open .*Framing/);
+    assert.match(report, /PASS \/notes\/callback /);
+    assert.match(report, /UNVERIFIED Returned markup/);
   });
 
   it('checks a draft WebAssembly opt-in across the site without allowing JavaScript eval', async () => {
@@ -234,6 +352,46 @@ describe('check-deployment', () => {
     assert.match(report, /FAIL \/notes\/data\/examples.ttl .*Content-Type/);
     assert.match(report, /FAIL \/notes\/data\/shapes.ttl .*changed file/);
     assert.match(report, /FAIL \/notes\/manifest.webmanifest .*identity/);
+  });
+
+  function details() {
+    apps();
+    const dir = join(root, 'apps', 'notes');
+    writeFileSync(join(dir, 'details.md'), '## Notes\n\nFor everyone.\n');
+    writeFileSync(join(dir, 'details.de.md'), '## Notizen\n\nFür alle.\n');
+    return dir;
+  }
+
+  for (const crlf of ['checkout', 'deployment']) {
+    it(`allows CRLF in the ${crlf} for contracts and all detail languages`, async () => {
+      const dir = details();
+      const files = ['data/shapes.ttl', 'data/examples.ttl', 'data/guidance.md', 'details.md', 'details.de.md'];
+      const setEol = (eol) => {
+        for (const file of files) {
+          const path = join(dir, file);
+          writeFileSync(path, readFileSync(path, 'utf8').replace(/\r?\n/g, eol));
+        }
+      };
+      setEol(crlf === 'deployment' ? '\r\n' : '\n');
+      buildSite(root, { build });
+      setEol(crlf === 'checkout' ? '\r\n' : '\n');
+      const { ok, report } = await check({}, undefined, { skipBuild: true });
+      assert.ok(ok, report);
+      assert.match(report, /PASS \/notes\/app.jsonld /);
+      assert.match(report, /PASS Returned markup/);
+    });
+  }
+
+  it('still rejects changed contract and translated Markdown text', async () => {
+    details();
+    const { ok, report } = await check({}, (path, result) => {
+      if (path === '/notes/app.jsonld')
+        result.body = result.body.toString().replace('Für alle.', 'Für mich.');
+      if (path === '/notes/data/guidance.md') result.body += 'Changed.\r\n';
+    });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/app.jsonld .*Published metadata/);
+    assert.match(report, /FAIL \/notes\/data\/guidance.md .*changed file/);
   });
 
   it('distinguishes login protection from a partial rollout and bounds response sizes', async () => {

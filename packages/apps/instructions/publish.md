@@ -169,8 +169,10 @@ Every host, whatever it is:
 - for an app with `resources` in `apps.json`, applies the rewrites in
   `site-dist/_redirects`: each resource address, such as
   `/<id>/tasks/<id>`, answers with the app's page and `200`, with the full
-  address intact. Keep public assets outside these patterns. Cloudflare
-  applies [redirect rules](https://developers.cloudflare.com/pages/configuration/redirects/)
+  address intact. A [public-page function](public-pages.md) can return
+  that page with `404` for a missing record. Keep public assets outside
+  these patterns. Cloudflare applies
+  [redirect rules](https://developers.cloudflare.com/pages/configuration/redirects/)
   even where a file exists.
 - answers `/<id>/did.json` with the JSON document, not with an app page;
 - lets any site read `/apps.jsonld`, each `/<id>/app.jsonld` and the
@@ -180,11 +182,13 @@ Every host, whatever it is:
   `_headers`. Serve the shapes and examples as `text/turtle` and the guide
   as `text/markdown`. On another host, configure those headers for the files;
 - serves the full generated `Content-Security-Policy` and
-  `X-Frame-Options: DENY` on every response, including the callback, and
-  serves each app's `sw.js` and `manifest.webmanifest` with
+  `X-Frame-Options: DENY` by default. Keep the callback protected when
+  [allowing framing on specific paths](#script-policy-and-custom-headers).
+- serves each app's `sw.js` and `manifest.webmanifest` with
   `Cache-Control: public, max-age=0, must-revalidate`, so an installed app
-  sees a new deploy. Netlify and Cloudflare Pages take them from the
-  generated `_headers`; on another host, configure them;
+  sees a new deploy. Serve the manifest as `application/manifest+json`.
+  Netlify and Cloudflare Pages take these headers from the generated
+  `_headers`. Configure them on other hosts too.
 - does not rewrite every path to an `index.html`, which would also replace
   scripts, `sw.js` and `did.json`. Unknown paths show the not-found page;
 - keeps the browser's default referrer policy or a stricter one, loads no
@@ -751,7 +755,10 @@ SDK's `deployment.md`.
 1. Once the owner has chosen to publish and the rollout has finished,
    check each address with the same revision and options as its build.
    Pick the matching pair each time. The build prepares `site-dist/`
-   locally. Neither command publishes anything.
+   locally. If the site has a [framing exception](#script-policy-and-custom-headers),
+   apply the same post-build step locally before `check-deployment`. It
+   reads the final `site-dist/_headers` for each path. Neither command
+   publishes anything.
 
    ```sh
    pnpm run build-site
@@ -777,9 +784,14 @@ SDK's `deployment.md`.
    returned markup and the response's Content Security Policy with the
    local build. It also checks the site-wide WebAssembly permission against
    the current `apps.json`. If either comparison is `UNVERIFIED`, rebuild
-   for this address and retry. A `PASS` says what the server returned. Which scripts actually
-   ran is a separate browser check. If a public-page function is present,
-   also [check its final response](public-pages.md) for a known resource.
+   for this address and retry. A `PASS` says what the server returned.
+   Which scripts actually ran is a separate browser check.
+
+   For a synthetic record link, a `404` with the correct app page leaves
+   the resource `UNVERIFIED`. A generic error page fails. If a public-page
+   function is present, [check its final response](public-pages.md) for a
+   known public resource. For a static rewrite expect `200` even for the
+   synthetic link.
 
 2. In a fresh browser profile, check that each app opens. Inspect the
    scripts the browser loads and any CSP violations, especially on the

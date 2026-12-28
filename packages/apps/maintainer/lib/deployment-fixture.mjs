@@ -16,14 +16,14 @@ const types = {
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
   '.js': 'text/javascript',
-  '.webmanifest': 'application/manifest+json',
 };
 
 function matches(pattern, path) {
+  if (pattern.endsWith('/*')) return path.startsWith(pattern.slice(0, -1));
   const segments = pattern.split('/');
   const parts = path.split('/');
-  return pattern === '/*' || (segments.length === parts.length &&
-    segments.every((part, i) => part.startsWith(':') ? parts[i] : part === parts[i]));
+  return segments.length === parts.length &&
+    segments.every((part, i) => part.startsWith(':') ? parts[i] : part === parts[i]);
 }
 
 export async function deploymentFixture(site, change = () => {}) {
@@ -40,10 +40,15 @@ export async function deploymentFixture(site, change = () => {}) {
       extname(target) ? target : `${target}.html`;
     const found = existsSync(join(site, name));
     const file = found ? name : '404.html';
-    const headers = { 'content-type': types[extname(file)] };
+    // Unknown extensions, including .webmanifest, need the built header.
+    const headers = { 'content-type': types[extname(file)] ?? 'application/octet-stream' };
     for (const [, pattern, values] of rules) {
       if (!matches(pattern, path)) continue;
       for (const line of values.trim().split('\n')) {
+        if (line.trim().startsWith('!')) {
+          delete headers[line.trim().slice(1).trim().toLowerCase()];
+          continue;
+        }
         const colon = line.indexOf(':');
         headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
       }

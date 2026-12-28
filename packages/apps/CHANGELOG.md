@@ -62,7 +62,9 @@ configuration choices and the SDK migration.
   together before trying the link.
 - `migrate` adds `check-deployment` to the root scripts. Use the same
   revision and options for `build-site` and `check-deployment` so the
-  script and policy checks can use the matching `site-dist/`.
+  script and policy checks can use the matching `site-dist/`. Apply any
+  framing exceptions to the local build before checking. The generated
+  `_headers` now sets `application/manifest+json` for PWA manifests.
 
 Run the normal tooling update and finish `migrate`. Apps with resource
 patterns need a new site build and deployment for the change to take effect.

@@ -415,8 +415,8 @@ export function headersFile(apps, { noindex = false, policy = sitePolicy([]) } =
     [path, ...headers.map((header) => `  ${header}`)].join('\n');
   const open = (path, ...headers) =>
     rule(path, 'Access-Control-Allow-Origin: *', ...headers);
-  const fresh = (path) =>
-    rule(path, 'Cache-Control: public, max-age=0, must-revalidate');
+  const fresh = (path, ...headers) =>
+    rule(path, 'Cache-Control: public, max-age=0, must-revalidate', ...headers);
   const linked = (path, document) =>
     rule(path, `Link: <${document}>; rel="alternate"; type="application/ld+json"`);
   const headers = [
@@ -436,9 +436,10 @@ export function headersFile(apps, { noindex = false, policy = sitePolicy([]) } =
     for (const { file, type } of CONTRACT_RESOURCES)
       headers.push(open(`/:app/${file}`, `Content-Type: ${type}; charset=utf-8`));
   }
-  if (any((app) => app.pwa))
-    for (const file of ['sw.js', 'manifest.webmanifest'])
-      headers.push(fresh(`/:app/${file}`));
+  if (any((app) => app.pwa)) {
+    headers.push(fresh('/:app/sw.js'));
+    headers.push(fresh('/:app/manifest.webmanifest', 'Content-Type: application/manifest+json'));
+  }
   for (const app of apps)
     for (const page of [`/apps/${app.id}/`, app.path])
       headers.push(linked(page, `${app.path}${APP_DESCRIPTION}`));

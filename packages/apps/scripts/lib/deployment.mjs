@@ -3,7 +3,7 @@
 // Never follow a redirect, load a link from the site or echo a response.
 import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'parse5';
-import { ENTRY_MARKER, sameScripts } from './script-policy.mjs';
+import { ENTRY_MARKER, sameScripts, scriptPolicyFromHeaders } from './script-policy.mjs';
 
 const MAX_BYTES = 4 * 1024 * 1024;
 const RETRY = 'Check the address and whether the rollout has finished, then retry.';
@@ -14,6 +14,20 @@ function json(text) {
   } catch {
     return undefined;
   }
+}
+
+// The checkout and build host can use different line endings. In app.jsonld
+// only the Markdown from details.md and its translations needs normalization.
+const lf = (text) => text.replaceAll('\r\n', '\n');
+
+function comparable(document) {
+  if (!Array.isArray(document?.subjectOf)) return document;
+  return {
+    ...document,
+    subjectOf: document.subjectOf.map((detail) =>
+      typeof detail?.text === 'string' ? { ...detail, text: lf(detail.text) } : detail,
+    ),
+  };
 }
 
 // Directive and source order do not matter. Keep hashes case-sensitive.
@@ -30,20 +44,47 @@ function directives(policy) {
   return values;
 }
 
+// The Pages example detaches both framing headers and replaces the CSP.
+// Only frame-ancestors can vary by path. Keep comparing every other
+// directive, including script hashes, with the original site policy.
+export function pagePolicyFor(text) {
+  const generated = scriptPolicyFromHeaders(text);
+  if (!generated) return;
+  const shared = directives(generated);
+  shared.delete('frame-ancestors');
+  const exceptions = [];
+  for (const rule of lf(text).split(/(?=^\/)/m)) {
+    const [pathname, ...lines] = rule.split('\n').map((line) => line.trim());
+    if (!pathname.startsWith('/') || !lines.some((line) => /^!\s*X-Frame-Options$/i.test(line)))
+      continue;
+    const detach = lines.findLastIndex((line) => /^!\s*Content-Security-Policy$/i.test(line));
+    if (detach < 0) continue;
+    const replacement = lines.slice(detach + 1).find((line) => /^Content-Security-Policy:/i.test(line));
+    if (!replacement) continue;
+    const ancestors = directives(replacement.slice('Content-Security-Policy:'.length)).get('frame-ancestors');
+    if (ancestors?.size) exceptions.push({ pattern: new URLPattern({ pathname }), ancestors });
+  }
+  return (pathname) => ({
+    shared,
+    ancestors: exceptions.findLast(({ pattern }) => pattern.test({ pathname }))?.ancestors,
+  });
+}
+
 function checkPage(problems, { page, expectedHtml, policy, wasm }, headers, body) {
   const actual = directives(headers.get('content-security-policy') ?? '');
-  if (
-    headers.get('x-frame-options')?.toLowerCase() !== 'deny' ||
-    !isDeepStrictEqual(actual.get('frame-ancestors'), new Set(["'none'"]))
-  )
-    problems.push('Framing headers missing or changed. Apply the generated _headers.');
+  const expectedOptions = policy?.ancestors ? undefined : 'deny';
+  const framingMatches = headers.get('x-frame-options')?.toLowerCase() === expectedOptions &&
+    isDeepStrictEqual(actual.get('frame-ancestors'), policy?.ancestors ?? new Set(["'none'"]));
+  if (!framingMatches)
+    problems.push('Framing headers missing or changed. Check the final _headers rules for this path.');
+  actual.delete('frame-ancestors');
   // Revoking an opt-in can leave the catalog unchanged. Even a matching
   // local catalog cannot vouch for the previous build's permission.
   const keywords = Array.from(actual.get('script-src') ?? [], (source) => source.toLowerCase());
-  const policyMatches = keywords.length > 0 && !keywords.includes("'unsafe-eval'") &&
+  const scriptPolicyMatches = keywords.length > 0 && !keywords.includes("'unsafe-eval'") &&
     keywords.includes("'wasm-unsafe-eval'") === wasm &&
-    (policy && isDeepStrictEqual(actual, directives(policy)));
-  if (policyMatches === false)
+    (policy && isDeepStrictEqual(actual, policy.shared));
+  if (scriptPolicyMatches === false)
     problems.push('Response script policy missing or changed. Check apps.json, _headers and CDN rules.');
 
   // A soft 404, the overview or a different app can all answer 200.
@@ -69,7 +110,7 @@ function checkPage(problems, { page, expectedHtml, policy, wasm }, headers, body
   const scriptsMatch = expectedHtml === undefined ? undefined : sameScripts(expectedHtml, body);
   if (scriptsMatch === false)
     problems.push('Returned markup has unexpected or missing scripts. Check the build and host injections.');
-  return { policyMatches, scriptsMatch };
+  return { policyMatches: framingMatches && scriptPolicyMatches, scriptsMatch };
 }
 
 function revalidates(value) {
@@ -93,11 +134,11 @@ function inspect(check, headers, bytes, preview) {
   if (check.fresh && !revalidates(headers.get('cache-control') ?? ''))
     problems.push('Cache-Control must revalidate. Apply _headers to the worker and manifest.');
   const page = check.page && checkPage(problems, check, headers, body);
-  if (check.document && !isDeepStrictEqual(json(body), check.document))
+  if (check.document && !isDeepStrictEqual(comparable(json(body)), comparable(check.document)))
     problems.push('Published metadata differs. Check the selected origin, profile and deployed revision.');
   if (check.manifest && !check.manifest(json(body)))
     problems.push('Wrong manifest identity, start or scope. Rebuild for the selected address.');
-  if (!bytes.length || (check.content && !bytes.equals(check.content)))
+  if (!bytes.length || (check.content && lf(body) !== lf(check.content.toString('utf8'))))
     problems.push('Missing or changed file. Check the deployed revision and host processing.');
   return { problems, ...page };
 }
@@ -114,7 +155,10 @@ export async function firstResponse(url, check, { request, preview, deadline }) 
     });
     const { status, headers } = response;
     const expected = check.page === 'missing' ? 404 : 200;
-    if (status !== expected || headers.has('location')) {
+    // publicPage can answer a synthetic lookup with the app shell and a
+    // 404. Run the same identity, header and script checks as for a 200.
+    const missingResource = check.page?.resource && status === 404;
+    if ((status !== expected && !missingResource) || headers.has('location')) {
       await response.body?.cancel();
       if ([401, 403].includes(status))
         return failure(`HTTP ${status}. Check host login protection with the owner.`);
@@ -132,7 +176,7 @@ export async function firstResponse(url, check, { request, preview, deadline }) 
         return failure('Response exceeds 4 MiB. Check the published file size.');
       chunks.push(chunk);
     }
-    return inspect(check, headers, Buffer.concat(chunks), preview);
+    return { status, ...inspect(check, headers, Buffer.concat(chunks), preview) };
   } catch {
     // Network exceptions can include a URL, query parameters and other data.
     return failure(`Could not read the response. ${RETRY}`);
