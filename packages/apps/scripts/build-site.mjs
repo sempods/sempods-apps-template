@@ -82,7 +82,7 @@ import {
   siteCatalog,
 } from './lib/published.mjs';
 import { SDK } from './lib/sdk.mjs';
-import { appShell, MODULES, reviseShell, sitePolicy } from './lib/script-policy.mjs';
+import { appShell, MODULES, reviseShell, sitePolicy, wasmWarning } from './lib/script-policy.mjs';
 import { textCompleteness, uiLanguages } from './lib/texts.mjs';
 
 export const SITE_DIR = 'site-dist';
@@ -333,6 +333,8 @@ export function buildSite(root, { build = appBuild, ...options } = {}) {
     const { html, scripts: allowed } = appShell(app, appDir, appOut, builtHtml);
     scripts.push(...allowed);
     writeFileSync(index, html);
+    const undecided = wasmWarning(app, appOut);
+    if (undecided) warnings.push(undecided);
 
     for (const file of RESERVED)
       if (removeIfPresent(join(appOut, file)))

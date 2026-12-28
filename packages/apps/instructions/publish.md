@@ -240,13 +240,27 @@ another. The policy cannot protect against a compromised host or build.
   site's** script policy, including file workers. A single app, even a
   draft, enables it for every app on the site. JavaScript `eval` and
   `new Function` stay blocked. The local Oxigraph demo needs no opt-in.
-- Mark each app that needs WebAssembly. Only an opted-in PWA precaches
-  its own built `.wasm` files. Keep them within the build's precache size
-  limit and test a reload offline. To withdraw an opt-in, remove the
-  field or set it to `false`, regenerate and rebuild. The first opt-in
-  and the last withdrawal trigger an update for every installed app.
-  Republish the whole site and check the new policy after closing and
-  reopening each app.
+- Mark each app that needs WebAssembly. Without the opt-in it works
+  locally and fails only in the browser after publication. `check` and
+  `build-site` warn when a build contains a `.wasm` file and the app has
+  no `wasm` field. They cannot see a module embedded in JavaScript. If the
+  app does not use the file, set the field to `false`.
+- Only an opted-in PWA precaches its own built `.wasm` files. Its build
+  stops when a precached file exceeds Workbox's default of 2 MiB. For a
+  larger file, raise the limit in the app's `vite.config.ts` and keep the
+  generated options. Test a reload offline.
+
+  ```ts
+  VitePWA({
+    ...pwa,
+    workbox: { ...pwa.workbox, maximumFileSizeToCacheInBytes: 8 * 1024 * 1024 },
+  })
+  ```
+
+- To withdraw an opt-in, set the field to `false` or remove it, regenerate
+  and rebuild. The first opt-in and the last withdrawal trigger an update
+  for every installed app. Republish the whole site and check the new
+  policy after closing and reopening each app.
 - Append unrelated headers after the build. Remove any older rule that
   replaces or detaches the CSP. Keep the framing refusal for sign-in.
   If the owner already embeds a public page, change only `frame-ancestors`

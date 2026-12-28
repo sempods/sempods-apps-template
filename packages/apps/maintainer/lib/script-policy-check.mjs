@@ -9,15 +9,19 @@ import { pnpm } from '../../scripts/lib/pnpm.mjs';
 const CSP = 'content-security-policy';
 
 // An earlier settings recipe used an unmarked inline script. Check the
-// installed command before the owner has even configured a site.
+// installed command before the owner has even configured a site. It also
+// warns about a WebAssembly file without a decision in apps.json.
 export function checkStartup(repo, app) {
   const file = join(app, 'index.html');
   const original = readFileSync(file, 'utf8');
   const script = '<script>window.startup = true</script>';
   writeFileSync(file, original.replace('</head>', script + '</head>'));
+  // A valid empty module, small enough to exercise the actual precache.
+  writeFileSync(join(app, 'public/probe.wasm'), new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
   const check = pnpm(['run', 'check'], { cwd: repo, stdio: 'pipe', encoding: 'utf8' });
   assert.equal(check.status, 1);
   assert.match(check.stderr, /apps\/own-design\/index.html: unexpected script.*data-sempods-startup/);
+  assert.match(check.stderr, /check: apps\/own-design: the build contains probe\.wasm, but apps\.json has no "wasm" field/);
   // Exercise the documented startup pattern in the actual Vite entry.
   const main = join(app, 'src/main.tsx');
   writeFileSync(main, readFileSync(main, 'utf8') + `
@@ -28,8 +32,6 @@ else recordStart();
 `);
   const compile = `fetch('/own-design/probe.wasm').then(r => r.arrayBuffer())
     .then(bytes => WebAssembly.compile(bytes)).then(() => true, () => false)`;
-  // A valid empty module, small enough to exercise the actual precache.
-  writeFileSync(join(app, 'public/probe.wasm'), new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
   writeFileSync(join(app, 'public/probe.js'), `${compile}.then(result => postMessage(result))`);
   writeFileSync(file, original.replace('</head>', `<script data-sempods-startup>
 document.addEventListener('DOMContentLoaded', () => performance.mark('dom-ready'));

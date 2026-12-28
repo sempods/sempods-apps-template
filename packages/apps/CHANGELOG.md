@@ -44,7 +44,10 @@ configuration choices and the SDK migration.
 - WebAssembly is off by default. For each app that needs it, set
   `"wasm": true` in its `apps.json` entry and run `pnpm run regenerate`.
   This permits compilation across the entire site, including drafts and
-  file workers. Only opted-in PWAs precache their local `.wasm` files.
+  file workers. `check` and `build-site` warn about a built `.wasm` file
+  in an app without the field. Set it to `false` if the file is unused.
+  Only opted-in PWAs precache their local `.wasm` files, by default up to
+  2 MiB each.
   The local demo needs no change. After the first opt-in or the last
   withdrawal, rebuild and publish the site and let every installed app
   update.

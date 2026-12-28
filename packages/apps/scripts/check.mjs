@@ -33,7 +33,7 @@ import {
   themeProblems,
 } from './lib/themes.mjs';
 import { builtPageProblems, pageProblems } from './lib/page.mjs';
-import { appShell, MODULES } from './lib/script-policy.mjs';
+import { appShell, MODULES, wasmWarning } from './lib/script-policy.mjs';
 import { migrationState } from './migrate.mjs';
 import { PACKAGE } from './lib/shared.mjs';
 import { readJson, writeJson } from './lib/json.mjs';
@@ -460,6 +460,8 @@ async function main() {
         console.error(`✗ ${problem}`);
         failures.push(problem);
       }
+      const warning = wasmWarning(app, out);
+      if (warning) console.warn(`check: ${warning}`);
     }
     step(`apps/${app.id}: tests`, run(['run', 'test'], dir));
   }

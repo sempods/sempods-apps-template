@@ -1122,6 +1122,29 @@ describe('build-site', () => {
     assert.deepEqual(publish(), initial);
   });
 
+  it('warns about a built WebAssembly file until the app decides on it', () => {
+    configureSite(root, { production: 'https://apps.example.org' });
+    const file = join(root, 'apps.json');
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    const notes = config.apps.find((app) => app.id === 'notes');
+    const withModule = (dir, mode, out) => {
+      build(dir, mode, out);
+      if (dir.endsWith('notes')) {
+        mkdirSync(join(out, 'assets'));
+        writeFileSync(join(out, 'assets/search.wasm'), '');
+      }
+      return true;
+    };
+    const { warnings } = buildSite(root, { build: withModule });
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /^apps\/notes: the build contains assets\/search\.wasm, but apps\.json has no "wasm" field/);
+    for (const wasm of [true, false]) {
+      notes.wasm = wasm;
+      writeFileSync(file, JSON.stringify(config));
+      assert.deepEqual(buildSite(root, { build: withModule }).warnings, []);
+    }
+  });
+
   it('honours a non-PWA opt-in on production and both preview profiles', () => {
     const file = join(root, 'apps.json');
     const config = JSON.parse(readFileSync(file, 'utf8'));
