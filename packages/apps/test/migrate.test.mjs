@@ -771,6 +771,23 @@ describe('migrate', () => {
     );
   });
 
+  it('reports an invalid reading profile and still migrates other apps', () => {
+    publish('1.0.1');
+    const repo = createRepo('1.0.0');
+    createApp(repo, { id: 'demo' });
+    createApp(repo, { id: 'other' });
+    editJson(repo, 'apps/demo/app.json', (app) => {
+      const pod = 'https://pods.example/demo';
+      app.webMcp = { publicSources: [{ pod, context: pod + '/_system/contexts/main', profile: 'self' }] };
+    });
+    edit(repo, 'apps/demo/data/shapes.ttl', (ttl) => ttl.replace('apps:readsShape', 'apps:writesShape'));
+    writeFileSync(join(repo, 'apps/other/vite.sempods.generated.ts'), '// old\n');
+    install(repo, '1.0.1');
+    const report = migrateTo(repo, '1.0.1');
+    assert.deepEqual(report.regenerated, ['apps/other/vite.sempods.generated.ts']);
+    assert.match(report.notes.join('\n'), /apps\/demo.*active local apps:readsShape[^]*run pnpm run regenerate again/);
+  });
+
   it('fails when the install after an app manifest change fails', () => {
     publish('1.0.1');
     const repo = createRepo('1.0.0');

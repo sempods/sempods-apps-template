@@ -118,13 +118,19 @@ describe('check-deployment', () => {
     assert.ok(!urls.includes('/draft/manifest.webmanifest'));
   });
 
-  it('checks a public reading projection against the current contract and its headers', async () => {
-    apps();
+  function publicReader(context = 'main') {
     const file = join(root, 'apps/notes/app.json');
     const pod = 'https://pods.example/notes';
-    const self = { pod, context: pod + '/_system/contexts/main', profile: 'self' };
+    const self = { pod, context: pod + '/_system/contexts/' + context, profile: 'self' };
     writeJson(file, { ...readJson(file), webMcp: { publicSources: [self] } });
     regenerate(root);
+    return self;
+  }
+
+  it('checks a public reading projection against the current contract and its headers', async () => {
+    apps();
+    const self = publicReader('events/grüße');
+    const { pod } = self;
     const { ok, report } = await check({}, (path, result) => {
       if (path === '/notes/data/reading.json') {
         delete result.headers['access-control-allow-origin'];
@@ -465,8 +471,13 @@ describe('check-deployment', () => {
   }
 
   for (const crlf of ['checkout', 'deployment']) {
-    it(`allows CRLF in the ${crlf} for contracts and all detail languages`, async () => {
+    it(`allows CRLF in the ${crlf} for contracts, reading profiles and all detail languages`, async () => {
       const dir = details();
+      const shapes = join(dir, 'data/shapes.ttl');
+      writeFileSync(shapes, readFileSync(shapes, 'utf8').replace(
+        /sh:description "[^"]+"@en/, 'sh:description """A note.\nWith a title."""@en',
+      ));
+      publicReader();
       const files = ['data/shapes.ttl', 'data/examples.ttl', 'data/guidance.md', 'details.md', 'details.de.md'];
       const setEol = (eol) => {
         for (const file of files) {
@@ -480,6 +491,8 @@ describe('check-deployment', () => {
       const { ok, report } = await check({}, undefined, { skipBuild: true });
       assert.ok(ok, report);
       assert.match(report, /PASS \/notes\/app.jsonld /);
+      assert.match(report, /PASS \/notes\/data\/reading.json /);
+      assert.equal(readJson(join(site, 'notes/data/reading.json')).shapes[0].description.en, 'A note.\nWith a title.');
       assert.match(report, /PASS Returned markup/);
     });
   }

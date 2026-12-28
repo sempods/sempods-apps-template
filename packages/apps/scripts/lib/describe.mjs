@@ -5,6 +5,7 @@
 // apps.json keeps only where and how an app runs.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isContextIri } from '@sempods/client-sdk';
 import {
   appsFile,
   AUTO,
@@ -129,10 +130,10 @@ function sourceProblems(value, where) {
     if (Object.keys(source).some((key) => !['pod', 'context', 'profile'].includes(key)))
       problems.push(`${at}: only pod, context and profile are public source fields`);
     if (context === undefined && profile === undefined) continue;
-    const prefix = pod + '/_system/contexts/';
-    if (profile !== 'self' || typeof context !== 'string' || !context.startsWith(prefix) ||
-        !/^[^/?#]+$/.test(context.slice(prefix.length)) || new URL(context).href !== context)
+    if (profile !== 'self' || context === undefined)
       problems.push(`${at}: give a context of this Pod and profile "self" together, or just pod for an unprofiled source`);
+    else if (typeof context !== 'string' || !isContextIri(context, pod))
+      problems.push(`${at}.context must be a context IRI of this Pod under /_system/contexts/ without percent-encoding in the context path`);
   }
   return problems;
 }

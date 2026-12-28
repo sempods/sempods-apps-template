@@ -347,26 +347,24 @@ export function iconAssets(appDir) {
   }));
 }
 
-function filesFor(appDir, app, site) {
+/** Validate once, then compare or write the same configuration. */
+export function prepareGenerated(appDir, app, site) {
   // Pin lazy loads to the shell's contract version across deployments.
   const version = app.webMcp && contractAt(readContract(appDir), app, 'https://app.invalid').reading?.version;
-  return generatedFiles(app, site, manifestColours(appDir), iconAssets(appDir), version);
-}
-
-export function writeGenerated(appDir, app, site) {
-  for (const [file, source] of Object.entries(filesFor(appDir, app, site)))
-    writeFileSync(join(appDir, file), source);
-}
-
-/** Lists generated files whose content differs from what apps.json produces. */
-export function staleGenerated(appDir, app, site) {
-  return Object.entries(filesFor(appDir, app, site))
-    .filter(([file, source]) => {
-      try {
-        return readFileSync(join(appDir, file), 'utf8') !== source;
-      } catch {
-        return true;
-      }
-    })
-    .map(([file]) => file);
+  const files = generatedFiles(app, site, manifestColours(appDir), iconAssets(appDir), version);
+  return {
+    stale() {
+      return Object.keys(files).filter((file) => {
+        try {
+          return readFileSync(join(appDir, file), 'utf8') !== files[file];
+        } catch {
+          return true;
+        }
+      });
+    },
+    write() {
+      for (const [file, source] of Object.entries(files))
+        writeFileSync(join(appDir, file), source);
+    },
+  };
 }

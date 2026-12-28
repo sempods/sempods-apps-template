@@ -43,6 +43,8 @@ configuration choices and the SDK migration.
   SDK guide, add the matching optional reader and follow the
   [public reader guide](instructions/web-mcp.md). A visible invitation is
   a separate choice. Regenerate after changing sources or contract version.
+  The starter groups `@sempods/web-mcp` with the other SDK packages for
+  Dependabot version and security updates.
 
 - `migrate` adds the optional `check:splash` script. It reuses the Chromium
   installation of `check:theme`. Existing apps keep their own startup code.

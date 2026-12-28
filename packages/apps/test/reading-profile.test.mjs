@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
-import { cpSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { publicReading } from '../api/web-mcp.mjs';
+import { configureSite } from '../scripts/configure-site.mjs';
 import { contractUse, turtle } from '../scripts/lib/data-contract.mjs';
 import { validateDescription } from '../scripts/lib/describe.mjs';
 import { readingProfile } from '../scripts/lib/reading-profile.mjs';
 import { readJson, writeJson } from '../scripts/lib/json.mjs';
 import { serveReading } from '../scripts/lib/serve-reading.mjs';
 import { createApp } from '../scripts/new-app.mjs';
-import { regenerate } from '../scripts/regenerate.mjs';
+import { regenerate, regenerateApps } from '../scripts/regenerate.mjs';
 import { tempRepository } from './fixture.mjs';
 
 const pod = 'https://pods.example/journal';
@@ -30,8 +31,14 @@ it('only accepts intentional public sources and a single interpretation per Pod'
   });
   assert.deepEqual(problems(self, other), []);
   assert.deepEqual(problems(other), []);
+  const at = (path) => ({ ...self, context: pod + '/_system/contexts/' + path });
+  for (const path of ['projects/alpha', 'events/public', 'grüße'])
+    assert.deepEqual(problems(at(path)), []);
+  for (const path of ['a%2Fb', 'gr%C3%BC%C3%9Fe', 'a//b', 'a/../b', '_system'])
+    assert.match(problems(at(path)).join(' '), /publicSources\[0\]\.context/);
   for (const sources of [
     [], [null], [self, { pod }], [self, self], [{ pod, profile: 'self' }], [{ pod, context }],
+    [{ ...self, context: 1 }],
     [{ ...self, context: other.pod + '/_system/contexts/main' }],
     [{ ...self, profile: 'https://untrusted.example/profile' }],
     [{ ...self, context: context + '?token=private' }], [{ ...self, session: 'private' }],
@@ -42,6 +49,38 @@ it('only accepts intentional public sources and a single interpretation per Pod'
     assert.match(errors, /webMcp/);
     assert.doesNotMatch(errors, /private|token|untrusted/);
   }
+});
+
+it('skips an invalid reader during regeneration and checks all apps before changing the site', (t) => {
+  const root = tempRepository('sempods-readers-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const ids = ['first', 'journal', 'last'];
+  const manifest = join(root, 'apps.json');
+  const runtime = (id) => join(root, 'apps', id, 'src/sempods.generated.ts');
+  for (const id of ids) {
+    createApp(root, { id });
+    writeFileSync(runtime(id), '// old\n');
+  }
+  const file = join(root, 'apps/journal/app.json');
+  writeJson(file, { ...readJson(file), webMcp: { publicSources: [self] } });
+  const shapes = join(root, 'apps/journal/data/shapes.ttl');
+  const original = readFileSync(shapes, 'utf8');
+  writeFileSync(shapes, original.replace(', "Notiz"@de', ''));
+  const site = { production: 'https://apps.example.org' };
+  const before = readJson(manifest);
+  assert.throws(() => configureSite(root, site), /apps\/journal.*no sh:name in de/);
+  assert.deepEqual(readJson(manifest), before);
+  for (const id of ids) assert.equal(readFileSync(runtime(id), 'utf8'), '// old\n');
+
+  const { changed, problems } = regenerateApps(root);
+  assert.deepEqual(changed, ['apps/first/src/sempods.generated.ts', 'apps/last/src/sempods.generated.ts']);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /apps\/journal.*no sh:name in de/);
+  assert.equal(readFileSync(runtime('journal'), 'utf8'), '// old\n');
+  writeFileSync(shapes, original);
+  configureSite(root, site);
+  assert.deepEqual(readJson(manifest).site, site);
+  assert.deepEqual(regenerate(root), []);
 });
 
 it('starts a standalone development reader but rejects stale or withdrawn sources', (t) => {

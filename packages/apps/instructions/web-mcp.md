@@ -59,8 +59,9 @@ also agreed to explore that independent Pod.
 
 Use one canonical HTTPS base per Pod without a trailing slash, credentials,
 query or fragment. Give a context below that Pod's `/_system/contexts/` and
-`"self"` together, or just `pod` for anonymous exploration without field
-meanings. Never infer intent from a preset, shapes, listing, grants,
+`"self"` together. Use the exact context path, such as `events/public` or
+`grüße`, without percent-encoding. For anonymous exploration without field
+meanings, give just `pod`. Never infer intent from a preset, shapes, listing, grants,
 sign-in or a visitor's selection. Do not copy private URLs into the config.
 Run `pnpm run regenerate` and restart development after changing the
 declaration or contract version.

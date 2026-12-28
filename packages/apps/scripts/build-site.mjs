@@ -46,7 +46,7 @@ import {
   PREVIEW_ORIGIN_MODE,
   PREVIEW_ORIGIN_VALUES,
   PROFILE_MODES,
-  staleGenerated,
+  prepareGenerated,
 } from './lib/generate.mjs';
 import { PNG_ICONS } from './lib/icon.mjs';
 import { builtPageProblems } from './lib/page.mjs';
@@ -266,7 +266,7 @@ export function buildSite(root, { build = appBuild, ...options } = {}) {
 
   // A hand edit of apps.json would build one identity and publish another.
   for (const app of apps) {
-    const stale = staleGenerated(join(root, 'apps', app.id), app, site);
+    const stale = prepareGenerated(join(root, 'apps', app.id), app, site).stale();
     if (stale.length > 0)
       throw new Error(
         `apps/${app.id}/${stale[0]} does not match apps.json, apps/${app.id}/app.json or the app's theme; run pnpm run regenerate.`,

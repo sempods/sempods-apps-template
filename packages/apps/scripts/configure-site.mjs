@@ -17,7 +17,7 @@ import {
   writeApps,
 } from './lib/apps.mjs';
 import { describedApp } from './lib/describe.mjs';
-import { writeGenerated } from './lib/generate.mjs';
+import { prepareGenerated } from './lib/generate.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { scriptArgs } from './lib/pnpm.mjs';
 
@@ -73,13 +73,12 @@ export function configureSite(
       throw new Error(
         `site.${profile} ${site[profile]} is not a published address the SDK accepts: use a public HTTPS host, such as https://apps.example.org.`,
       );
-  // Read every description first, so a broken app.json changes nothing.
-  const described = next.apps
+  // Validate every app, including its reading profile, before changing any identity.
+  const generated = next.apps
     .filter((app) => existsSync(join(root, 'apps', app.id)))
-    .map((app) => describedApp(root, app));
+    .map((app) => prepareGenerated(join(root, 'apps', app.id), describedApp(root, app), site));
   writeApps(root, next);
-  for (const app of described)
-    writeGenerated(join(root, 'apps', app.id), app, site);
+  for (const config of generated) config.write();
   return next;
 }
 

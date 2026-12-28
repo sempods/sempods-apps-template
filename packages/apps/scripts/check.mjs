@@ -24,7 +24,7 @@ import semver from 'semver';
 import { readApps } from './lib/apps.mjs';
 import { describedApp, readDescription, screenshotProblems } from './lib/describe.mjs';
 import { textCompleteness, uiLanguages } from './lib/texts.mjs';
-import { staleGenerated } from './lib/generate.mjs';
+import { prepareGenerated } from './lib/generate.mjs';
 import { iconProblems, OWNER_ICON } from './lib/icon.mjs';
 import {
   MONOGRAM_ROLES,
@@ -169,12 +169,12 @@ export function staticProblems(root, { tooling = TOOLING } = {}) {
       );
     if (app && theme.length === 0) {
       try {
-        for (const file of staleGenerated(dir, app, manifest.site))
+        for (const file of prepareGenerated(dir, app, manifest.site).stale())
           problems.push(
             `apps/${app.id}/${file} does not match apps.json, apps/${app.id}/app.json or the app's theme; run pnpm run regenerate instead of editing it`,
           );
       } catch (error) {
-        problems.push(`apps/${app.id}: ${error.message}`);
+        problems.push(error.message);
       }
     }
     problems.push(...iconProblems(dir, entry));

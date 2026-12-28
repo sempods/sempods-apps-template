@@ -22,9 +22,14 @@ export function contractAt(files, app, origin, preview = false) {
     throw new Error(`apps/${app.id}: ${problems.join('; ')}; run pnpm run check for details.`);
   const contract = contractUse(shapes, address);
   const sources = preview ? undefined : app.webMcp?.publicSources;
-  const reading = sources?.some(({ profile }) => profile === 'self')
-    ? readingProfile(shapes, address, contract)
-    : undefined;
+  let reading;
+  if (sources?.some(({ profile }) => profile === 'self')) {
+    try {
+      reading = readingProfile(shapes, address, contract);
+    } catch (error) {
+      throw new Error(`apps/${app.id}: ${error.message}`, { cause: error });
+    }
+  }
   return { contract, shapes, shapesAddress: address, sources, reading };
 }
 
@@ -44,7 +49,8 @@ export function readingProfile(graph, url, { version, reads }) {
       if (term.termType !== 'Literal') continue;
       if (texts.has(term.language))
         throw new Error(`webMcp: use one sh:${key} per language on ${shown(subject.value ?? subject, url)}.`);
-      texts.set(term.language, term.value);
+      // Multiline Turtle literals inherit the checkout's line endings.
+      texts.set(term.language, term.value.replaceAll('\r\n', '\n'));
     }
     return Object.fromEntries(texts);
   }
