@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { assess, splashCases } from '../scripts/check-splash.mjs';
+import { splashCases, splashReport } from '../scripts/check-splash.mjs';
 
 const backgrounds = { light: 'rgb(253, 250, 246)', dark: 'rgb(26, 21, 18)' };
-const sample = {
-  system: 'light', name: 'dark', width: 375, backgrounds,
-  splash: backgrounds.light, startup: backgrounds.dark,
+const empty = {
+  system: 'light', name: 'empty', width: 375, rootScheme: 'light dark', backgrounds,
+  splash: backgrounds.light, startup: backgrounds.light,
   changed: [], errors: [],
 };
 
@@ -32,37 +32,69 @@ describe('check-splash', () => {
     }
   });
 
-  it('only expects an explicit choice with the preferences recipe', () => {
-    for (const { system, name } of splashCases('demo')) {
-      for (const preferences of [true, false]) {
-        const expected = preferences && ['light', 'dark'].includes(name) ? name : system;
-        const colour = backgrounds[expected];
-        const report = assess({
-          ...sample, system, name, splash: colour, startup: colour,
-        }, preferences);
-        assert.equal(report.expected, colour);
-        assert.deepEqual(report.failures, []);
-      }
+  it('recognises a saved choice only when it changes the appearance', () => {
+    for (const preferences of [true, false]) {
+      const samples = splashCases('demo').map(({ system, name }) => {
+        const chosen = preferences && ['light', 'dark'].includes(name);
+        const colour = backgrounds[chosen ? name : system];
+        return {
+          ...empty, system, name, rootScheme: chosen ? name : 'light dark',
+          splash: colour, startup: colour,
+        };
+      });
+      const report = splashReport(samples);
+      assert.equal(report.preferences, preferences);
+      assert.equal(report.pass, true);
     }
   });
 
+  it('uses the root scheme without storage for each viewport and OS', () => {
+    const samples = [375, 1280].flatMap((width) =>
+      splashCases('demo').map(({ system, name }) => {
+        const scheme = width === 375 ? 'light' : 'dark';
+        return {
+          ...empty, system, name, width, rootScheme: 'only ' + scheme,
+          splash: backgrounds[scheme], startup: backgrounds[scheme],
+        };
+      }),
+    );
+    const report = splashReport(samples);
+    assert.equal(report.pass, true);
+    assert.equal(report.preferences, false);
+    assert.equal(report.cases.length, 32);
+    for (const { width, scheme } of report.cases)
+      assert.equal(scheme, width === 375 ? 'light' : 'dark');
+
+    // A bad fallback in a non-empty run must not become its own reference.
+    const wrong = { ...empty, name: 'unknown', rootScheme: 'dark',
+      splash: backgrounds.dark, startup: backgrounds.dark };
+    assert.equal(splashReport([empty, wrong]).cases[1].failures.length, 2);
+  });
+
   it('identifies either wrong surface and rejects two matching wrong colours', () => {
-    const early = assess(sample, true);
+    const report = splashReport([
+      empty,
+      { ...empty, name: 'dark', startup: backgrounds.dark },
+      { ...empty, width: 1280 },
+      { ...empty, width: 1280, name: 'dark', splash: backgrounds.dark },
+      { ...empty, width: 640 },
+      { ...empty, width: 640, name: 'dark' },
+    ]);
+    assert.equal(report.preferences, true);
+    assert.equal(report.pass, false);
+    const [, early, , late, , both] = report.cases;
     assert.equal(early.failures.length, 1);
     assert.match(early.failures[0], /#splash.*index\.html/);
-    const late = assess(sample, false);
     assert.equal(late.failures.length, 1);
     assert.match(late.failures[0], /AppStartup/);
-    const both = assess({ ...sample, startup: sample.splash }, true);
     assert.equal(both.failures.length, 2);
   });
 
   it('reports changed preferences and page errors even when the colours match', () => {
-    const report = assess({
-      ...sample, splash: sample.startup,
-      changed: ['demo:preferences', 'other:preferences'], errors: ['uncaught error'],
-    }, true);
-    assert.deepEqual(report.failures, [
+    const report = splashReport([{
+      ...empty, changed: ['demo:preferences', 'other:preferences'], errors: ['uncaught error'],
+    }]);
+    assert.deepEqual(report.cases[0].failures, [
       'uncaught error',
       'changed localStorage key demo:preferences',
       'changed localStorage key other:preferences',

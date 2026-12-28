@@ -42,7 +42,7 @@ export function splashCases(id) {
 
 // Runs before even the first inline script. A link can have a sheet after a
 // failed response too, so wait for the browser's actual load or error event.
-function prepare({ id, name, stored }) {
+function prepare({ name, stored }) {
   const styles = new Map();
   const record = ({ target, type }) => {
     if (target instanceof HTMLLinkElement) styles.set(target, type);
@@ -54,20 +54,9 @@ function prepare({ id, name, stored }) {
   const storage = window.localStorage;
   for (const [key, value] of Object.entries(stored))
     if (value !== null) storage.setItem(key, value);
-  // Detect the recipe by its read, in the head or in the app. Looking for
-  // a script in index.html alone misses the regression where it was removed.
-  const get = Storage.prototype.getItem;
-  let preferences = false;
-  Storage.prototype.getItem = function (key) {
-    if (this === storage && key === `${id}:preferences`) preferences = true;
-    return get.call(this, key);
-  };
   window.checkSplash = {
     styles,
-    storage: () => ({
-      preferences,
-      changed: Object.keys(stored).filter((key) => get.call(storage, key) !== stored[key]),
-    }),
+    changed: () => Object.keys(stored).filter((key) => storage.getItem(key) !== stored[key]),
   };
   if (name === 'blocked')
     Object.defineProperty(window, 'localStorage', {
@@ -77,8 +66,9 @@ function prepare({ id, name, stored }) {
 
 function stylesReady() {
   if (document.readyState === 'loading') return false;
-  const links = [...document.querySelectorAll('link[rel~="stylesheet"]')];
-  if (!links.length) return 'the built page links no stylesheet';
+  const links = [...document.querySelectorAll('link[rel~="stylesheet"]')]
+    .filter((link) => new URL(link.href).origin === location.origin);
+  if (!links.length) return 'the built page links no local stylesheet';
   const { styles } = window.checkSplash;
   const failed = links.find((link) => styles.get(link) === 'error');
   if (failed) return `stylesheet did not load: ${new URL(failed.href).pathname}`;
@@ -104,8 +94,9 @@ function observe(schemes) {
     throw new Error('the stylesheet provides no startup background');
   const result = {
     backgrounds,
+    rootScheme: getComputedStyle(document.documentElement).colorScheme,
     splash: getComputedStyle(splash).backgroundColor,
-    changed: window.checkSplash.storage().changed,
+    changed: window.checkSplash.changed(),
   };
   // AppStartup can disappear between two Playwright polls. Capture its
   // first colour in the page itself. The inline script has the same marker.
@@ -114,13 +105,13 @@ function observe(schemes) {
     if (!layer) return;
     observer.disconnect();
     result.startup = getComputedStyle(layer).backgroundColor;
-    result.changed.push(...window.checkSplash.storage().changed);
+    result.changed.push(...window.checkSplash.changed());
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   return result;
 }
 
-async function sample(browser, { id, path }, outDir, test, width) {
+async function sample(browser, { path }, outDir, test, width) {
   const page = await browser.newPage({
     colorScheme: test.system,
     serviceWorkers: 'block',
@@ -131,11 +122,18 @@ async function sample(browser, { id, path }, outDir, test, width) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   try {
-    await page.addInitScript(prepare, { id, ...test });
+    await page.addInitScript(prepare, test);
     await page.context().route('**/*', async (route) => {
       const request = route.request();
       const { origin, pathname } = new URL(request.url());
-      if (origin !== ORIGIN || !pathname.startsWith(path)) return route.abort();
+      // Aborting a remote @import also fires error on its local parent
+      // stylesheet. Keep external CSS offline without failing that link.
+      if (origin !== ORIGIN) {
+        if (request.resourceType() === 'stylesheet')
+          return route.fulfill({ contentType: 'text/css', body: '' });
+        return route.abort();
+      }
+      if (!pathname.startsWith(path)) return route.abort();
       const file = fileFrom(outDir, path, pathname === path ? path + 'index.html' : pathname);
       if (!file) return route.fulfill({ status: 404 });
       if (request.resourceType() === 'script') await release.promise;
@@ -151,16 +149,15 @@ async function sample(browser, { id, path }, outDir, test, width) {
       throw new Error(errors[0] ?? 'AppStartup did not appear after releasing the entry module');
     });
     const values = await result.jsonValue();
-    const { preferences, changed } = await page.evaluate(() => window.checkSplash.storage());
-    return { ...values, preferences, changed: [...new Set([...values.changed, ...changed])], errors };
+    const changed = await page.evaluate(() => window.checkSplash.changed());
+    return { ...values, changed: [...new Set([...values.changed, ...changed])], errors };
   } finally {
     release.resolve();
     await page.close();
   }
 }
 
-export function assess({ system, name, width, backgrounds, splash, startup, changed, errors }, preferences) {
-  const scheme = preferences && SCHEMES.includes(name) ? name : system;
+function assess({ system, name, width, backgrounds, splash, startup, changed, errors }, scheme) {
   const expected = backgrounds[scheme];
   const failures = [...errors];
   if (splash !== expected)
@@ -168,6 +165,34 @@ export function assess({ system, name, width, backgrounds, splash, startup, chan
   if (startup !== expected) failures.push(`AppStartup is ${startup}, expected ${expected}`);
   for (const key of changed) failures.push(`changed localStorage key ${key}`);
   return { system, name, width, scheme, expected, splash, startup, failures };
+}
+
+export function splashReport(samples) {
+  // Use the empty run for this viewport and OS. Reading the root in a
+  // saved-choice run would confuse the early script's override with a pin.
+  const defaults = samples.filter((s) => s.name === 'empty').map((sample) => {
+    const declared = sample.rootScheme.split(/\s+/);
+    const allowed = SCHEMES.filter((scheme) => declared.includes(scheme));
+    return { ...sample, scheme: allowed.length === 1 ? allowed[0] : sample.system };
+  });
+  const baseline = ({ width, system }) =>
+    defaults.find((s) => s.width === width && s.system === system);
+  // A language-only app can use the same storage key. Look for an actual
+  // switch on either surface, so a missing early script still fails.
+  const preferences = samples.some((sample) => {
+    const { name, backgrounds } = sample;
+    if (!SCHEMES.includes(name)) return false;
+    const empty = baseline(sample);
+    if (backgrounds[name] === backgrounds[empty.scheme]) return false;
+    return ['splash', 'startup'].some((surface) =>
+      sample[surface] === backgrounds[name] && sample[surface] !== empty[surface],
+    );
+  });
+  const cases = samples.map((sample) => assess(
+    sample,
+    preferences && SCHEMES.includes(sample.name) ? sample.name : baseline(sample).scheme,
+  ));
+  return { preferences, cases, pass: cases.every((c) => !c.failures.length) };
 }
 
 export async function inspectSplash(browser, app, outDir) {
@@ -183,9 +208,7 @@ export async function inspectSplash(browser, app, outDir) {
       }
     }
   }
-  const preferences = samples.some((sample) => sample.preferences);
-  const cases = samples.map((sample) => assess(sample, preferences));
-  return { preferences, cases, pass: cases.every((c) => !c.failures.length) };
+  return splashReport(samples);
 }
 
 async function main() {
@@ -218,7 +241,7 @@ async function main() {
     for (const { id, preferences, cases, error, pass } of apps) {
       if (error) console.log(`✗ apps/${id}: ${error}`);
       else if (pass) {
-        const mode = preferences ? 'saved appearance' : 'system colours';
+        const mode = preferences ? 'saved appearance' : 'theme default';
         console.log(`✓ apps/${id}: splash and AppStartup match in all ${cases.length} cases (${mode})`);
       } else {
         for (const { system, name, width, failures } of cases)

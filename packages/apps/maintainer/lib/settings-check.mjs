@@ -54,14 +54,14 @@ export function installedSplashCheck(repo, app) {
     assert.equal(checked.id, id);
     return checked;
   };
-  const check = (preferences, pass = true) => {
+  const check = (preferences, { pass = true, pinned } = {}) => {
     const checked = preferences ? run(pass, id) : run(pass);
     assert.ifError(checked.error);
     assert.equal(checked.preferences, preferences);
     assert.equal(checked.cases.length, 32);
     assert.deepEqual(new Set(checked.cases.map((c) => c.width)), new Set([375, 1280]));
     for (const { system, name, expected, startup } of checked.cases) {
-      const scheme = preferences && ['light', 'dark'].includes(name) ? name : system;
+      const scheme = preferences && ['light', 'dark'].includes(name) ? name : (pinned ?? system);
       assert.equal(expected, scheme === 'light' ? 'rgb(247, 249, 247)' : 'rgb(19, 27, 24)');
       assert.equal(startup, expected);
     }
@@ -69,6 +69,23 @@ export function installedSplashCheck(repo, app) {
   };
   check(false);
   try {
+    // Both palette values exist, but the app always uses light.
+    writeFileSync(index, html.replace('</head>', '<style>:root { color-scheme: light; }</style></head>'));
+    check(false, { pinned: 'light' });
+
+    // Only the language comes from the same key. An external font link
+    // must not prevent the local styles from being checked.
+    writeFileSync(index, html.replace('</head>',
+      '<link rel="stylesheet" href="https://fonts.example.invalid/family.css"></head>',
+    ));
+    writeFileSync(entry, source + `
+try {
+  const settings = JSON.parse(localStorage.getItem('${id}:preferences') ?? '{}');
+  if (settings.language) document.documentElement.lang = settings.language;
+} catch {}
+`);
+    check(false);
+
     const withPreferences = "import './examples/Preferences.tsx';\n" + source;
     writeFileSync(entry, withPreferences);
     for (const example of ['Preferences', 'PreferencesDialog']) {
@@ -82,7 +99,7 @@ export function installedSplashCheck(repo, app) {
     writeFileSync(entry, withPreferences + `
 try { localStorage.removeItem('other:preferences'); } catch {}
 `);
-    const failed = check(true, false);
+    const failed = check(true, { pass: false });
     assert.equal(failed.length, 8);
     for (const { name, system, failures } of failed) {
       assert.equal(failures.length, 1);
@@ -96,9 +113,9 @@ try { localStorage.removeItem('other:preferences'); } catch {}
     // fail the check even if the remaining CSS gives the right colours.
     writeFileSync(entry, source);
     writeFileSync(index, html.replace('</head>',
-      '<link rel="stylesheet" href="https://example.invalid/missing.css"></head>',
+      '<link rel="stylesheet" href="./missing.css"></head>',
     ));
-    assert.match(run(false, id).error, /stylesheet did not load: \/missing\.css/);
+    assert.ok(run(false, id).error.endsWith(`stylesheet did not load: /${id}/missing.css`));
   } finally {
     writeFileSync(entry, source);
     writeFileSync(index, html);

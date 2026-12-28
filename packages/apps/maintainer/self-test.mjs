@@ -388,6 +388,8 @@ function themeCheck(repo) {
       ),
     );
     fails(' with the kit imported through src/kit.css, a versioned stylesheet and a web font from another origin');
+    // Unreadable muted text should not affect the startup backgrounds.
+    pnpmRun(repo, 'check:splash', FIXTURE);
   } finally {
     writeFileSync(theme, original);
     writeFileSync(index, indexCss);
