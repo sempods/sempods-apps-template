@@ -6,28 +6,23 @@
 // failure names the variant, state, roles, colours and ratio; fix the roles it
 // names and run the command again. Screens still need a visual check.
 // Usage: pnpm run check:theme [<id>] [--json] [--install-browser]
-import { spawnSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
-import { readApps } from './lib/apps.mjs';
-import { isFile } from './lib/files.mjs';
+import {
+  browserArgs,
+  fileFrom,
+  launch,
+  MISSING_BROWSER,
+  SCHEMES,
+  selectedApps,
+  withBuild,
+} from './lib/browser-check.mjs';
 import { escapeHtml } from './lib/html.mjs';
 import { readJson } from './lib/json.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
-import { pnpm, scriptArgs } from './lib/pnpm.mjs';
 import { UI_KIT } from './lib/sdk.mjs';
 
-export const SCHEMES = ['light', 'dark'];
 // The page's origin: requests to it are answered from local files, nothing
 // goes to the network.
 const ORIGIN = 'http://theme-check.invalid';
@@ -66,65 +61,6 @@ function installedKit(root, appDir) {
   return [appDir, root]
     .map((base) => join(base, 'node_modules', ...UI_KIT.split('/')))
     .find((dir) => existsSync(join(dir, 'dist', 'theme-check', 'index.js')));
-}
-
-/** Builds the app into `outDir`, or throws. */
-function buildApp(appDir, outDir) {
-  // The output path is relative to the app, so no user directory name passes
-  // through the Windows shell (lib/pnpm.mjs).
-  const result = pnpm(
-    [
-      ...['exec', 'vite', 'build', '--outDir', relative(appDir, outDir)],
-      ...['--emptyOutDir', '--logLevel', 'error'],
-    ],
-    { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' },
-  );
-  if (result.status !== 0)
-    throw new Error(
-      `the build failed:\n${`${result.stdout}${result.stderr}`.trim()}`,
-    );
-}
-
-export const MISSING_BROWSER =
-  'the browser for the check is missing: run pnpm run check:theme --install-browser once, then again without it';
-
-/** Starts Chromium through the tooling's Playwright. */
-export async function launch() {
-  const { chromium } = await import('playwright');
-  try {
-    return await chromium.launch();
-  } catch (error) {
-    if (/Executable doesn't exist|playwright install/i.test(error.message))
-      throw new Error(MISSING_BROWSER);
-    throw error;
-  }
-}
-
-/** Installs the Chromium of the tooling's Playwright into its user cache. */
-export function installBrowser() {
-  const cli = join(
-    dirname(createRequire(import.meta.url).resolve('playwright/package.json')),
-    'cli.js',
-  );
-  return (
-    spawnSync(process.execPath, [cli, 'install', 'chromium'], {
-      stdio: 'inherit',
-    }).status === 0
-  );
-}
-
-/** Serves `root` for requests below `prefix`, and nothing outside it. */
-function fileFrom(root, prefix, path) {
-  let name;
-  try {
-    name = decodeURIComponent(path.slice(prefix.length));
-  } catch {
-    return undefined;
-  }
-  // A null byte names no file; the file system would refuse it.
-  if (name.includes('\0')) return undefined;
-  const file = resolve(root, name);
-  return file.startsWith(root + sep) && isFile(file) ? file : undefined;
 }
 
 const TYPES = { '.css': 'text/css', '.js': 'text/javascript' };
@@ -313,15 +249,9 @@ export function summarize(results) {
 export async function checkThemes(
   root,
   ids,
-  { build = buildApp, inspect, browser: start = launch } = {},
+  { build, inspect, browser: start = launch } = {},
 ) {
-  const { apps } = readApps(root);
-  const unknown = ids.filter((id) => !apps.some((app) => app.id === id));
-  if (unknown.length > 0)
-    throw new Error(`${unknown.join(', ')} is not listed in apps.json`);
-  const selected = ids.length
-    ? apps.filter((app) => ids.includes(app.id))
-    : apps;
+  const selected = selectedApps(root, ids);
   const results = [];
   const skipped = [];
   let browser;
@@ -344,16 +274,13 @@ export async function checkThemes(
         });
         continue;
       }
-      // Inside the app's node_modules, where builds leave nothing to commit.
-      const cache = join(appDir, 'node_modules', '.cache');
-      mkdirSync(cache, { recursive: true });
-      const outDir = mkdtempSync(join(cache, 'sempods-theme-'));
       try {
-        build(appDir, outDir);
-        const target = { outDir, kitDir, basePath: app.path };
-        const reports = inspect
-          ? await inspect(target)
-          : await inspectBuild((browser ??= await start()), target);
+        const reports = await withBuild(appDir, async (outDir) => {
+          const target = { outDir, kitDir, basePath: app.path };
+          return inspect
+            ? inspect(target)
+            : inspectBuild((browser ??= await start()), target);
+        }, build);
         // A build without the kit's action roles is on its own design
         // system, however its source imports its styles.
         if (reports === null)
@@ -364,8 +291,6 @@ export async function checkThemes(
       } catch (error) {
         if (error.message === MISSING_BROWSER) throw error;
         results.push({ id: app.id, error: error.message });
-      } finally {
-        rmSync(outDir, { recursive: true, force: true });
       }
     }
   } finally {
@@ -375,22 +300,12 @@ export async function checkThemes(
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({
-    args: scriptArgs(),
-    allowPositionals: true,
-    options: {
-      json: { type: 'boolean' },
-      'install-browser': { type: 'boolean' },
-    },
-  });
-  if (values['install-browser']) {
-    if (!installBrowser()) throw new Error('the browser could not be installed');
-    if (positionals.length === 0 && !values.json) return;
-  }
+  const options = browserArgs();
+  if (!options) return;
   const root = repositoryRoot();
-  const { results, skipped } = await checkThemes(root, positionals);
+  const { results, skipped } = await checkThemes(root, options.ids);
   const { ok, lines } = summarize(results);
-  if (values.json)
+  if (options.json)
     console.log(
       JSON.stringify(
         {

@@ -259,9 +259,10 @@ describes, and style them with Tailwind classes on the theme's roles
   follow a choice at once. Its first lines say how to wire it in, including
   a script in `index.html` that shows a stored appearance on the startup
   splash; the installed app's launch screen before it is the browser's,
-  from the manifest. Test it with the system in the opposite mode, after a
-  reload, with an unsaved edit open while the language changes, and with a
-  second tab of the app open.
+  from the manifest. [Check the startup colours](visual-check.md#check-the-startup-colours)
+  with `pnpm run check:splash <id>`. Test a reload with the system in the
+  opposite mode, a language change with an unsaved edit open and a second
+  tab of the app open.
   `src/examples/PreferencesDialog.tsx` puts the same choices and one of the
   app's own (larger text) in a Settings dialog instead, for an owner who
   wants room for more settings or the choices before sign-in: the menu opens

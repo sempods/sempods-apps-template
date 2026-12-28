@@ -72,6 +72,36 @@ its own design system (`--ui none`) builds without the kit's stylesheet, so
 the command skips it: check its contrast with the design system's own means
 and on the screenshots.
 
+## Check the startup colours
+
+After changing the splash, theme or appearance settings, run
+`pnpm run check:splash <id>`. Omit the ID to check every app. It uses
+the same Chromium as `check:theme`. If needed, install it once with
+`pnpm run check:splash --install-browser`. Both checks run on demand.
+
+The check builds the app and opens it locally in fresh browser profiles at
+375px and 1280px in light and dark mode. It ignores external stylesheets
+such as web fonts. A missing local stylesheet fails the check. Once the
+styles load, it measures the background of `#splash`, lets the app start
+and measures the first SDK startup screen. Use `--json` to see each pair
+of colours.
+
+The default follows the device unless the theme fixes `color-scheme` on
+the root. Both screens should use that default when the choice is System,
+missing or invalid, storage is blocked or only another app has a saved
+choice. Startup should leave both apps' preferences untouched.
+
+If either screen changes to a light or dark choice saved in
+`<id>:preferences`, the check expects both screens to honour it. If the
+splash still shows the default, check the script in the head of
+`index.html` against the [preferences example](screens.md#ui-kit-components).
+If neither screen responds, the check assumes the app uses the default,
+as it would for language-only settings. For an app with an appearance
+switch, also confirm that the choice survives a reload.
+
+Check the native launch screen of an installed app [on the device](colours.md#page-installed-app-and-catalog).
+It appears before the browser shows the page.
+
 ## Look at the real states
 
 Check the relevant states in the preview. With agreed test access, also

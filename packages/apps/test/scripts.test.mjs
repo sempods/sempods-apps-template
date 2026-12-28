@@ -35,7 +35,7 @@ import {
 } from '../scripts/lib/icon.mjs';
 import { drawIcon } from '../scripts/icon.mjs';
 import { appListing, devAddress } from '../scripts/dev.mjs';
-import { MISSING_BROWSER } from '../scripts/check-theme.mjs';
+import { MISSING_BROWSER } from '../scripts/lib/browser-check.mjs';
 import {
   iconColours,
   manifestColours,

@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, extname, join } from 'node:path';
+import { pnpm } from '../../scripts/lib/pnpm.mjs';
 
 const MIME = {
   '.html': 'text/html',
@@ -31,6 +32,95 @@ export function startupScript(example) {
   const lines = source.match(/^\/\/ +<script data-sempods-startup>$[\s\S]*?^\/\/ +<\/script>$/m);
   if (!lines) throw new Error(`${basename(example)} has no startup script`);
   return lines[0].replace(/^\/\/ {4}/gm, '');
+}
+
+// Exercise the installed command against the real Vite entry and AppStartup.
+// The example module applies the saved appearance before React renders.
+export function installedSplashCheck(repo, app) {
+  const id = basename(app);
+  const index = join(app, 'index.html');
+  const entry = join(app, 'src/App.tsx');
+  const html = readFileSync(index, 'utf8');
+  const source = readFileSync(entry, 'utf8');
+  const run = (pass, ...args) => {
+    const result = pnpm(['--silent', 'run', 'check:splash', ...args, '--json'], {
+      cwd: repo, stdio: 'pipe', encoding: 'utf8',
+    });
+    assert.equal(result.status, pass ? 0 : 1, result.stdout + result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.pass, pass);
+    assert.equal(report.apps.length, 1);
+    const [checked] = report.apps;
+    assert.equal(checked.id, id);
+    return checked;
+  };
+  const check = (preferences, { pass = true, pinned } = {}) => {
+    const checked = preferences ? run(pass, id) : run(pass);
+    assert.ifError(checked.error);
+    assert.equal(checked.preferences, preferences);
+    assert.equal(checked.cases.length, 32);
+    assert.deepEqual(new Set(checked.cases.map((c) => c.width)), new Set([375, 1280]));
+    for (const { system, name, expected, startup } of checked.cases) {
+      const scheme = preferences && ['light', 'dark'].includes(name) ? name : (pinned ?? system);
+      assert.equal(expected, scheme === 'light' ? 'rgb(247, 249, 247)' : 'rgb(19, 27, 24)');
+      assert.equal(startup, expected);
+    }
+    return checked.cases.filter((c) => c.failures.length);
+  };
+  check(false);
+  try {
+    // Both palette values exist, but the app always uses light.
+    writeFileSync(index, html.replace('</head>', '<style>:root { color-scheme: light; }</style></head>'));
+    check(false, { pinned: 'light' });
+
+    // Only the language comes from the same key. An external font link
+    // must not prevent the local styles from being checked.
+    writeFileSync(index, html.replace('</head>',
+      '<link rel="stylesheet" href="https://fonts.example.invalid/family.css"></head>',
+    ));
+    writeFileSync(entry, source + `
+try {
+  const settings = JSON.parse(localStorage.getItem('${id}:preferences') ?? '{}');
+  if (settings.language) document.documentElement.lang = settings.language;
+} catch {}
+`);
+    check(false);
+
+    const withPreferences = "import './examples/Preferences.tsx';\n" + source;
+    writeFileSync(entry, withPreferences);
+    for (const example of ['Preferences', 'PreferencesDialog']) {
+      const script = startupScript(join(app, 'src/examples', example + '.tsx'));
+      writeFileSync(index, html.replace('<style>', script + '\n    <style>'));
+      check(true);
+    }
+    // Drop the early script but keep the module. Only the two opposite
+    // choices at each width should flash. Also damage a foreign preference.
+    writeFileSync(index, html);
+    writeFileSync(entry, withPreferences + `
+try { localStorage.removeItem('other:preferences'); } catch {}
+`);
+    const failed = check(true, { pass: false });
+    assert.equal(failed.length, 8);
+    for (const { name, system, failures } of failed) {
+      assert.equal(failures.length, 1);
+      if (name === 'other app') assert.match(failures[0], /changed.*other:preferences/);
+      else {
+        assert.equal(name, system === 'light' ? 'dark' : 'light');
+        assert.match(failures[0], /#splash.*index\.html/);
+      }
+    }
+    // The local theme still loads. A second, unavailable stylesheet must
+    // fail the check even if the remaining CSS gives the right colours.
+    writeFileSync(entry, source);
+    writeFileSync(index, html.replace('</head>',
+      '<link rel="stylesheet" href="./missing.css"></head>',
+    ));
+    assert.ok(run(false, id).error.endsWith(`stylesheet did not load: /${id}/missing.css`));
+  } finally {
+    writeFileSync(entry, source);
+    writeFileSync(index, html);
+  }
+  console.log('✓ installed check:splash checks both recipes, the plain app, missing CSS and script, and a changed preference');
 }
 
 /**

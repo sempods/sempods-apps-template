@@ -17,6 +17,7 @@
     "check": "sempods-apps check",
     "check:content": "sempods-apps check-content",
     "check:theme": "sempods-apps check-theme",
+    "check:splash": "sempods-apps check-splash",
     "sdk-update": "sempods-apps sdk-update",
     "update": "sempods-apps update",
     "migrate": "sempods-apps migrate"
