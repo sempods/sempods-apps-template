@@ -141,7 +141,7 @@ export const publicSources = ${json(app.webMcp.publicSources)} as const;
 // Only the app's public screen creates a reader. Never activate a site preview.
 export function getPublicReading() {
   if (profile === 'preview') return undefined;
-  return publicReading(location.origin + app.basePath, publicSources, ${json(version)});
+  return publicReading(app.basePath, publicSources, ${json(version)});
 }
 ` : '';
   return `${HEADER}

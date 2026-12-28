@@ -92,17 +92,22 @@ it('projects only active declared reads, following direct links only inside that
 
 it('loads only the bound profile, lazily and anonymously, retrying stale and aborted responses', async (t) => {
   const data = project(text);
+  globalThis.location = new URL(app + 'items/42?session=private');
+  t.after(() => { delete globalThis.location; });
   const replies = [{ ...data, url: 'https://other.example' }, { ...data, version: '2' }, data, data];
   const controller = new AbortController();
   const calls = t.mock.method(globalThis, 'fetch', async (address, options) => {
     assert.equal(address, app + 'data/reading.json');
+    assert.equal(options.mode, 'same-origin');
     assert.equal(options.credentials, 'omit');
     assert.equal(options.redirect, 'error');
     const reply = replies.shift();
     if (replies.length === 1) controller.abort();
     return Response.json(reply);
   });
-  const { publicPods, shapesUrl } = publicReading(app, [self, other], data.version);
+  for (const invalid of ['https://other.example/app/', '//other.example/', '/journal/../elsewhere/', '/journal/?secret'])
+    assert.throws(() => publicReading(invalid, [self], data.version), /local app base/);
+  const { publicPods, shapesUrl } = publicReading('/journal/', [self, other], data.version);
   assert.equal(shapesUrl, url);
   assert.deepEqual(publicPods[1], other);
   const [binding] = publicPods[0].profiles;

@@ -13,7 +13,7 @@ interface Profile {
 
 /** Called by sempods.generated.ts with the app's validated public sources. */
 export function publicReading(
-  app: string,
+  basePath: string,
   sources: readonly ({ pod: string } | { pod: string; context: string; profile: 'self' })[],
   version?: string,
 ): {

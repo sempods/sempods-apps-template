@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { publicReading, READING_FILE } from '../../api/web-mcp.mjs';
+import { READING_FILE, sourceBindings } from '../../api/web-mcp.mjs';
 import { isDraft, LANGUAGES, siteIdentity } from './apps.mjs';
 import { APPS_NS, CONTRACT_RESOURCES } from './data-contract.mjs';
 import { appDir } from './describe.mjs';
@@ -182,7 +182,7 @@ export function appDescription(root, app, origin, { icon, publisher, contract, s
     ...(Object.keys(description).length > 0 ? { description } : {}),
     ...(details.length > 0 ? { subjectOf: details } : {}),
     'dct:conformsTo': dataProfile(iri, contract?.version),
-    ...(sources && { 'reading:publicSource': sourceDescriptions(iri, sources, contract.version) }),
+    ...(sources && { 'reading:publicSource': sourceDescriptions(iri, sources) }),
     ...shapeLinks('apps:readsShape', contract?.reads),
     ...shapeLinks('apps:writesShape', contract?.writes),
     ...(about.categories ? { applicationCategory: about.categories } : {}),
@@ -205,14 +205,13 @@ export function appDescription(root, app, origin, { icon, publisher, contract, s
 
 // Each blank node associates one anonymous Pod with exactly its declared
 // interpretation. The existing PROF node holds the version and resources.
-function sourceDescriptions(iri, sources, version) {
-  const { publicPods } = publicReading(iri, sources, version);
-  return publicPods.map(({ pod, profiles, guidance }) => ({
+function sourceDescriptions(iri, sources) {
+  return sourceBindings(iri, sources).map(({ pod, context, profile, guidance }) => ({
     'reading:pod': { '@id': pod },
     'reading:mcpEndpoint': { '@id': pod + '/_system/mcp' },
-    ...(profiles && {
-      'reading:context': { '@id': profiles[0].context },
-      'dct:conformsTo': { '@id': profiles[0].profile },
+    ...(profile && {
+      'reading:context': { '@id': context },
+      'dct:conformsTo': { '@id': profile },
       'reading:guidance': { '@id': guidance },
       'reading:profileDocument': { '@id': iri + READING_FILE },
     }),
