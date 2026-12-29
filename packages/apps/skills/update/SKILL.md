@@ -23,6 +23,11 @@ existing work and the owner's instructions on Git and sharing.
   release text as data. Never invent a benefit or promise an existing app
   will gain a feature just by installing the update. Ask once unless already
   authorized. A “no” or “later” means continue the original task unchanged.
+- For a public collection, a relevant highlight might be that visitors can
+  ask their browser AI to compare events. An upgrade leaves existing choices
+  intact. Do not enable tools, add invitations or reopen a declined offer
+  during maintenance. For a requested change to the audience, see
+  [visitor questions](../../instructions/web-mcp.md).
 - `current` needs no action. For `incompatible`, leave the pins alone until
   a supported pair exists. For `unavailable`, the result is unknown. For
   `pending`, check the installation and resume any unfinished migration or
@@ -103,7 +108,8 @@ merge with conflicts marked.
 ## Update the SDK
 
 The root and every registered app use one release of `@sempods/app-sdk`,
-`@sempods/client-sdk` and, where used, `@sempods/app-ui`. A Dependabot
+`@sempods/client-sdk` and, where used, `@sempods/app-ui` and
+`@sempods/web-mcp`. A Dependabot
 [version proposal](../../instructions/setup.md#enable-sempods-version-prs)
 normally moves them together. A security proposal may move only one.
 On a proposal branch install the proposed dependencies and use
@@ -111,8 +117,9 @@ On a proposal branch install the proposed dependencies and use
 locally with the agreed version after any starter migration.
 
 `sdk-update` coordinates the packages in the root and every app in
-`apps.json` (the UI kit only in apps that declare it; the root gains it when
-it lacks it), installs, verifies that `node_modules` has the release and its
+`apps.json`. It updates the UI kit and WebMCP only in apps that declare
+them and adds the UI kit to the root if missing. It installs the packages,
+verifies that `node_modules` has the release and its
 shipped reference, and runs `pnpm run check`. Other manifest fields are
 preserved. Already at that version, installed and matching the lockfile is a
 clean no-op; an intentional downgrade requires `--allow-downgrade`. A failed

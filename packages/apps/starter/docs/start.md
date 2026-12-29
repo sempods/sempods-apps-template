@@ -11,6 +11,7 @@ suggests a first screen and asks about choices that matter to you.
 | “I need to remember what to buy.” | Do you want your own list, or should someone else be able to tick things off too? |
 | “Show me my trips on a map.” | Where are the trips already saved? A map can just read them. |
 | “I'll tell you about our walks. Show the photos and stories on a page.” | Your assistant can update the records through a separate Pod connection called MCP. Who should see them? |
+| “Let visitors ask their browser AI which concerts they might like.” | Which collections are public? The AI can read everything anyone can access in each chosen Pod, even events the page leaves out. You decide separately whether the page invites people to try it. |
 
 A link to an app and access to the records are separate. People can sign
 in to the same app and each see their own data. Anyone allowed to change

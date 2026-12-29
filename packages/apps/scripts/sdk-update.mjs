@@ -26,6 +26,7 @@ import {
   REFERENCE,
   SDK,
   UI_KIT,
+  WEB_MCP,
 } from './lib/sdk.mjs';
 
 
@@ -128,11 +129,17 @@ export function planUpdate(
     ]),
   ];
   const changes = [];
+  let readerChecked = false;
   for (const [file, section, isRoot] of entries) {
     const path = join(root, file);
     const original = readFileSync(path, 'utf8');
     const manifest = JSON.parse(original);
     const names = isRoot ? SDK : appSdk(manifest[section]);
+    if (!readerChecked && names.includes(WEB_MCP)) {
+      if (lookup(WEB_MCP, version)?.version !== version)
+        throw new Error(`${WEB_MCP}@${version} is missing or returned an unexpected version`);
+      readerChecked = true;
+    }
     for (const name of names) {
       const current = manifest[section]?.[name];
       if (name === UI_KIT && current === undefined) continue;

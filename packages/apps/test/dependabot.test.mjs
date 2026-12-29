@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { parse } from 'yaml';
 import { readJson } from '../scripts/lib/json.mjs';
+import { SDK, WEB_MCP } from '../scripts/lib/sdk.mjs';
 
 // The starter's Dependabot configuration, as generated repositories use it.
 const config = readFileSync(
@@ -30,10 +32,6 @@ describe('Dependabot configuration', () => {
     );
     assert.ok(order.every((at) => at > 0), 'all three groups exist');
     assert.deepEqual([...order].sort((a, b) => a - b), order);
-    const sdk = groups.slice(order[0], order[1]);
-    assert.match(sdk, /'@sempods\/app-sdk'/);
-    assert.match(sdk, /'@sempods\/client-sdk'/);
-    assert.match(sdk, /'@sempods\/app-ui'/);
     assert.match(groups.slice(order[1], order[2]), /'@sempods\/apps'/);
     assert.match(
       groups.slice(order[2]),
@@ -41,11 +39,11 @@ describe('Dependabot configuration', () => {
     );
   });
 
-  it('groups security updates of the SDK packages and the UI kit', () => {
-    const security = groups.slice(groups.indexOf('      sempods-sdk-security:'));
-    assert.match(
-      security,
-      /^ {6}sempods-sdk-security:\n {8}applies-to: 'security-updates'\n {8}patterns:\n {10}- '@sempods\/app-sdk'\n {10}- '@sempods\/app-ui'\n {10}- '@sempods\/client-sdk'\n/,
-    );
+  it('groups all SDK packages for both version and security updates', () => {
+    const { groups } = parse(config).updates.find((entry) => entry['package-ecosystem'] === 'npm');
+    const packages = [...SDK, WEB_MCP].sort();
+    assert.deepEqual(groups['sempods-sdk'].patterns.toSorted(), packages);
+    assert.equal(groups['sempods-sdk-security']['applies-to'], 'security-updates');
+    assert.deepEqual(groups['sempods-sdk-security'].patterns.toSorted(), packages);
   });
 });

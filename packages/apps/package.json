@@ -5,8 +5,8 @@
     "sdk": "0.11.0",
     "highlights": [
       "Try a new app locally with sample data before signing in or choosing a host.",
-      "Publish from GitHub to Cloudflare Pages and keep shared record links intact on reload.",
-      "Block unexpected scripts and check a published site or preview for changed pages, links and security headers."
+      "Publish to Cloudflare Pages, block unexpected scripts and check deployed pages, shared links and headers.",
+      "For public collections, you can let visitors ask their browser AI to recommend a concert or trace a story’s sources. You choose which public Pods to include."
     ]
   },
   "description": "Tooling for a sempods apps repository: create, check, update and publish several sempods apps with one shared SDK version.",
@@ -53,6 +53,10 @@
     "./data-contract": {
       "types": "./api/data-contract.d.ts",
       "default": "./api/data-contract.mjs"
+    },
+    "./web-mcp": {
+      "types": "./api/web-mcp.d.ts",
+      "default": "./api/web-mcp.mjs"
     },
     "./package.json": "./package.json"
   },

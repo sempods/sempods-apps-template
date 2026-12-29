@@ -12,6 +12,8 @@ import {
   siteIdentity,
 } from './apps.mjs';
 import { MASKABLE_ICON, PNG_ICONS, TOUCH_ICON } from './icon.mjs';
+import { readContract } from './data-contract.mjs';
+import { contractAt } from './reading-profile.mjs';
 import { manifestColours, PLAIN_COLOURS } from './themes.mjs';
 
 const HEADER = `// Generated from apps.json and app.json by @sempods/apps. Do not edit:
@@ -110,7 +112,7 @@ function returnPath(): string {
  * Runtime settings per profile: local development with a dynamic identity on
  * loopback HTTP, and the did:web identities of the configured site origins.
  */
-export function runtimeSource(app, site) {
+export function runtimeSource(app, site, version) {
   const published = SITE_PROFILES.filter((name) => site?.[name]);
   const modes = SITE_PROFILES.map(
     (name) => `  ${json(PROFILE_MODES[name])}: ${json(name)},`,
@@ -131,9 +133,20 @@ export function runtimeSource(app, site) {
       },
     ]),
   );
+  const reading = app.webMcp ? `
+import { publicReading } from '@sempods/apps/web-mcp';
+
+export const publicSources = ${json(app.webMcp.publicSources)} as const;
+
+// Only the app's public screen creates a reader. Never activate a site preview.
+export function getPublicReading() {
+  if (profile === 'preview') return undefined;
+  return publicReading(app.basePath, publicSources, ${json(version)});
+}
+` : '';
   return `${HEADER}
 import type { BrowserRuntimeOptions${app.language === AUTO ? '' : ', Language'} } from '@sempods/app-sdk';
-
+${reading}
 export const app = {
   id: ${json(app.id)},
   title: ${json(app.title)},
@@ -273,6 +286,9 @@ const splashName = (app) =>
  * app's data and calls into @sempods/apps/vite, which holds the behaviour.
  */
 export function viteSource(app, colours = PLAIN_COLOURS, icons = {}) {
+  const reading = app.webMcp && {
+    language: app.language, listing: app.listing, publicSources: app.webMcp.publicSources,
+  };
   const assets = Object.fromEntries(
     Object.entries(icons).map(([file, path]) => [path, file]),
   );
@@ -284,7 +300,7 @@ export const base = ${json(app.path)};
 // Title, description link, initial colours, splash name and launcher icons
 // of every page Vite serves or builds.
 export const pageTitle = sempodsPage({
-  app: ${json(app.id)},
+  app: ${json(app.id)},${reading ? '\n  publicReading: ' + json(reading) + ',' : ''}
   base,
   title: ${json(app.title)},
   splashName: ${json(splashName(app))},
@@ -313,9 +329,9 @@ export const pwa: PwaOptions | null = ${app.pwa ? pwaSource(app, colours, icons)
  * The generated files of an app; `colours` are its theme's, as
  * manifestColours reads them from the app's folder.
  */
-export function generatedFiles(app, site, colours = PLAIN_COLOURS, icons = {}) {
+export function generatedFiles(app, site, colours = PLAIN_COLOURS, icons = {}, version) {
   return {
-    'src/sempods.generated.ts': runtimeSource(app, site),
+    'src/sempods.generated.ts': runtimeSource(app, site, version),
     'vite.sempods.generated.ts': viteSource(app, colours, icons),
   };
 }
@@ -331,23 +347,24 @@ export function iconAssets(appDir) {
   }));
 }
 
-const filesFor = (appDir, app, site) =>
-  generatedFiles(app, site, manifestColours(appDir), iconAssets(appDir));
-
-export function writeGenerated(appDir, app, site) {
-  for (const [file, source] of Object.entries(filesFor(appDir, app, site)))
-    writeFileSync(join(appDir, file), source);
-}
-
-/** Lists generated files whose content differs from what apps.json produces. */
-export function staleGenerated(appDir, app, site) {
-  return Object.entries(filesFor(appDir, app, site))
-    .filter(([file, source]) => {
-      try {
-        return readFileSync(join(appDir, file), 'utf8') !== source;
-      } catch {
-        return true;
-      }
-    })
-    .map(([file]) => file);
+/** Validate once, then compare or write the same configuration. */
+export function prepareGenerated(appDir, app, site) {
+  // Pin lazy loads to the shell's contract version across deployments.
+  const version = app.webMcp && contractAt(readContract(appDir), app, 'https://app.invalid').reading?.version;
+  const files = generatedFiles(app, site, manifestColours(appDir), iconAssets(appDir), version);
+  return {
+    stale() {
+      return Object.keys(files).filter((file) => {
+        try {
+          return readFileSync(join(appDir, file), 'utf8') !== files[file];
+        } catch {
+          return true;
+        }
+      });
+    },
+    write() {
+      for (const [file, source] of Object.entries(files))
+        writeFileSync(join(appDir, file), source);
+    },
+  };
 }

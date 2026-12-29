@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, MISSING_BROWSER } from './lib/browser-check.mjs';
 import { readApps } from './lib/apps.mjs';
-import { writeGenerated } from './lib/generate.mjs';
+import { prepareGenerated } from './lib/generate.mjs';
 import { describedApp } from './lib/describe.mjs';
 import { OWNER_ICON, OWNER_MASKABLE_ICON, writeAppIcons, writeOwnerIcons } from './lib/icon.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
@@ -34,7 +34,7 @@ export async function drawIcon(root, id, { browser: start = launch } = {}) {
   if (!existsSync(dir)) throw new Error(`apps/${id} is missing`);
   const app = describedApp(root, entry);
   const inside = (files) => {
-    writeGenerated(dir, app, site);
+    prepareGenerated(dir, app, site).write();
     return files.map((file) => `apps/${id}/${file}`);
   };
   const own = join(dir, OWNER_ICON);

@@ -1,22 +1,19 @@
 #!/usr/bin/env node
-// Rewrites every app's generated configuration from apps.json, the app's
-// app.json and its theme, for example after a rename or after a tooling update
-// changed the generator. An app whose theme lacks a role the configuration
-// takes its colours from keeps its files, and the command fails naming the
-// theme file and the role. Usage: pnpm run regenerate
+// Rewrites every app's generated configuration, for example after a rename
+// or tooling update. An app with invalid inputs keeps its generated files.
+// Usage: pnpm run regenerate
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readApps } from './lib/apps.mjs';
 import { describedApp } from './lib/describe.mjs';
-import { staleGenerated, writeGenerated } from './lib/generate.mjs';
+import { prepareGenerated } from './lib/generate.mjs';
 import { repositoryRoot } from './lib/paths.mjs';
 import { themeProblems } from './lib/themes.mjs';
 
 /**
  * Rewrites the generated files that differ: `changed` lists them as
- * apps/<id>/<file>, `problems` the theme roles that kept an app's files
- * unchanged.
+ * apps/<id>/<file>, `problems` the reasons an app kept its old files.
  */
 export function regenerateApps(root) {
   const { apps, site } = readApps(root);
@@ -30,24 +27,29 @@ export function regenerateApps(root) {
       problems.push(...theme);
       continue;
     }
-    const app = describedApp(root, entry);
-    const stale = staleGenerated(dir, app, site);
+    let config;
+    try {
+      config = prepareGenerated(dir, describedApp(root, entry), site);
+    } catch (error) {
+      problems.push(error.message);
+      continue;
+    }
+    const stale = config.stale();
     if (stale.length === 0) continue;
-    writeGenerated(dir, app, site);
-    changed.push(...stale.map((file) => `apps/${app.id}/${file}`));
+    config.write();
+    changed.push(...stale.map((file) => `apps/${entry.id}/${file}`));
   }
   return { changed, problems };
 }
 
-/** Explains theme problems: what to fix and that those apps kept their files. */
-export function themeProblemMessage(problems) {
-  return `${problems.join('\n')}\nThe generated page and manifest take their colours from these theme roles, so those apps kept their generated files: fix the roles, then run pnpm run regenerate again.`;
+export function generationProblemMessage(problems) {
+  return `${problems.join('\n')}\nThese apps kept their generated files. Fix the problems above, then run pnpm run regenerate again.`;
 }
 
-/** Like regenerateApps, but throws when a theme kept an app's files. */
+/** Like regenerateApps, but throws if any app could not be regenerated. */
 export function regenerate(root) {
   const { changed, problems } = regenerateApps(root);
-  if (problems.length > 0) throw new Error(themeProblemMessage(problems));
+  if (problems.length > 0) throw new Error(generationProblemMessage(problems));
   return changed;
 }
 
@@ -62,7 +64,7 @@ if (
         `Regenerated:\n${changed.map((file) => `  ${file}`).join('\n')}`,
       );
     if (problems.length > 0) {
-      console.error(`regenerate: ${themeProblemMessage(problems)}`);
+      console.error(`regenerate: ${generationProblemMessage(problems)}`);
       process.exitCode = 1;
     } else if (changed.length === 0)
       console.log('Generated configuration is up to date.');

@@ -399,7 +399,7 @@ export function validateApps(manifest) {
     }
     if (ids.has(app.id)) problems.push(`${app.id}: listed twice`);
     ids.add(app.id);
-    for (const key of ['title', 'description'])
+    for (const key of ['title', 'description', 'webMcp'])
       if (app[key] !== undefined)
         problems.push(
           `${app.id}: ${key} belongs in apps/${app.id}/app.json, not in apps.json`,

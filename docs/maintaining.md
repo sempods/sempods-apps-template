@@ -110,7 +110,8 @@ files alone do not:
   ([#177](https://github.com/sempods/sempods-apps-template/issues/177)).
   Behaviour every app needs the same way lives in `api/` of the tooling,
   exported as `@sempods/apps/vite` and `@sempods/apps/data-contract` (Node),
-  `@sempods/apps/browser-theme` and `@sempods/apps/callback-origin` (browser
+  `@sempods/apps/browser-theme`, `@sempods/apps/web-mcp` and
+  `@sempods/apps/callback-origin` (browser
   code without imports); generated
   files hold the app's data and call them. Each app declares the tooling at
   the root's exact version, like the SDK, so it installs and builds alone.
@@ -187,7 +188,8 @@ update must pass this check without forced clicks.
 
 ### Validate an unreleased SDK together with the template
 
-To try SDK source that is not published yet, build and pack client-sdk, app-sdk and app-ui from the SDK source,
+To try SDK source that is not published yet, build and pack client-sdk,
+app-sdk, app-ui and, when the SDK exports `useWebMcpView`, web-mcp,
 then run `pnpm run self-test --sdk-tarballs=/absolute/path/to/tarballs` here.
 The tarballs must match the starter's current SDK version. The check installs
 only those tarballs through overrides in its temporary owner repository and
@@ -195,6 +197,9 @@ also renders the standard chooser in the generated app. It changes no owner
 checkout, registry or package pin. This is source-pair evidence only; before a
 release, the starter pins and peer ranges name a published SDK and
 `pnpm run self-test` passes without overrides.
+
+The [public reading trial](spikes/268-public-reading.md) records the
+conversation cases, generated reader checks and remaining release checks.
 
 ## Try the app-building conversation
 

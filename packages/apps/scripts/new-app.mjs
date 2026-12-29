@@ -30,7 +30,7 @@ import {
   writeApps,
 } from './lib/apps.mjs';
 import { describedApp, writeDescription } from './lib/describe.mjs';
-import { writeGenerated } from './lib/generate.mjs';
+import { prepareGenerated } from './lib/generate.mjs';
 import { escapeHtml } from './lib/html.mjs';
 import { writeAppIcons } from './lib/icon.mjs';
 import {
@@ -205,7 +205,7 @@ export function createApp(
       [PACKAGE]: readJson(join(TOOLING, 'package.json')).version,
     });
     writeJson(pkgFile, pkg);
-    writeGenerated(appDir, app, manifest.site);
+    prepareGenerated(appDir, app, manifest.site).write();
     writeApps(root, { ...manifest, apps: [...manifest.apps, entry] });
   } catch (error) {
     rmSync(appDir, { recursive: true, force: true });

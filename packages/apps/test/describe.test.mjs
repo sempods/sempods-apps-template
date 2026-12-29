@@ -32,6 +32,14 @@ describe('apps.json schema 2', () => {
     assert.match(problems.join(), /title belongs in apps\/konsum\/app\.json/);
     assert.match(problems.join(), /description belongs in apps\/konsum\/app\.json/);
   });
+  it('does not let an unvalidated apps.json entry opt into public reading', () => {
+    const problems = validateApps({
+      schemaVersion: 2,
+      apps: [{ ...entry, webMcp: { publicSources: [{ pod: 'https://pods.example', session: 'private' }] } }],
+    });
+    assert.match(problems.join(), /webMcp belongs in apps\/konsum\/app\.json/);
+    assert.doesNotMatch(problems.join(), /private/);
+  });
   it('asks for migrate on a schema 1 apps.json', () => {
     const root = tempRepository('sempods-schema-');
     try {

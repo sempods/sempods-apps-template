@@ -50,8 +50,8 @@ updates:
       - dependency-name: '@types/node'
         update-types:
           - 'version-update:semver-major'
-    # A dependency joins the first group it matches. The SDK packages and the
-    # UI kit move together in one PR; the tooling has its own, since it brings
+    # A dependency joins the first group it matches. All SDK packages move
+    # together in one PR. The tooling has its own, since it brings
     # a starter migration (update skill). Security updates move only affected
     # packages: their SDK group joins advisories for several, and a PR that
     # moves only some is completed with sdk-update (see the update skill).
@@ -61,12 +61,14 @@ updates:
           - '@sempods/app-sdk'
           - '@sempods/app-ui'
           - '@sempods/client-sdk'
+          - '@sempods/web-mcp'
       sempods-sdk-security:
         applies-to: 'security-updates'
         patterns:
           - '@sempods/app-sdk'
           - '@sempods/app-ui'
           - '@sempods/client-sdk'
+          - '@sempods/web-mcp'
       sempods-apps:
         patterns:
           - '@sempods/apps'
