@@ -1677,8 +1677,11 @@ function publish(repo) {
   if (assets(join(dir, 'dist')).join() !== localBuild)
     throw new Error('build-site changed the local build in dist/');
   // The shipped bundle itself must select the profile: Vite inlines the build
-  // mode as the key that picks it (`production` in a plain build).
-  const SELECTS_PRODUCTION = /\[\s*[`'"]sempods-production[`'"]\s*\]/;
+  // mode as the key that picks it (`production` in a plain build). Rolldown
+  // 1.6 and later resolve that lookup, so only the profile's name is left, in
+  // the variable that `profiles[profile] ?? unconfigured(profile)` reads.
+  const SELECTS_PRODUCTION =
+    /\[\s*[`'"]sempods-production[`'"]\s*\]|=\s*[`'"]production[`'"]\s*[,;]\s*[\w$]+\s*=\s*[\w$]+\[[\w$]+\]\s*\?\?/;
   const selects = (path) =>
     assets(path)
       .filter((file) => file.endsWith('.js'))
