@@ -179,6 +179,8 @@ The cache test loads an opted-in draft's local WebAssembly module offline
 and verifies that withdrawing its permission updates another app's cached
 policy with identical app code.
 Host injection and actual installed devices still need separate verification.
+The [Netlify badge trial](spikes/277-netlify-badge.md) compares delivered
+scripts, browser execution and cached HTML on a Free team with a badge switch.
 
 The self-test also uses the installed tooling's Playwright to click a native
 modal beside inert content, where the SDK places its questions since
