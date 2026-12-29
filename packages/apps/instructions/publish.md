@@ -21,13 +21,19 @@ Use [the listing guide](listing.md) to prepare the app page.
 
 ## 1. Choose the addresses once
 
-For Netlify, [check the team's plan and visibility](#netlify-tested)
-before settling on an address, including one on the owner's own domain.
+For a **new free deployment**, recommend [Cloudflare Pages](#cloudflare-pages).
+For automatic builds from GitHub, [connect one repository](#connect-one-github-repository)
+to get the assigned hostname before recording it below. Each push to
+`main` then builds all the apps together.
+
+Keep an existing compatible host and address unless the owner wants to
+move. For Netlify, [check the team's plan and visibility](#netlify-tested)
+first, including for an address on the owner's own domain.
 
 Ask the owner for:
 
 - **the published origin** (production), for example
-  `https://<site>.netlify.app` or an address on the owner's own domain, such
+  `https://<project>.pages.dev` or an address on the owner's own domain, such
   as `https://apps.example.org`. It becomes part of every app's identity,
   `did:web:<host>:<id>`, with the callback `https://<host>/<id>/callback`.
   Changing it later changes every identity: every sign-in and Pod grant must be
@@ -36,11 +42,14 @@ Ask the owner for:
   latest deploy of one branch, for example a branch named `preview`. It gets its
   own identity and should use a test Pod or a test context.
 
-Record them with:
+For example, if Pages assigned `my-apps.pages.dev` and the owner chose
+a `preview` branch, record both addresses below. Substitute the actual
+hostname in both places. Omit `--preview` and its address for a new site
+without a fixed preview.
 
 ```sh
-pnpm run configure-site --production https://apps.example.org \
-  --preview https://preview--apps.netlify.app
+pnpm run configure-site --production https://my-apps.pages.dev \
+  --preview https://preview.my-apps.pages.dev
 ```
 
 The command writes `site` in `apps.json` and regenerates every app's
@@ -320,7 +329,7 @@ before choosing a permanent address or changing DNS.
 
 | Team | Public project |
 | --- | --- |
-| Free, created on or after October 30, 2026 | Choose another host. The badge is mandatory. |
+| Free, created on or after October 30, 2026 | The badge is mandatory. Recommend [Cloudflare Pages](#cloudflare-pages). |
 | Free, created before October 30, 2026 | Turn the badge off before the first visit. New projects start with it on. |
 | Credit-based Personal or Pro | Keep the badge off (the default). |
 | Other plans | Check the delivered pages even if the plan has no badge setting. |
@@ -328,8 +337,8 @@ before choosing a permanent address or changing DNS.
 Use Netlify only where it serves the built scripts unchanged. On an older
 Free team the badge added `/.netlify/scripts/hud` even to the callback.
 If a host adds a script, stop before sign-in even if CSP blocks it or
-the badge is invisible. Offer [Cloudflare Pages](#cloudflare-pages)
-or [Workers Static Assets](#cloudflare-workers-and-other-hosts).
+the badge is invisible. Recommend [Cloudflare Pages](#cloudflare-pages)
+for a new free site.
 
 Check [visibility](https://docs.netlify.com/manage/security/secure-access-to-sites/project-visibility/)
 for production and each preview separately. A private page can require
@@ -436,11 +445,20 @@ for a published deploy, so keep the order rather than skipping a step.
 
 ### Cloudflare Pages
 
-[Cloudflare recommends Workers](https://developers.cloudflare.com/pages/) for
-new sites. For a new static site uploaded with Wrangler, use
-[Workers Static Assets](#cloudflare-workers-and-other-hosts). For a personal
-GitHub repository that should build on push, Pages with Git is the shortest
-setup here. It needs no workflow or Cloudflare token in GitHub.
+Pages with Git serves the generated site, including its headers and
+rewrites, without a GitHub Actions workflow or a Cloudflare token in
+GitHub. The apps talk directly to the Pod from the browser.
+
+[Static requests are free and unlimited](https://developers.cloudflare.com/pages/functions/pricing/).
+The [Free plan](https://developers.cloudflare.com/pages/platform/limits/)
+includes 500 builds per month. Preview builds count too. The standard
+setup needs no Pages Functions. If you add one, requests that invoke
+it count towards the Workers quota.
+
+[Cloudflare recommends Workers](https://developers.cloudflare.com/pages/)
+for new sites in general. For an owner who prefers to deploy with
+Wrangler, [Workers Static Assets](#cloudflare-workers-and-other-hosts)
+can serve the same build.
 
 For a Pages site built by GitHub Actions, choose
 [Direct Upload](#direct-upload-from-github-actions). Switching from Direct
@@ -451,8 +469,8 @@ without changing the hostname or app identities.
 
 #### Connect one GitHub repository
 
-The live test of record links used Direct Upload, not a Git build. Check the
-first configured deployment (step 5) before sharing links.
+The live test of record links used Direct Upload. Verify the first Git
+build with the configured address (step 5) before sharing links.
 
 1. Push `main` to the owner's GitHub repository. In **Workers & Pages →
    Create application**, continue to **Pages** and
