@@ -36,21 +36,17 @@ import {
   siteIdentity,
 } from './lib/apps.mjs';
 import {
-  contractProblems,
-  contractUse,
   CONTRACT_RESOURCES,
   dataUse,
   publishContract,
   readContract,
-  SHAPES_FILE,
-  turtle,
 } from './lib/data-contract.mjs';
 import { describedApps, screenshotProblems } from './lib/describe.mjs';
 import {
   PREVIEW_ORIGIN_MODE,
   PREVIEW_ORIGIN_VALUES,
   PROFILE_MODES,
-  staleGenerated,
+  prepareGenerated,
 } from './lib/generate.mjs';
 import { PNG_ICONS } from './lib/icon.mjs';
 import { builtPageProblems } from './lib/page.mjs';
@@ -81,7 +77,9 @@ import {
   SITE_CATALOG,
   siteCatalog,
 } from './lib/published.mjs';
-import { SDK } from './lib/sdk.mjs';
+import { READING_FILE } from '../api/web-mcp.mjs';
+import { contractAt } from './lib/reading-profile.mjs';
+import { appSdk } from './lib/sdk.mjs';
 import { appShell, MODULES, reviseShell, sitePolicy, wasmWarning } from './lib/script-policy.mjs';
 import { textCompleteness, uiLanguages } from './lib/texts.mjs';
 
@@ -159,7 +157,7 @@ const copyIfPresent = (from, to) =>
  */
 function copyLicences(roots, appOut, appId) {
   const { dependencies = {} } = readJson(join(roots[0], 'package.json'));
-  for (const pkg of SDK.filter((name) => dependencies[name])) {
+  for (const pkg of appSdk(dependencies).filter((name) => dependencies[name])) {
     const to = join(appOut, 'licenses', pkg.split('/')[1]);
     mkdirSync(to, { recursive: true });
     const from = roots
@@ -211,25 +209,6 @@ function overviewEntry(app, description, outDir) {
   };
 }
 
-/**
- * The app's shapes graph read with its published address as base. Throws
- * with what check reports when the contract is missing or does not say which
- * data the app uses.
- */
-function dataContract(appDir, app, address) {
-  const text = readContract(appDir)[SHAPES_FILE].toString('utf8');
-  let shapes;
-  try {
-    shapes = turtle(text, address);
-  } catch (error) {
-    throw new Error(`apps/${app.id}/${SHAPES_FILE} is not valid Turtle: ${error.message}`, { cause: error });
-  }
-  const problems = contractProblems(shapes, address, { languages: uiLanguages(app) });
-  if (problems.length > 0)
-    throw new Error(`apps/${app.id}: ${problems.join('; ')}; run pnpm run check for details.`);
-  return shapes;
-}
-
 /** Resolve the same identity and site-wide permission for a build and its deployment check. */
 export function siteTarget(
   root,
@@ -251,7 +230,7 @@ export function siteTarget(
 }
 
 /** What a published app says about itself, including its data contract. */
-export function publishedDocuments(root, app, origin, catalog, assets) {
+export function publishedDocuments(root, app, origin, catalog, assets, profile) {
   const { clientId } = siteIdentity(origin, app);
   const did = { '@context': 'https://www.w3.org/ns/did/v1', id: clientId };
   const icon = existsSync(join(assets, PNG_ICONS.at(-1)))
@@ -259,15 +238,18 @@ export function publishedDocuments(root, app, origin, catalog, assets) {
     : undefined;
   // The shapes name themselves and the app relative to their published
   // address, so another app reads the same IRIs as app.jsonld states.
-  const shapesAddress = `${appIri(origin, app)}${SHAPES_FILE}`;
-  const shapes = dataContract(join(root, 'apps', app.id), app, shapesAddress);
-  const description = appDescription(root, app, origin, {
+  const dir = join(root, 'apps', app.id);
+  const files = readContract(dir);
+  const data = contractAt(files, app, origin, profile === 'preview');
+  const description = appDescription(dir, app, origin, {
     icon,
     publisher: catalog?.publisher,
-    contract: contractUse(shapes, shapesAddress),
+    contract: data.contract,
+    sources: data.sources,
   });
   const client = clientDocument(app, origin, { icon });
-  return { did, description, client, shapes, shapesAddress };
+  if (data.reading) files[READING_FILE] = JSON.stringify(data.reading);
+  return { did, description, client, files, ...data };
 }
 
 /**
@@ -284,7 +266,7 @@ export function buildSite(root, { build = appBuild, ...options } = {}) {
 
   // A hand edit of apps.json would build one identity and publish another.
   for (const app of apps) {
-    const stale = staleGenerated(join(root, 'apps', app.id), app, site);
+    const stale = prepareGenerated(join(root, 'apps', app.id), app, site).stale();
     if (stale.length > 0)
       throw new Error(
         `apps/${app.id}/${stale[0]} does not match apps.json, apps/${app.id}/app.json or the app's theme; run pnpm run regenerate.`,
@@ -349,8 +331,8 @@ export function buildSite(root, { build = appBuild, ...options } = {}) {
         );
 
     // Some Pods resolve the did:web document before they accept the app.
-    const { did, description, client, shapes, shapesAddress } =
-      publishedDocuments(root, app, origin, catalog, appOut);
+    const { did, description, client, shapes, shapesAddress, files } =
+      publishedDocuments(root, app, origin, catalog, appOut, profile);
     writeJson(join(appOut, 'did.json'), did);
     const problems = identifierProblems(app, origin, {
       description,
@@ -365,7 +347,7 @@ export function buildSite(root, { build = appBuild, ...options } = {}) {
     writeJson(join(appOut, CLIENT_DOCUMENT), client);
     if (listed(app)) descriptions.push(description);
     copyLicences([appDir, root], appOut, app.id);
-    publishContract(appDir, appOut);
+    publishContract(appOut, files);
 
     // The callback must answer 200 at its exact path with its query intact.
     // Static hosts serve <path>.html for an extensionless path; Netlify does

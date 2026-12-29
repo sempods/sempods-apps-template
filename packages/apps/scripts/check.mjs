@@ -24,7 +24,7 @@ import semver from 'semver';
 import { readApps } from './lib/apps.mjs';
 import { describedApp, readDescription, screenshotProblems } from './lib/describe.mjs';
 import { textCompleteness, uiLanguages } from './lib/texts.mjs';
-import { staleGenerated } from './lib/generate.mjs';
+import { prepareGenerated } from './lib/generate.mjs';
 import { iconProblems, OWNER_ICON } from './lib/icon.mjs';
 import {
   MONOGRAM_ROLES,
@@ -167,11 +167,16 @@ export function staticProblems(root, { tooling = TOOLING } = {}) {
             `${problem}; pnpm run icon ${entry.id} draws the app's monogram from it, as the app has no ${OWNER_ICON} of its own`,
         ),
       );
-    if (app && theme.length === 0)
-      for (const file of staleGenerated(dir, app, manifest.site))
-        problems.push(
-          `apps/${app.id}/${file} does not match apps.json, apps/${app.id}/app.json or the app's theme; run pnpm run regenerate instead of editing it`,
-        );
+    if (app && theme.length === 0) {
+      try {
+        for (const file of prepareGenerated(dir, app, manifest.site).stale())
+          problems.push(
+            `apps/${app.id}/${file} does not match apps.json, apps/${app.id}/app.json or the app's theme; run pnpm run regenerate instead of editing it`,
+          );
+      } catch (error) {
+        problems.push(error.message);
+      }
+    }
     problems.push(...iconProblems(dir, entry));
     problems.push(...pageProblems(dir, entry.id));
     const pkg = readJson(join(dir, 'package.json'));

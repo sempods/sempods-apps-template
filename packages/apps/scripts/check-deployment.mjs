@@ -8,7 +8,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { publishedDocuments, SITE_DIR, siteOptions, siteTarget } from './build-site.mjs';
 import { sdkAcceptsOrigin } from './configure-site.mjs';
 import { fillPlaceholders, listed, siteIdentity } from './lib/apps.mjs';
-import { CONTRACT_RESOURCES, readContract } from './lib/data-contract.mjs';
+import { CONTRACT_RESOURCES } from './lib/data-contract.mjs';
+import { READING_FILE } from '../api/web-mcp.mjs';
 import { firstResponse, pagePolicyFor } from './lib/deployment.mjs';
 import { ifPresent } from './lib/json.mjs';
 import { detailPath } from './lib/overview.mjs';
@@ -36,11 +37,11 @@ function localBuild(root, catalog) {
   }
 }
 
-function expectations(root, { apps, origin, catalog, wasm }) {
+function expectations(root, { apps, origin, catalog, wasm, profile }) {
   const entries = apps.map((app) => {
     const dir = join(root, 'apps', app.id);
-    const documents = publishedDocuments(root, app, origin, catalog, join(dir, 'public'));
-    return { app, documents, contract: readContract(dir) };
+    const documents = publishedDocuments(root, app, origin, catalog, join(dir, 'public'), profile);
+    return { app, documents };
   });
   const descriptions = entries.filter(({ app }) => listed(app))
     .map(({ documents }) => documents.description);
@@ -56,9 +57,9 @@ function expectations(root, { apps, origin, catalog, wasm }) {
   checks.push({ path: `/${SITE_CATALOG}`, ...LINKED, document: site });
   missing('/');
 
-  for (const { app, documents, contract } of entries) {
+  for (const { app, documents } of entries) {
     const { path } = app;
-    const { did, description, client } = documents;
+    const { did, description, client, files, reading, sources } = documents;
     const document = `${path}${APP_DESCRIPTION}`;
     const detail = detailPath(app);
     const wide = app.about.screenshots?.findIndex((shot) => shot.form_factor === 'wide');
@@ -79,10 +80,12 @@ function expectations(root, { apps, origin, catalog, wasm }) {
     checks.push(
       { path: `${path}did.json`, types: JSON_TYPES, document: did },
       { path: `${path}${CLIENT_DOCUMENT}`, types: JSON_TYPES, document: client },
-      { path: document, ...LINKED, document: description },
+      { path: document, types: sources ? ['application/ld+json'] : LINKED.types, cors: true, document: description },
     );
+    if (reading)
+      checks.push({ path: path + READING_FILE, types: JSON_TYPES, cors: true, document: reading });
     for (const { file, type } of CONTRACT_RESOURCES)
-      checks.push({ path: `${path}${file}`, types: [type], cors: true, content: contract[file] });
+      checks.push({ path: `${path}${file}`, types: [type], cors: true, content: files[file] });
     if (app.pwa) {
       checks.push({
         path: `${path}sw.js`, types: ['text/javascript', 'application/javascript'], fresh: true,

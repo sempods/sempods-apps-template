@@ -40,6 +40,15 @@ contexts when the access boundary requires it.
 Record who maintains the records, who may read, edit or delete them, and
 the agreed limits under Data in `NOTES.md`.
 
+For a reader, establish which sources are intentionally readable by anyone.
+What could someone discover beyond this screen by comparing records, asking
+for recommendations, tracing a source or following connections? If worthwhile,
+[offer one concrete visitor question](web-mcp.md). Ask the owner only about
+consequential unknowns. Check whether anonymous reads already include hidden
+drafts or embargoed material. Leave uncertain sources out and grants alone.
+Decide this separately from sign-in, editorial access, previews and your own
+permission to inspect data through MCP.
+
 ## Check the model before reading or writing
 
 Do this for a new app, a new query or filter, an MCP write and a change to

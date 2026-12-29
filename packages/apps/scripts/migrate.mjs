@@ -77,7 +77,7 @@ import {
   writeBaseline,
 } from './lib/shared.mjs';
 import { appTheme, iconColours, themeCss } from './lib/themes.mjs';
-import { regenerateApps, themeProblemMessage } from './regenerate.mjs';
+import { generationProblemMessage, regenerateApps } from './regenerate.mjs';
 
 export const MIGRATION_DIR = '.sempods-migration';
 export const MIGRATION_FILE = `${MIGRATION_DIR}/migration.json`;
@@ -599,7 +599,7 @@ function updateApps(root, report, version) {
   }
   const { changed, problems } = regenerateApps(root);
   report.regenerated = changed;
-  if (problems.length > 0) report.notes.push(themeProblemMessage(problems));
+  if (problems.length > 0) report.notes.push(generationProblemMessage(problems));
   return manifests;
 }
 

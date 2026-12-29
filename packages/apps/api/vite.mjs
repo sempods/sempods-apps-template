@@ -27,6 +27,7 @@ const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
  */
 export function sempodsPage({
   app,
+  publicReading,
   base,
   title,
   splashName,
@@ -70,7 +71,11 @@ export function sempodsPage({
       for (const fileName of Object.keys(icons))
         this.emitFile({ type: 'asset', fileName, source: readIcon(fileName) });
     },
-    configureServer(server) {
+    async configureServer(server) {
+      if (publicReading) {
+        const { serveReading } = await import('../scripts/lib/serve-reading.mjs');
+        serveReading(server, app, base, publicReading);
+      }
       server.middlewares.use((request, response, next) => {
         const path = new URL(request.url ?? '/', 'http://localhost').pathname;
         const name = path.startsWith(base) ? path.slice(base.length) : '';

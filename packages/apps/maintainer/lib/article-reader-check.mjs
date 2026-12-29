@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { demoCheck } from './demo-check.mjs';
 
@@ -42,6 +42,9 @@ createRoot(document.getElementById('root')!).render(
 `);
   pnpmRun(repo, 'check:content', `apps/${fixture}/data/shapes.ttl`, '--data', `apps/${fixture}/data/examples.ttl`);
   pnpmRun(repo, 'build-site');
+  const out = join(repo, 'site-dist', fixture);
+  assert.equal(JSON.parse(readFileSync(join(out, 'app.jsonld')))['reading:publicSource'], undefined);
+  assert.ok(!existsSync(join(out, 'data/reading.json')));
 
   const uri = (value) => ({ type: 'uri', value });
   const nightFerry = 'urn:uuid:66f920ff-41eb-4022-a5c6-b2bf647b80bf';
@@ -59,6 +62,13 @@ createRoot(document.getElementById('root')!).render(
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ serviceWorkers: 'block' });
+    const unexpected = [];
+    await page.addInitScript(() => {
+      Object.defineProperty(globalThis, 'toolManager', { value: { registerTool() { window.registered = true; } } });
+    });
+    page.on('request', (request) => {
+      if (/\/_system\/mcp|\/reading\.json/.test(request.url())) unexpected.push(request.url());
+    });
     page.setDefaultTimeout(5000);
     await page.route('**/*', (route) => {
       const request = route.request();
@@ -101,6 +111,8 @@ createRoot(document.getElementById('root')!).render(
     bindings = [];
     await showTab();
     await page.getByText('Noch keine Artikel.').waitFor();
+    assert.deepEqual(unexpected, []);
+    assert.equal(await page.evaluate(() => window.registered), undefined);
     console.log('✓ public article reader refreshes edits and withdrawals anonymously');
   } finally {
     await browser.close();

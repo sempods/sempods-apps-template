@@ -180,7 +180,10 @@ Every host, whatever it is:
   header `Access-Control-Allow-Origin: *`. GitHub Pages sends it for every
   file, and Netlify and Cloudflare Pages take it from the generated
   `_headers`. Serve the shapes and examples as `text/turtle` and the guide
-  as `text/markdown`. On another host, configure those headers for the files;
+  as `text/markdown`. For [public reader tools](web-mcp.md), serve
+  `app.jsonld` as `application/ld+json` and the linked `data/reading.json`
+  as `application/json` with the same public access. On another host,
+  configure those headers for the files;
 - serves the full generated `Content-Security-Policy` and
   `X-Frame-Options: DENY` by default. Keep the callback protected when
   [allowing framing on specific paths](#script-policy-and-custom-headers).

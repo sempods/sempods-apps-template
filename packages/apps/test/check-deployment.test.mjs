@@ -118,6 +118,40 @@ describe('check-deployment', () => {
     assert.ok(!urls.includes('/draft/manifest.webmanifest'));
   });
 
+  function publicReader(context = 'main') {
+    const file = join(root, 'apps/notes/app.json');
+    const pod = 'https://pods.example/notes';
+    const self = { pod, context: pod + '/_system/contexts/' + context, profile: 'self' };
+    writeJson(file, { ...readJson(file), webMcp: { publicSources: [self] } });
+    regenerate(root);
+    return self;
+  }
+
+  it('checks a public reading projection against the current contract and its headers', async () => {
+    apps();
+    const self = publicReader('events/grüße');
+    const { pod } = self;
+    const { ok, report } = await check({}, (path, result) => {
+      if (path === '/notes/data/reading.json') {
+        delete result.headers['access-control-allow-origin'];
+        result.headers['content-type'] = 'text/html';
+        result.body = '{}';
+      }
+    });
+    assert.equal(ok, false);
+    assert.match(report, /FAIL \/notes\/data\/reading.json .*Content-Type.*CORS.*metadata/);
+    assert.doesNotMatch(report, /draft\/data\/reading.json/);
+    const description = readJson(join(site, 'notes/app.jsonld'));
+    const [source] = description['reading:publicSource'];
+    assert.equal(source['reading:pod']['@id'], pod);
+    assert.equal(source['reading:context']['@id'], self.context);
+    assert.equal(source['dct:conformsTo']['@id'], description['dct:conformsTo']['@id']);
+    assert.equal(source['reading:profileDocument']['@id'], production + '/notes/data/reading.json');
+    assert.equal(source['reading:guidance']['@id'], production + '/notes/data/guidance.md');
+    assert.equal(source['reading:mcpEndpoint']['@id'], pod + '/_system/mcp');
+    assert.equal(readJson(join(site, 'draft/app.jsonld'))['reading:publicSource'], undefined);
+  });
+
   it('catches a lost record path, a callback redirect, a soft 404 and the wrong app', async () => {
     apps();
     const { ok, report } = await check({}, (path, result) => {
@@ -437,8 +471,13 @@ describe('check-deployment', () => {
   }
 
   for (const crlf of ['checkout', 'deployment']) {
-    it(`allows CRLF in the ${crlf} for contracts and all detail languages`, async () => {
+    it(`allows CRLF in the ${crlf} for contracts, reading profiles and all detail languages`, async () => {
       const dir = details();
+      const shapes = join(dir, 'data/shapes.ttl');
+      writeFileSync(shapes, readFileSync(shapes, 'utf8').replace(
+        /sh:description "[^"]+"@en/, 'sh:description """A note.\nWith a title."""@en',
+      ));
+      publicReader();
       const files = ['data/shapes.ttl', 'data/examples.ttl', 'data/guidance.md', 'details.md', 'details.de.md'];
       const setEol = (eol) => {
         for (const file of files) {
@@ -452,6 +491,8 @@ describe('check-deployment', () => {
       const { ok, report } = await check({}, undefined, { skipBuild: true });
       assert.ok(ok, report);
       assert.match(report, /PASS \/notes\/app.jsonld /);
+      assert.match(report, /PASS \/notes\/data\/reading.json /);
+      assert.equal(readJson(join(site, 'notes/data/reading.json')).shapes[0].description.en, 'A note.\nWith a title.');
       assert.match(report, /PASS Returned markup/);
     });
   }

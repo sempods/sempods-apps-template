@@ -5,6 +5,7 @@
 // apps.json keeps only where and how an app runs.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isContextIri } from '@sempods/client-sdk';
 import {
   appsFile,
   AUTO,
@@ -65,6 +66,7 @@ const KEYS = new Set([
   'lang',
   'categories',
   'screenshots',
+  'webMcp',
   ...Object.keys(TEXT_FIELDS).flatMap((field) => [field, `${field}_localized`]),
 ]);
 
@@ -101,6 +103,38 @@ export function validateDescription(description, where = DESCRIPTION_FILE) {
       });
   }
   problems.push(...screenshotShapeProblems(description, where));
+  if (description.webMcp !== undefined)
+    problems.push(...sourceProblems(description.webMcp, `${where}.webMcp`));
+  return problems;
+}
+
+// Keep this independent of sign-in, presets, grants and selected contexts.
+// Only canonical public addresses may end up in the bundle or in JSON-LD.
+function sourceProblems(value, where) {
+  const { publicSources } = value ?? {};
+  if (!Array.isArray(publicSources) || !publicSources.length || Object.keys(value).length !== 1)
+    return [`${where} must contain only a non-empty publicSources list`];
+  const problems = [];
+  const seen = new Set();
+  for (const [index, source] of publicSources.entries()) {
+    const at = `${where}.publicSources[${index}]`;
+    const { pod, context, profile } = source ?? {};
+    const url = typeof pod === 'string' && URL.canParse(pod) && new URL(pod);
+    if (!url || url.protocol !== 'https:' || url.username || url.password ||
+        /[?#]/.test(pod) || url.href.replace(/\/+$/, '') !== pod) {
+      problems.push(`${at}.pod must be a public HTTPS Pod base without credentials, query, fragment or trailing slash`);
+      continue;
+    }
+    if (seen.has(pod)) problems.push(`${at}: declare each public Pod only once`);
+    seen.add(pod);
+    if (Object.keys(source).some((key) => !['pod', 'context', 'profile'].includes(key)))
+      problems.push(`${at}: only pod, context and profile are public source fields`);
+    if (context === undefined && profile === undefined) continue;
+    if (profile !== 'self' || context === undefined)
+      problems.push(`${at}: give a context of this Pod and profile "self" together, or just pod for an unprofiled source`);
+    else if (typeof context !== 'string' || !isContextIri(context, pod))
+      problems.push(`${at}.context must be a context IRI of this Pod under /_system/contexts/ without percent-encoding in the context path`);
+  }
   return problems;
 }
 
@@ -239,9 +273,13 @@ export const appDir = (root, id) => join(root, 'apps', id);
 
 /** Reads and validates apps/<id>/app.json. Throws when it is missing or invalid. */
 export function readDescription(root, id) {
+  return readDescriptionIn(appDir(root, id), id);
+}
+
+function readDescriptionIn(dir, id) {
   const where = `apps/${id}/${DESCRIPTION_FILE}`;
   const description = ifPresent(() =>
-    readJson(join(appDir(root, id), DESCRIPTION_FILE)),
+    readJson(join(dir, DESCRIPTION_FILE)),
   );
   if (description === undefined)
     throw new Error(
@@ -280,7 +318,12 @@ const screenshot = ({ src, sizes, type, form_factor, label, label_localized }) =
  * short name falling back to the name.
  */
 export function describedApp(root, app) {
-  const described = readDescription(root, app.id);
+  return describedAppIn(appDir(root, app.id), app);
+}
+
+/** A standalone app also owns its description, without a parent apps.json. */
+export function describedAppIn(dir, app) {
+  const described = readDescriptionIn(dir, app.id);
   const { lang, name, description, categories } = described;
   const shortName = described.short_name ?? name;
   const about = {
@@ -308,6 +351,7 @@ export function describedApp(root, app) {
   return {
     ...app,
     title: about.name,
+    ...(described.webMcp && { webMcp: described.webMcp }),
     ...(description === undefined ? {} : { description: about.description }),
     about,
   };

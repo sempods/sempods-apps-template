@@ -22,6 +22,7 @@ import {
   PENDING_UPDATE,
   SDK,
   UI_KIT,
+  WEB_MCP,
 } from '../scripts/lib/sdk.mjs';
 
 describe('sdk-update (offline registry and pnpm fixtures)', () => {
@@ -99,6 +100,19 @@ describe('sdk-update (offline registry and pnpm fixtures)', () => {
     writeFileSync(join(root, LOCK), 'original lockfile');
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it('updates the optional public reader only where already installed', () => {
+    const manifest = json(files[1]);
+    manifest.dependencies[WEB_MCP] = '0.2.0';
+    writeFileSync(join(root, files[1]), JSON.stringify(manifest));
+    const plan = planUpdate(root, '0.3.0', { lookup: registry });
+    const changed = plan.changes.filter(({ updated }) => updated.includes(WEB_MCP));
+    assert.equal(changed.length, 1);
+    assert.equal(JSON.parse(changed[0].updated).dependencies[WEB_MCP], '0.3.0');
+    assert.throws(() => planUpdate(root, '0.3.0', {
+      lookup: (name, version) => name === WEB_MCP ? undefined : registry(name, version),
+    }), /web-mcp@0.3.0/);
+  });
 
   it('resolves latest via the app dist-tag and requires that exact client release', () => {
     const calls = [];

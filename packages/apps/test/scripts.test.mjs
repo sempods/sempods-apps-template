@@ -22,7 +22,7 @@ import {
   readApps,
   validateApps,
 } from '../scripts/lib/apps.mjs';
-import { generatedFiles, staleGenerated } from '../scripts/lib/generate.mjs';
+import { generatedFiles, prepareGenerated } from '../scripts/lib/generate.mjs';
 import { describedApp } from '../scripts/lib/describe.mjs';
 import { readJson, writeJson } from '../scripts/lib/json.mjs';
 import { configureSite } from '../scripts/configure-site.mjs';
@@ -718,7 +718,7 @@ describe('new-app', () => {
       readFileSync(join(dir, 'vite.config.ts'), 'utf8'),
       /plugins: \[\n\s+react\(\),\n\s+tailwindcss\(\),\n\s+pageTitle,/,
     );
-    assert.deepEqual(staleGenerated(dir, app), []);
+    assert.deepEqual(prepareGenerated(dir, app).stale(), []);
     assert.match(
       readFileSync(join(dir, 'NOTES.md'), 'utf8'),
       /^# Einkaufs<liste>: development notes$/m,
@@ -1115,7 +1115,7 @@ describe('configure-site', () => {
     assert.match(runtime(), /did:web:apps\.example\.org:konsum/);
     const dir = join(root, 'apps', 'konsum');
     assert.deepEqual(
-      staleGenerated(dir, describedApp(root, apps().apps[0]), apps().site),
+      prepareGenerated(dir, describedApp(root, apps().apps[0]), apps().site).stale(),
       [],
     );
     const before = [readFileSync(join(root, 'apps.json'), 'utf8'), runtime()];
@@ -1187,11 +1187,11 @@ describe('configure-site', () => {
     manifest.site.production = 'https://moved.example.org';
     writeFileSync(join(root, 'apps.json'), JSON.stringify(manifest));
     assert.deepEqual(
-      staleGenerated(
+      prepareGenerated(
         join(root, 'apps', 'konsum'),
         describedApp(root, manifest.apps[0]),
         manifest.site,
-      ),
+      ).stale(),
       ['src/sempods.generated.ts'],
     );
   });
