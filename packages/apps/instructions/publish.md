@@ -212,13 +212,11 @@ resource pattern. Apps with routes only need no rewrite. Apps with resource
 patterns need a host that reads `_redirects`, such as Netlify, Cloudflare
 Pages or Workers Static Assets.
 
-Keep the directory target in rules such as `/notes/items/:id /notes/ 200`.
-An explicit `/notes/index.html` target made both Cloudflare services
-redirect to `/notes/`, losing the record ID. The directory target preserved
-the full link through sign-in and reload on Cloudflare Pages (Direct Upload),
-Workers Static Assets and Netlify with the badge off. These live browser tests
-used a simulated Pod. [Check your deployment](#4-check-the-deployment)
-with a test record before sharing links.
+Record links kept their full address through sign-in and reload in live tests
+on Cloudflare Pages (Direct Upload), Workers Static Assets and Netlify with
+the badge off. The tests used preview builds and a simulated Pod.
+[Check your deployment](#4-check-the-deployment) with a test record before
+sharing links.
 
 ### Script policy and custom headers
 
@@ -427,6 +425,9 @@ without changing the hostname or app identities.
 
 #### Connect one GitHub repository
 
+The live test of record links used Direct Upload, not a Git build. Check the
+first configured deployment (step 5) before sharing links.
+
 1. Push `main` to the owner's GitHub repository. In **Workers & Pages →
    Create application**, continue to **Pages** and
    [import a Git repository](https://developers.cloudflare.com/pages/get-started/git-integration/).
@@ -488,6 +489,9 @@ The build already writes the framing and cache headers.
      workerd: false
    ```
 
+   Add `.wrangler/` to the root `.gitignore`. Wrangler keeps its local state
+   and temporary files there.
+
 2. Use the Pages project name for `wrangler pages deploy` in the workflow.
    The examples assume the production branch is `main`.
    - **Existing Git-connected project** — Keep the project, hostname and
@@ -497,10 +501,11 @@ The build already writes the framing and cache headers.
      starts.
    - **New project** — Create a Pages Direct Upload project in the dashboard
      or use Wrangler. Check the production branch against the workflow.
-     Wrangler 4.174.0 can send an assistant's request to create a Pages
-     project to Workers. If the owner chose Pages, the tested commands
-     for that version are `pnpm exec wrangler login` and
-     `pnpm exec wrangler pages project create <project> --production-branch main --force`.
+     When an assistant creates a Pages project without `--force`, Wrangler
+     4.174.0 can deploy the current folder to Workers at once instead. That
+     would publish before the owner has agreed. If the owner chose Pages,
+     the tested commands for that version are `pnpm exec wrangler login` and
+     `pnpm exec wrangler pages project create <project> --production-branch main --compatibility-date 2026-09-01 --force`.
      Here `--force` selects Pages on creation only. Confirm the assigned
      `pages.dev` hostname before running `configure-site`. Use
      `https://preview.<pages-host>` for a fixed preview.
@@ -749,6 +754,7 @@ No Worker script or SPA fallback is needed.
 {
   "name": "my-apps",
   "compatibility_date": "2026-09-01",
+  "preview_urls": false,
   "assets": {
     "directory": "./site-dist",
     "html_handling": "auto-trailing-slash",
@@ -757,14 +763,19 @@ No Worker script or SPA fallback is needed.
 }
 ```
 
+With `"preview_urls": false`, Cloudflare gives uploaded versions no
+[public address of their own](https://developers.cloudflare.com/workers/versions-and-deployments/version-urls/).
+By default an older version, including an app withdrawn since, can stay
+reachable there.
+
 For a first deployment at `https://<name>.<subdomain>.workers.dev`, use
 that address in [step 1](#1-choose-the-addresses-once). Keep an existing
 site's configured address. Run `pnpm run build-site` and inspect the output
 locally with `pnpm exec wrangler dev --local`. Sign-in uses the configured
 address. Once the owner has agreed to publish, run `pnpm exec wrangler deploy`
 and confirm the printed address matches the build. [Check the deployment](#4-check-the-deployment)
-there. The live test covered a stable `workers.dev` address. Workers preview
-URLs still need a separate check.
+there. The live test covered a stable `workers.dev` address and ran without
+the `preview_urls` setting. Workers preview URLs still need a separate check.
 
 A host without `_redirects` support, such as GitHub Pages, serves apps with
 routes only. Resource addresses there show the not-found page. A host that

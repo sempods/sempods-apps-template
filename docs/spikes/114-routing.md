@@ -388,7 +388,8 @@ own identity and callback. Append only the control rule to the upload copy.
   `wrangler pages deploy site-dist --project-name=<name> --branch=<branch>`
   for `main` and `pr-278` respectively.
 - For Workers, `wrangler deploy` used the [static assets configuration](../../packages/apps/instructions/publish.md#cloudflare-workers-and-other-hosts)
-  on the account's existing `workers.dev` subdomain.
+  on the account's existing `workers.dev` subdomain. The guide added
+  `"preview_urls": false` after the trial.
 - Netlify CLI 24.0.1 uploaded the build with
   `netlify deploy --site <test-site-id> --dir site-dist --prod --no-build`
   to a new project on a Free team that could switch off the badge.
@@ -413,7 +414,8 @@ synthetic Pod above, with the deployed app's client ID. The link to
 `&tab=history` through sign-in and reload. All eight runs showed
 “Home description”. The nested action was an HTTP check only.
 
-The temporary sites were removed. The trial did not run Git builds,
-the Actions workflow, a Workers preview, the mandatory Netlify badge case
-([#277](https://github.com/sempods/sempods-apps-template/issues/277)),
+The temporary sites were removed. All four builds used the preview profile
+through `--preview-origin`. The trial did not cover a production build, Git
+builds, the Actions workflow, a Workers preview, the mandatory Netlify badge
+case ([#277](https://github.com/sempods/sempods-apps-template/issues/277)),
 a real Pod or an installed PWA.
