@@ -27,7 +27,7 @@ configuration choices and the SDK migration.
   start page and lose the record identifier. Netlify uses the same rule.
 - The [publishing guide](instructions/publish.md#cloudflare-pages) covers
   Cloudflare Pages from one GitHub repository, optional branch previews,
-  Direct Upload and a local check for Workers Static Assets.
+  Direct Upload and a tested [Workers Static Assets deployment](instructions/publish.md#cloudflare-workers-and-other-hosts).
 - New apps offer a [local demo](instructions/visual-check.md) with the
   app's own contract examples. Try the editor, reset the examples or test
   a failed read without a Pod, a host or a GitHub account (#281).

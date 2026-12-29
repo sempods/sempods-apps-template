@@ -92,9 +92,9 @@ before it starts: the skeleton's `src/main.tsx` calls `moveToCallbackOrigin`
 from `@sempods/apps/callback-origin` first. An app without that call stops
 with a configuration error instead. Previews on other addresses, such as one
 per commit, therefore never show their own build with a working sign-in.
-Turn them off or treat them as unusable. A host that gives each pull request
-a stable address of its own can show it with sign-in, at a price for the
-Pod's safety: see [Previews per pull request](#previews-per-pull-request-not-tested-by-sempods-apps).
+Turn them off or treat them as unusable. A stable address per pull request
+can support sign-in. Read the [risks for the Pod](#previews-per-pull-request)
+before enabling it.
 
 ### Show an app as a draft
 
@@ -153,8 +153,8 @@ deployed: `pnpm run check` reports a folder without an entry.
   `"creativeWorkStatus": "Draft"`; an app with `"listing": "draft"` has
   no card. The overview and each app's page carry the same description in
   their HTML, so search engines read it too, also on GitHub Pages; on
-  Netlify and Cloudflare Pages, a `Link` header on each page names its
-  JSON-LD document.
+  Netlify, Cloudflare Pages and Workers Static Assets, a `Link` header on
+  each page names its JSON-LD document.
 
 ## 3. What the host must provide
 
@@ -178,9 +178,9 @@ Every host, whatever it is:
 - lets any site read `/apps.jsonld`, each `/<id>/app.jsonld` and the
   data contract files it links with the
   header `Access-Control-Allow-Origin: *`. GitHub Pages sends it for every
-  file, and Netlify and Cloudflare Pages take it from the generated
-  `_headers`. Serve the shapes and examples as `text/turtle` and the guide
-  as `text/markdown`. For [public reader tools](web-mcp.md), serve
+  file. Netlify, Cloudflare Pages and Workers Static Assets take it from
+  the generated `_headers`. Serve the shapes and examples as `text/turtle`
+  and the guide as `text/markdown`. For [public reader tools](web-mcp.md), serve
   `app.jsonld` as `application/ld+json` and the linked `data/reading.json`
   as `application/json` with the same public access. On another host,
   configure those headers for the files;
@@ -190,8 +190,8 @@ Every host, whatever it is:
 - serves each app's `sw.js` and `manifest.webmanifest` with
   `Cache-Control: public, max-age=0, must-revalidate`, so an installed app
   sees a new deploy. Serve the manifest as `application/manifest+json`.
-  Netlify and Cloudflare Pages take these headers from the generated
-  `_headers`. Configure them on other hosts too.
+  Netlify, Cloudflare Pages and Workers Static Assets take these headers
+  from the generated `_headers`. Configure them on other hosts too.
 - does not rewrite every path to an `index.html`, which would also replace
   scripts, `sw.js` and `did.json`. Unknown paths show the not-found page;
 - keeps the browser's default referrer policy or a stricter one, loads no
@@ -211,6 +211,14 @@ its own site; this layout replaces it with a file per route and a rewrite per
 resource pattern. Apps with routes only need no rewrite. Apps with resource
 patterns need a host that reads `_redirects`, such as Netlify, Cloudflare
 Pages or Workers Static Assets.
+
+Keep the directory target in rules such as `/notes/items/:id /notes/ 200`.
+An explicit `/notes/index.html` target made both Cloudflare services
+redirect to `/notes/`, losing the record ID. The directory target preserved
+the full link through sign-in and reload on Cloudflare Pages (Direct Upload),
+Workers Static Assets and Netlify with the badge off. These live browser tests
+used a simulated Pod. [Check your deployment](#4-check-the-deployment)
+with a test record before sharing links.
 
 ### Script policy and custom headers
 
@@ -306,12 +314,10 @@ another. The policy cannot protect against a compromised host or build.
 
 ### Netlify (tested)
 
-The new resource rewrite to the app directory (for example
-`/notes/items/:id /notes/ 200`) has only been tested locally with
-`netlify dev`. Before sharing record links, [check the deployment](#4-check-the-deployment).
-The first GET must return the app HTML with `200` and no `Location` header.
-In a fresh browser profile, check that the same record opens with its path
-and query intact after sign-in and reload.
+Check whether the team can turn off the [Powered by Netlify badge](https://docs.netlify.com/manage/projects/powered-by-netlify-badge/)
+before choosing a permanent address. The tested setup needs that option.
+If the badge is mandatory, choose a host that serves the generated scripts
+unchanged.
 
 Netlify serves `/<id>/callback` from `callback.html` with `200` and the query
 intact and `404.html` for unknown paths. Keep the generated `_redirects`.
@@ -407,18 +413,17 @@ for a published deploy, so keep the order rather than skipping a step.
 ### Cloudflare Pages
 
 [Cloudflare recommends Workers](https://developers.cloudflare.com/pages/) for
-new sites. For a personal GitHub repository, Pages with Git is the shortest
-path here. It builds on push without a workflow or a Cloudflare token in
-GitHub. The new resource rules have been checked locally on Pages, Workers
-and Netlify. Verify them on the deployed site before sharing links.
+new sites. For a new static site uploaded with Wrangler, use
+[Workers Static Assets](#cloudflare-workers-and-other-hosts). For a personal
+GitHub repository that should build on push, Pages with Git is the shortest
+setup here. It needs no workflow or Cloudflare token in GitHub.
 
-For a new site built by GitHub Actions, choose
+For a Pages site built by GitHub Actions, choose
 [Direct Upload](#direct-upload-from-github-actions). Switching from Direct
 Upload to Git integration requires a new project. An existing
 [Git-connected project](https://developers.cloudflare.com/pages/get-started/git-integration/)
 stays linked to Git and can later accept uploads from GitHub Actions
-without changing the hostname or app identities. For Workers, see the
-[local static site check](#cloudflare-workers-and-other-hosts) below.
+without changing the hostname or app identities.
 
 #### Connect one GitHub repository
 
@@ -490,11 +495,15 @@ The build already writes the framing and cache headers.
      turn off automatic production deployments, set preview branches to
      **None** and save. This avoids duplicate deployments when the workflow
      starts.
-   - **New project** — Create a Direct Upload project in the Cloudflare
-     dashboard or with `pnpm exec wrangler login` and
-     `pnpm exec wrangler pages project create`. Choose `main` as the production
-     branch. Read the assigned hostname before running `configure-site`, as
-     above. Use `https://preview.<pages-host>` for a fixed preview.
+   - **New project** — Create a Pages Direct Upload project in the dashboard
+     or use Wrangler. Check the production branch against the workflow.
+     Wrangler 4.174.0 can send an assistant's request to create a Pages
+     project to Workers. If the owner chose Pages, the tested commands
+     for that version are `pnpm exec wrangler login` and
+     `pnpm exec wrangler pages project create <project> --production-branch main --force`.
+     Here `--force` selects Pages on creation only. Confirm the assigned
+     `pages.dev` hostname before running `configure-site`. Use
+     `https://preview.<pages-host>` for a fixed preview.
 3. The owner creates an API token in the Cloudflare dashboard with the
    account permission Cloudflare Pages: Edit and nothing else, and stores it
    in the repository's GitHub Actions secrets as `CLOUDFLARE_API_TOKEN`,
@@ -502,8 +511,7 @@ The build already writes the framing and cache headers.
 4. Write `.github/workflows/deploy.yml` with the project name. A push to
    `main` publishes production and a push to `preview` the fixed preview
    address. Without a preview address, leave `preview` out of `branches`.
-   Pull requests deploy nothing here; [Previews per pull request](#previews-per-pull-request-not-tested-by-sempods-apps)
-   adds them.
+   To deploy pull requests too, see [Previews per pull request](#previews-per-pull-request).
 
    ```yaml
    name: Deploy
@@ -544,7 +552,7 @@ The build already writes the framing and cache headers.
 5. Push the workflow to `main`. The first run publishes the overview; check
    it as "Check the deployment" describes before anyone signs in.
 
-### Previews per pull request (not tested by sempods apps)
+### Previews per pull request
 
 > **Every preview of a pull request becomes a trusted client of the Pod.**
 > The preview runs the pull request's code before anyone has reviewed it, at
@@ -556,6 +564,10 @@ The build already writes the framing and cache headers.
 > the preview hosts: a Pod that admits only listed apps needs exactly these
 > hosts on its list, which its operator decides. Explain this to the owner
 > and wait for their decision before setting anything up.
+
+Direct Upload was tested on a Pages branch alias with its own preview
+identity. The full GitHub Actions workflow and retirement step below still
+need testing.
 
 Some hosts give each pull request a stable address of its own, such as
 Cloudflare Pages' branch alias `https://pr-<n>.<pages-host>` for a deploy
@@ -725,9 +737,13 @@ characters to a taken name; `<project>` stays the project name for
 
 ### Cloudflare Workers and other hosts
 
-To try [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/routing/static-site-generation/),
-use the same build and this `wrangler.jsonc` in the owner's repository root.
-Choose a name for the site. No Worker script or SPA fallback is needed.
+For [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/routing/static-site-generation/),
+use the same static build. Install Wrangler as in [step 1 of Direct Upload](#direct-upload-from-github-actions)
+and run `pnpm exec wrangler login`. Confirm the account's
+[`workers.dev` subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+in Cloudflare. Choose an unused Worker name for a new site. Put this
+`wrangler.jsonc` at the repository root, replacing `my-apps` with that name.
+No Worker script or SPA fallback is needed.
 
 ```json
 {
@@ -741,10 +757,14 @@ Choose a name for the site. No Worker script or SPA fallback is needed.
 }
 ```
 
-With Wrangler installed as above, `pnpm run build-site` then
-`pnpm exec wrangler dev --local` lets you check the HTTP responses locally.
-Use the configured origin for sign-in. The Workers deployment and preview
-setup still need a live check.
+For a first deployment at `https://<name>.<subdomain>.workers.dev`, use
+that address in [step 1](#1-choose-the-addresses-once). Keep an existing
+site's configured address. Run `pnpm run build-site` and inspect the output
+locally with `pnpm exec wrangler dev --local`. Sign-in uses the configured
+address. Once the owner has agreed to publish, run `pnpm exec wrangler deploy`
+and confirm the printed address matches the build. [Check the deployment](#4-check-the-deployment)
+there. The live test covered a stable `workers.dev` address. Workers preview
+URLs still need a separate check.
 
 A host without `_redirects` support, such as GitHub Pages, serves apps with
 routes only. Resource addresses there show the not-found page. A host that

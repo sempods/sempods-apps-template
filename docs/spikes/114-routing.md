@@ -271,8 +271,9 @@ like the provided module here, not as `routes.ts` copied into each app.
 
 ## Not verified
 
-- Live hosts: the rewrite semantics are emulated from the hosts'
-  documentation, not deployed to Netlify or Cloudflare Pages.
+- The original experiment emulated the hosts' rewrite rules. See the
+  [deployed comparison for #278](#deployed-sites-29-december-2026) for the
+  current builder.
 - An installed PWA navigating offline with the proposed allowlist.
 - A real OAuth provider and callback; the fake Pod redirects at once.
 - Firefox (launch failure on the test machine).
@@ -359,5 +360,60 @@ used a temporary `configure-site` change. Today `SEMPODS_PREVIEW_ORIGIN`
 gives that build the branch alias as its own identity without writing
 to the repository. The Actions summary links reviewers to that alias.
 
-The comparison above is local. A first GET against both targets on each
-deployed host remains open.
+### Deployed sites, 29 December 2026
+
+Keep the directory target on all three hosts. On both Cloudflare services,
+the explicit `index.html` target redirected to `/liste/` with the original
+query but lost the record ID before any app code ran.
+
+| Deployment | Control | Record | Nested action | Chromium and WebKit after sign-in and reload |
+| --- | --- | --- | --- | --- |
+| Pages Direct Upload, main | 308 | 200 | 200 | Same record and URL |
+| Pages Direct Upload, `pr-278` branch alias | 308 | 200 | 200 | Same record and URL |
+| Workers Static Assets | 307 | 200 | 200 | Same record and URL |
+| Netlify Free, badge off | 200 | 200 | 200 | Same record and URL |
+
+The trial used [commit 5e6870d](https://github.com/sempods/sempods-apps-template/commit/5e6870d7863d93e4e1473cbbe828c689b966a16a),
+Node 24.15.0, pnpm 11.28.2, both packed 0.14.0-dev packages and SDK 0.11.0.
+To repeat it, generate `liste` in a separate repository with the routes
+and patterns above. Run `pnpm run build-site --preview-origin <origin>`
+for each exact HTTPS origin, including the branch alias, so each has its
+own identity and callback. Append only the control rule to the upload copy.
+
+- Wrangler 4.174.0 initially delegated creation of a new Pages project in
+  the assistant session to Workers. The attempt stopped before deployment.
+  `wrangler pages project create <name> --production-branch main --compatibility-date 2026-09-01 --force`
+  selected Pages on creation. Use the assigned Pages hostname for the first
+  build and `pr-278.<pages-host>` for the second. Upload each with
+  `wrangler pages deploy site-dist --project-name=<name> --branch=<branch>`
+  for `main` and `pr-278` respectively.
+- For Workers, `wrangler deploy` used the [static assets configuration](../../packages/apps/instructions/publish.md#cloudflare-workers-and-other-hosts)
+  on the account's existing `workers.dev` subdomain.
+- Netlify CLI 24.0.1 uploaded the build with
+  `netlify deploy --site <test-site-id> --dir site-dist --prod --no-build`
+  to a new project on a Free team that could switch off the badge.
+
+Each address passed `pnpm run check-deployment --preview-origin <origin>`
+against its own build. A separate comparison made 18 first GETs per
+address without following redirects, including the control and the encoded
+query above. Both resource patterns, the callback with dummy parameters and
+both literal routes served the app with no `Location` header. Unknown paths
+at the root, under `/liste/` and below a record returned the built 404 page
+with HTTP 404. Cloudflare served the HTML byte for byte. Netlify added only
+an HTML comment, including on the callback. The scripts, CSP and framing
+headers matched the build. The six files checked above matched byte for
+byte on every deployment. The live worker and manifest responses all
+included `must-revalidate`.
+
+For each address, Playwright 1.66.1 opened a fresh 375 × 812 context in
+Chromium 161 and WebKit 27.2 with service workers blocked. The app,
+callback and assets came from the live host. Only `/test-pod/` used the
+synthetic Pod above, with the deployed app's client ID. The link to
+`urn:note:shared` kept the exact path, encoded `home` context and
+`&tab=history` through sign-in and reload. All eight runs showed
+“Home description”. The nested action was an HTTP check only.
+
+The temporary sites were removed. The trial did not run Git builds,
+the Actions workflow, a Workers preview, the mandatory Netlify badge case
+([#277](https://github.com/sempods/sempods-apps-template/issues/277)),
+a real Pod or an installed PWA.
