@@ -25,9 +25,12 @@ configuration choices and the SDK migration.
 - Shared record links use the app directory as the rewrite target (#278).
   Cloudflare could redirect an explicit `index.html` target to the app's
   start page and lose the record identifier. Netlify uses the same rule.
-- The [publishing guide](instructions/publish.md#cloudflare-pages) covers
-  Cloudflare Pages from one GitHub repository, optional branch previews,
+- The [publishing guide](instructions/publish.md#cloudflare-pages) recommends
+  Cloudflare Pages for new free deployments. It covers building from
+  one GitHub repository, optional branch previews,
   Direct Upload and a tested [Workers Static Assets deployment](instructions/publish.md#cloudflare-workers-and-other-hosts).
+- The [Netlify guide](instructions/publish.md#netlify-tested) explains which
+  Free teams can disable the badge and when to choose another host (#277).
 - New apps offer a [local demo](instructions/visual-check.md) with the
   app's own contract examples. Try the editor, reset the examples or test
   a failed read without a Pod, a host or a GitHub account (#281).
@@ -71,6 +74,10 @@ configuration choices and the SDK migration.
   update.
   Check delivered markup, browser execution and an installed app after
   closing and reopening all windows.
+- Keep an existing compatible host and address. On Netlify, check
+  production and previews separately for added scripts.
+  If the badge was on, follow the [cached app steps](instructions/publish.md#netlify-tested)
+  before signing in again. Turning it off can leave the script in cached HTML.
 - Existing apps keep their own preview. For a new app run
   `pnpm run dev <id> --demo` and first open the printed link (for example
   `/notes?demo`). It bypasses a previous local preview's service worker.

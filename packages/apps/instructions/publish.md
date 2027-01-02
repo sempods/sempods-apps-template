@@ -21,10 +21,19 @@ Use [the listing guide](listing.md) to prepare the app page.
 
 ## 1. Choose the addresses once
 
+For a **new free deployment**, recommend [Cloudflare Pages](#cloudflare-pages).
+For automatic builds from GitHub, [connect one repository](#connect-one-github-repository)
+to get the assigned hostname before recording it below. Each push to
+`main` then builds all the apps together.
+
+Keep an existing compatible host and address unless the owner wants to
+move. For Netlify, [check the team's plan and visibility](#netlify-tested)
+first, including for an address on the owner's own domain.
+
 Ask the owner for:
 
 - **the published origin** (production), for example
-  `https://<site>.netlify.app` or an address on the owner's own domain, such
+  `https://<project>.pages.dev` or an address on the owner's own domain, such
   as `https://apps.example.org`. It becomes part of every app's identity,
   `did:web:<host>:<id>`, with the callback `https://<host>/<id>/callback`.
   Changing it later changes every identity: every sign-in and Pod grant must be
@@ -33,11 +42,14 @@ Ask the owner for:
   latest deploy of one branch, for example a branch named `preview`. It gets its
   own identity and should use a test Pod or a test context.
 
-Record them with:
+For example, if Pages assigned `my-apps.pages.dev` and the owner chose
+a `preview` branch, record both addresses below. Substitute the actual
+hostname in both places. Omit `--preview` and its address for a new site
+without a fixed preview.
 
 ```sh
-pnpm run configure-site --production https://apps.example.org \
-  --preview https://preview--apps.netlify.app
+pnpm run configure-site --production https://my-apps.pages.dev \
+  --preview https://preview.my-apps.pages.dev
 ```
 
 The command writes `site` in `apps.json` and regenerates every app's
@@ -312,10 +324,26 @@ another. The policy cannot protect against a compromised host or build.
 
 ### Netlify (tested)
 
-Check whether the team can turn off the [Powered by Netlify badge](https://docs.netlify.com/manage/projects/powered-by-netlify-badge/)
-before choosing a permanent address. The tested setup needs that option.
-If the badge is mandatory, choose a host that serves the generated scripts
-unchanged.
+Check the team's [Powered by Netlify badge rules](https://docs.netlify.com/manage/projects/powered-by-netlify-badge/)
+before choosing a permanent address or changing DNS.
+
+| Team | Public project |
+| --- | --- |
+| Free, created on or after October 30, 2026 | The badge is mandatory. Recommend [Cloudflare Pages](#cloudflare-pages). |
+| Free, created before October 30, 2026 | Turn the badge off before the first visit. New projects start with it on. |
+| Credit-based Personal or Pro | Keep the badge off (the default). |
+| Other plans | Check the delivered pages even if the plan has no badge setting. |
+
+Use Netlify only where it serves the built scripts unchanged. On an older
+Free team the badge added `/.netlify/scripts/hud` even to the callback.
+If a host adds a script, stop before sign-in even if CSP blocks it or
+the badge is invisible. Recommend [Cloudflare Pages](#cloudflare-pages)
+for a new free site.
+
+Check [visibility](https://docs.netlify.com/manage/security/secure-access-to-sites/project-visibility/)
+for production and each preview separately. A private page can require
+Netlify login and load the same script for its pre-launch toolbar. Leave
+access settings to the owner. A login page leaves the app unverified.
 
 Netlify serves `/<id>/callback` from `callback.html` with `200` and the query
 intact and `404.html` for unknown paths. Keep the generated `_redirects`.
@@ -361,12 +389,12 @@ order:
    apps move to the configured one, which this project does not serve. With
    the owner's own domain, the name only sets the address its DNS record
    points to.
-4. Before anyone opens the site, turn off Project configuration → General →
-   "Powered by Netlify" badge (on by default for newer free projects): it
-   injects a script into every page, the callback included. Check that no
-   page still contains `/.netlify/scripts/hud`. If this cannot be disabled,
-   pause publication and discuss a compatible host with the owner. A CSP
-   block alone does not establish compatibility with a given plan.
+4. On plans with an optional badge, turn it off under Project configuration
+   → General → Powered by Netlify badge before the first visit. Once each
+   configured address serves the site over HTTPS,
+   [check the deployment](#4-check-the-deployment) before sign-in. Check
+   the overview and, for each app, its catalog page, start page, direct
+   record link and callback. Repeat after any visibility change.
 5. In the first deploy's log, Node comes from `.node-version` and pnpm from
    `packageManager` (through Corepack); nothing needs setting. Deploy previews
    of pull requests fail on purpose, as `netlify.toml` says; the owner may
@@ -374,6 +402,12 @@ order:
 
 For a preview, enable branch deploys for the `preview` branch: its address is
 `https://preview--<name>.netlify.app`.
+
+If an app was opened with the badge on, its service worker may still
+serve the added script after the badge is off. Change each affected
+app's `apps/<id>/index.html` so its built HTML changes, rebuild and
+publish. Wait for the update, close all app windows and reopen. Check
+the worker's response and the scripts that run before signing in again.
 
 An app without sign-in can give shared links to its public resources a
 preview of the resource with an edge function: see
@@ -386,35 +420,45 @@ owner manages at another provider than Netlify, walk the owner through this
 order. It has worked; Netlify does not document that the certificate waits
 for a published deploy, so keep the order rather than skipping a step.
 
-1. Set up the project as above, with `configure-site --production
-   https://apps.example.org`.
+1. Apply the [Netlify plan and visibility checks](#netlify-tested)
+   before changing DNS. Set up the project as above with
+   `configure-site --production https://apps.example.org`, keeping any
+   optional badge off.
 2. At the DNS provider, add a CNAME record from the subdomain (`apps`) to
    `<name>.netlify.app`. Check it with `dig +short CNAME apps.example.org`.
 3. Let the first build publish: the overview with its empty state is
    enough. The project's deploys list shows it as published.
-4. Turn off the "Powered by Netlify" badge, as in step 4 above.
-5. Add the domain under Domain management → Add a domain, as a domain the
+4. Add the domain under Domain management → Add a domain, as a domain the
    owner already has. Netlify checks the DNS record.
-6. Wait for the certificate under Domain management → HTTPS. If it stays at
+5. Wait for the certificate under Domain management → HTTPS. If it stays at
    "Waiting on DNS propagation" although the record resolves and a deploy is
    published, request it once more and wait again. Do not request it in a
    loop: Let's Encrypt limits failed authorizations per domain and then
    refuses further requests for a while.
-7. Once the certificate is there, make sure HTTP redirects to HTTPS:
+6. Once the certificate is there, make sure HTTP redirects to HTTPS:
    `curl -s -o /dev/null -D - http://apps.example.org/` answers with a
    `Location` on `https://`. Through Netlify's API this is the project's
    `force_ssl`, which Netlify refuses with `422` while the certificate is
    missing.
-8. Only then does the owner open the site and sign in, as "Check the
-   deployment" describes.
+7. [Check the deployment](#4-check-the-deployment) on the final HTTPS
+   domain and any preview before signing in. Stop if either adds scripts.
 
 ### Cloudflare Pages
 
-[Cloudflare recommends Workers](https://developers.cloudflare.com/pages/) for
-new sites. For a new static site uploaded with Wrangler, use
-[Workers Static Assets](#cloudflare-workers-and-other-hosts). For a personal
-GitHub repository that should build on push, Pages with Git is the shortest
-setup here. It needs no workflow or Cloudflare token in GitHub.
+Pages with Git serves the generated site, including its headers and
+rewrites, without a GitHub Actions workflow or a Cloudflare token in
+GitHub. The apps talk directly to the Pod from the browser.
+
+[Static requests are free and unlimited](https://developers.cloudflare.com/pages/functions/pricing/).
+The [Free plan](https://developers.cloudflare.com/pages/platform/limits/)
+includes 500 builds per month. Preview builds count too. The standard
+setup needs no Pages Functions. If you add one, requests that invoke
+it count towards the Workers quota.
+
+[Cloudflare recommends Workers](https://developers.cloudflare.com/pages/)
+for new sites in general. For an owner who prefers to deploy with
+Wrangler, [Workers Static Assets](#cloudflare-workers-and-other-hosts)
+can serve the same build.
 
 For a Pages site built by GitHub Actions, choose
 [Direct Upload](#direct-upload-from-github-actions). Switching from Direct
@@ -425,8 +469,8 @@ without changing the hostname or app identities.
 
 #### Connect one GitHub repository
 
-The live test of record links used Direct Upload, not a Git build. Check the
-first configured deployment (step 5) before sharing links.
+The live test of record links used Direct Upload. Verify the first Git
+build with the configured address (step 5) before sharing links.
 
 1. Push `main` to the owner's GitHub repository. In **Workers & Pages →
    Create application**, continue to **Pages** and
